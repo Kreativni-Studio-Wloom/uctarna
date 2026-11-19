@@ -27,6 +27,7 @@ interface AuthContextType {
   loading: boolean;
   signOutUser: () => Promise<void>;
   rememberAccountSession: (email: string, password: string) => void;
+  forgetAccountSession: (email: string) => void;
   switchAccount: (email: string) => Promise<void>;
   switchableAccounts: SwitchableAccount[];
   updateUserSettings: (settings: Partial<UserSettings>) => Promise<void>;
@@ -132,6 +133,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     saveStoredSessions(next);
   };
 
+  const forgetAccountSession = (email: string) => {
+    const normalizedEmail = email.trim().toLowerCase();
+    saveStoredSessions(loadStoredSessions().filter((entry) => entry.email !== normalizedEmail));
+  };
+
   const switchAccount = async (email: string) => {
     const normalizedEmail = email.trim().toLowerCase();
     if (!normalizedEmail) return;
@@ -208,6 +214,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     loading,
     signOutUser,
     rememberAccountSession,
+    forgetAccountSession,
     switchAccount,
     switchableAccounts,
     updateUserSettings,

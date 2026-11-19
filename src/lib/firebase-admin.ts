@@ -94,6 +94,10 @@ export async function saveChat(params: {
   const { chatId, userId, storeId, messages } = params;
   const chatRef = adminDb.collection('chats').doc(chatId);
   const existing = await chatRef.get();
+  // Cizí chat se stejným ID nikdy nepřepisujeme.
+  if (existing.exists && existing.data()?.userId && existing.data()?.userId !== userId) {
+    throw new Error('Chat patří jinému uživateli');
+  }
   const title = extractChatTitle(messages) ?? (existing.data()?.title as string | undefined) ?? null;
 
   await chatRef.set(

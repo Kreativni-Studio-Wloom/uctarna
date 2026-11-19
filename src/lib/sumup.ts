@@ -1,3 +1,5 @@
+import { auth } from './firebase';
+import { authHeaders } from './authHeaders';
 import { wrapReturnUrl } from './browserReturn';
 
 export interface SumUpPaymentParams {
@@ -230,8 +232,11 @@ export async function fetchSumUpTipAmount(
   const timeoutMs = options?.timeoutMs ?? 15000;
 
   try {
+    // Po návratu ze SumUp se přihlášení může teprve obnovovat – počkáme na něj.
+    await auth.authStateReady();
     const response = await fetch(`/api/sumup/transaction?${params}`, {
       signal: AbortSignal.timeout(timeoutMs),
+      headers: auth.currentUser ? await authHeaders() : undefined,
     });
     if (!response.ok) {
       console.warn('⚠️ Spropitné ze SumUp se nepodařilo načíst:', response.status);

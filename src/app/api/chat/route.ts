@@ -11,11 +11,13 @@ import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { endOfDay, format, isValid, parseISO, startOfDay } from 'date-fns';
 import { cs } from 'date-fns/locale';
 import nodemailer from 'nodemailer';
+import { withLegalEmailFooter } from '@/lib/legal';
 import { getSmtpConfig } from '@/lib/smtp-config';
 import { buildEmailReportData, generateEmailContent } from '@/lib/email';
 import { saleTipInCzk } from '@/lib/saleTip';
 import { filterSales, isTestSale, summarizeTestSales, type TestSalesSummary } from '@/lib/testSales';
 import { adminDb, saveChat } from '@/lib/firebase-admin';
+import { authenticate } from '@/lib/eet/http';
 import { DELETE_BLOCKED_REASON, saleRemovalPolicy } from '@/lib/eetUi';
 import type { Store } from '@/types';
 
@@ -1832,7 +1834,7 @@ async function sendClosureReportEmail(
       pass: smtp.pass,
     },
     tls: {
-      rejectUnauthorized: false,
+      rejectUnauthorized: true,
     },
   });
 
@@ -1840,8 +1842,7 @@ async function sendClosureReportEmail(
     from: smtp.from,
     to,
     subject: emailSubject,
-    html: emailContent.html,
-    text: emailContent.text,
+    ...withLegalEmailFooter({ html: emailContent.html, text: emailContent.text }),
   });
 }
 
@@ -1992,13 +1993,20 @@ async function executeSendClosure(
 
 export async function POST(req: Request) {
   try {
+    // Uživatele určuje jen ověřený Firebase ID token, nikdy tělo požadavku.
+    const userId = await authenticate(req);
+    if (!userId) {
+      return new Response(JSON.stringify({ error: 'Přihlaste se znovu' }), {
+        status: 401,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
     const {
       messages,
       storeId,
-      userId,
       id: chatId,
-    }: { messages: UIMessage[]; storeId?: string; userId?: string; id?: string } =
-      await req.json();
+    }: { messages: UIMessage[]; storeId?: string; id?: string } = await req.json();
 
     const context: StoreContext = { storeId, userId };
 

@@ -8,6 +8,7 @@ import { diagnoseSumUpConnection, fetchSumUpTerminalTip } from '@/lib/sumup-serv
  * Diagnostika SumUp API – ověří klíč, merchant_code a volitelně načte tip z transakce.
  */
 export async function GET(request: NextRequest) {
+  if (process.env.NODE_ENV === 'production') return new NextResponse(null, { status: 404 });
   const txCode = request.nextUrl.searchParams.get('txCode')?.trim();
   const foreignTxId = request.nextUrl.searchParams.get('foreignTxId')?.trim();
   const sentAmountRaw = request.nextUrl.searchParams.get('sentAmount');

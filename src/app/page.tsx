@@ -3,6 +3,7 @@
 import dynamic from 'next/dynamic';
 import { useAuth } from '@/contexts/AuthContext';
 import { LoginForm } from '@/components/auth/LoginForm';
+import { LegalFooter } from '@/components/legal/LegalFooter';
 import { motion } from 'framer-motion';
 import { Loader2 } from 'lucide-react';
 
@@ -39,8 +40,11 @@ export default function Home() {
 
   if (!user) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gradient-to-br dark:from-gray-900 dark:to-gray-800 p-4">
-        <LoginForm onSuccess={() => {}} />
+      <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-gradient-to-br dark:from-gray-900 dark:to-gray-800 p-4">
+        <div className="flex-1 flex items-center justify-center py-6">
+          <LoginForm onSuccess={() => {}} />
+        </div>
+        <LegalFooter className="pb-2" />
       </div>
     );
   }

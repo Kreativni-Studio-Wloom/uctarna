@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { authenticate } from '@/lib/eet/http';
 import { fetchSumUpTerminalTip, getSumUpApiKey } from '@/lib/sumup-server';
 
 /**
@@ -8,6 +9,9 @@ import { fetchSumUpTerminalTip, getSumUpApiKey } from '@/lib/sumup-server';
  * a vrátí spropitné z terminálu.
  */
 export async function GET(request: NextRequest) {
+  if (!(await authenticate(request))) {
+    return NextResponse.json({ error: 'Přihlaste se znovu' }, { status: 401 });
+  }
   const txCode = request.nextUrl.searchParams.get('txCode')?.trim();
   const foreignTxId = request.nextUrl.searchParams.get('foreignTxId')?.trim();
   const sentAmountRaw = request.nextUrl.searchParams.get('sentAmount');
@@ -44,7 +48,6 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(
       {
         error: 'Interní chyba serveru',
-        details: error instanceof Error ? error.message : String(error),
       },
       { status: 500 }
     );

@@ -251,3 +251,17 @@ describe('Duplikovat prodejnu', () => {
     await assertFails(setDoc(doc(db, `users/${UID}/stores/copy/sales/n4`), { ...serverEetSale(), storeId: 'copy' }));
   });
 });
+
+describe('legalConsents', () => {
+  const consent = () => ({ uid: UID, termsVersion: '1.0', ico: '23007966', acceptedAt: Timestamp.now(), history: [] });
+
+  it('vlastník souhlas jen čte; zápis a mazání z klienta neprojde nikomu', async () => {
+    await seed(`legalConsents/${UID}`, consent());
+    await assertSucceeds(getDoc(doc(alice(), `legalConsents/${UID}`)));
+    await assertFails(getDoc(doc(bob(), `legalConsents/${UID}`)));
+    await assertFails(getDoc(doc(anon(), `legalConsents/${UID}`)));
+    await assertFails(updateDoc(doc(alice(), `legalConsents/${UID}`), { termsVersion: '9.9' }));
+    await assertFails(deleteDoc(doc(alice(), `legalConsents/${UID}`)));
+    await assertFails(setDoc(doc(bob(), 'legalConsents/bob'), { ...consent(), uid: 'bob' }));
+  });
+});

@@ -12,6 +12,8 @@ import { StoreCard } from './StoreCard';
 import { AddStoreModal } from './AddStoreModal';
 import { UserMenu } from './UserMenu';
 import { UserSettingsModal } from './UserSettingsModal';
+import { LegalFooter } from '@/components/legal/LegalFooter';
+import { TermsGate } from '@/components/legal/TermsGate';
 
 export const Dashboard: React.FC = () => {
   const { user, signOutUser } = useAuth();
@@ -428,6 +430,9 @@ export const Dashboard: React.FC = () => {
           )}
         </div>
       </main>
+
+      <LegalFooter className="px-4 pb-8 pt-2" />
+      <TermsGate />
 
       {/* Add Store Modal */}
       <AnimatePresence>

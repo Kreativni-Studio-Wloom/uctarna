@@ -1,6 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import nodemailer, { type Transporter } from 'nodemailer';
 import { getSmtpConfig, SmtpConfigError } from '@/lib/smtp-config';
+import { authenticate } from '@/lib/eet/http';
+import { withLegalEmailFooter } from '@/lib/legal';
+
+const MAX_RECIPIENTS = 5;
+const MAX_BODY_CHARS = 2_000_000;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export const runtime = 'nodejs';
 
@@ -23,7 +29,7 @@ function getTransporter() {
         pass: smtp.pass,
       },
       tls: {
-        rejectUnauthorized: false,
+        rejectUnauthorized: true,
       },
     });
   }
@@ -34,8 +40,27 @@ function getTransporter() {
 // Endpoint pouze předá hotový HTML/text e-mail přes SMTP – bez Firestore dotazů.
 export async function POST(request: NextRequest) {
   try {
+    // Jen přihlášený uživatel – jinak by šlo přes náš SMTP posílat cokoli komukoli.
+    const uid = await authenticate(request);
+    if (!uid) {
+      return NextResponse.json({ error: 'Přihlaste se znovu' }, { status: 401 });
+    }
+
     const body = await request.json();
     const { to, subject, html, text } = body;
+
+    const recipients = String(to ?? '')
+      .split(/[,;]/)
+      .map((r) => r.trim())
+      .filter(Boolean);
+    if (
+      recipients.length > MAX_RECIPIENTS ||
+      recipients.some((r) => !EMAIL_RE.test(r)) ||
+      String(subject ?? '').length > 300 ||
+      String(html ?? '').length + String(text ?? '').length > MAX_BODY_CHARS
+    ) {
+      return NextResponse.json({ error: 'Neplatní příjemci nebo příliš velký e-mail' }, { status: 400 });
+    }
 
     if (!to || !subject || (!html && !text)) {
       return NextResponse.json(
@@ -47,10 +72,9 @@ export async function POST(request: NextRequest) {
     const smtp = getSmtpConfig();
     const userInfo = await getTransporter().sendMail({
       from: smtp.from,
-      to,
+      to: recipients,
       subject,
-      html,
-      text,
+      ...withLegalEmailFooter({ html, text }),
     });
 
     return NextResponse.json({

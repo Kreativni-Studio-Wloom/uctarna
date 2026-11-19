@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { authHeaders } from '@/lib/authHeaders';
 import { useAuth } from '@/contexts/AuthContext';
 import { motion } from 'framer-motion';
 import { Bug, Database, Mail } from 'lucide-react';
@@ -99,6 +100,7 @@ export const DebugPanel: React.FC = () => {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          ...(await authHeaders()),
         },
         body: JSON.stringify({
           to: firebaseUser.email,
