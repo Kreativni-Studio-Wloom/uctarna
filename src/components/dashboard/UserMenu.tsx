@@ -2,7 +2,9 @@
 
 import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import Link from 'next/link';
 import { useAuth } from '@/contexts/AuthContext';
+import { LEGAL_FOOTER_LINKS } from '@/lib/legal';
 import { LogOut, User as UserIcon, Users, Settings } from 'lucide-react';
 
 interface UserMenuProps {
@@ -94,6 +96,14 @@ export const UserMenu: React.FC<UserMenuProps> = ({ onClose, onOpenSettings }) =
             Přepnout na jiný účet
           </button>
         </div>
+
+        <nav aria-label="Právní informace" className="mt-3 pt-3 border-t border-gray-200 dark:border-gray-700 flex flex-wrap justify-center gap-x-3 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
+          {LEGAL_FOOTER_LINKS.map((l) => (
+            <Link key={l.href} href={l.href} onClick={onClose} className="hover:text-brand-700 dark:hover:text-brand-300 hover:underline underline-offset-2">
+              {l.label}
+            </Link>
+          ))}
+        </nav>
       </motion.div>
     </AnimatePresence>
   );

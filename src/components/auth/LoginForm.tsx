@@ -6,7 +6,10 @@ import { signInWithEmailAndPassword, createUserWithEmailAndPassword } from 'fire
 import { auth } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
 import { motion } from 'framer-motion';
-import { Eye, EyeOff, Mail, Lock, UserPlus, LogIn } from 'lucide-react';
+import { Eye, EyeOff, Mail, Lock, UserPlus, LogIn, Building2 } from 'lucide-react';
+import Link from 'next/link';
+import { isValidIco, LEGAL_LINKS } from '@/lib/legal';
+import { submitConsent } from '@/lib/consentClient';
 
 interface LoginFormProps {
   onSuccess: () => void;
@@ -22,6 +25,9 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess }) => {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [ico, setIco] = useState('');
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const [rememberDevice, setRememberDevice] = useState(true);
 
   // Předvyplnit email z URL parametru, pokud je k dispozici
   useEffect(() => {
@@ -33,16 +39,30 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess }) => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setLoading(true);
     setError('');
 
+    const normalizedIco = ico.replace(/\s/g, '');
+    if (!isLogin) {
+      if (!isValidIco(normalizedIco)) {
+        setError('Zadejte platné IČO (8 číslic). Účtárna je určena jen podnikatelům.');
+        return;
+      }
+      if (!acceptedTerms) {
+        setError('Pro vytvoření účtu potvrďte, že jste podnikatel a souhlasíte s Podmínkami užívání.');
+        return;
+      }
+    }
+
+    setLoading(true);
     try {
       if (isLogin) {
         await signInWithEmailAndPassword(auth, email, password);
       } else {
         await createUserWithEmailAndPassword(auth, email, password);
+        // Záznam souhlasu; když selže (např. ARES), TermsGate v Dashboardu si ho vyžádá znovu.
+        await submitConsent(normalizedIco, 'registration').catch((e) => console.error('Souhlas s podmínkami:', e));
       }
-      rememberAccountSession(email, password);
+      if (rememberDevice) rememberAccountSession(email, password);
 
       const redirect = searchParams.get('redirect');
       if (redirect?.startsWith('/store/')) {
@@ -118,6 +138,81 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess }) => {
             </div>
           </div>
 
+          {!isLogin && (
+            <div>
+              <label htmlFor="ico" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                IČO
+              </label>
+              <div className="relative">
+                <Building2 className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-5 w-5" />
+                <input
+                  id="ico"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  maxLength={10}
+                  value={ico}
+                  onChange={(e) => setIco(e.target.value.replace(/[^\d\s]/g, ''))}
+                  required
+                  aria-describedby="ico-help"
+                  className="w-full pl-10 pr-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-transparent bg-white dark:bg-gray-700 text-gray-900 dark:text-white transition-all duration-200"
+                  placeholder="12345678"
+                />
+              </div>
+              <p id="ico-help" className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                Účtárna je určena jen podnikatelům. IČO ověříme v registru ARES.
+              </p>
+            </div>
+          )}
+
+          <div className="space-y-3">
+            {!isLogin && (
+              <label className="flex items-start gap-3 text-sm text-gray-700 dark:text-gray-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={acceptedTerms}
+                  onChange={(e) => setAcceptedTerms(e.target.checked)}
+                  required
+                  className="mt-0.5 h-4 w-4 shrink-0 rounded border-gray-300 dark:border-gray-600 text-brand-600 focus:ring-brand-500"
+                />
+                <span>
+                  Jsem podnikatel a souhlasím s{' '}
+                  <Link href={LEGAL_LINKS.terms} target="_blank" className="text-brand-600 dark:text-brand-400 underline underline-offset-2">
+                    Podmínkami užívání
+                  </Link>{' '}
+                  včetně{' '}
+                  <Link href={LEGAL_LINKS.dpa} target="_blank" className="text-brand-600 dark:text-brand-400 underline underline-offset-2">
+                    Zpracovatelské smlouvy
+                  </Link>
+                  .
+                </span>
+              </label>
+            )}
+            <label className="flex items-start gap-3 text-sm text-gray-700 dark:text-gray-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={rememberDevice}
+                onChange={(e) => setRememberDevice(e.target.checked)}
+                className="mt-0.5 h-4 w-4 shrink-0 rounded border-gray-300 dark:border-gray-600 text-brand-600 focus:ring-brand-500"
+              />
+              <span>
+                Zapamatovat pro rychlé přepínání účtů na tomto zařízení
+                <span className="block text-xs text-gray-500 dark:text-gray-400">
+                  Přihlašovací údaje se uloží jen v tomto prohlížeči. Nepoužívejte na cizím zařízení.
+                </span>
+              </span>
+            </label>
+            {!isLogin && (
+              <p className="text-xs text-gray-500 dark:text-gray-400">
+                Jak zpracováváme osobní údaje, popisují{' '}
+                <Link href={LEGAL_LINKS.privacy} target="_blank" className="text-brand-600 dark:text-brand-400 underline underline-offset-2">
+                  Zásady ochrany osobních údajů
+                </Link>
+                .
+              </p>
+            )}
+          </div>
+
           {error && (
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
@@ -151,7 +246,10 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess }) => {
 
         <div className="mt-6 text-center">
           <button
-            onClick={() => setIsLogin(!isLogin)}
+            onClick={() => {
+              setIsLogin(!isLogin);
+              setError('');
+            }}
             className="text-brand-600 dark:text-brand-400 hover:text-brand-700 dark:hover:text-brand-300 font-medium transition-colors"
           >
             {isLogin ? 'Nemáte účet? Vytvořte si ho' : 'Máte účet? Přihlaste se'}

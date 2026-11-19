@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import { authHeaders } from '@/lib/authHeaders';
 import { Loader2, MessageSquarePlus, MessagesSquare } from 'lucide-react';
 
 export type ChatListItem = {
@@ -54,8 +55,11 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
     setError(null);
 
     try {
-      const params = new URLSearchParams({ userId, storeId });
-      const response = await fetch(`/api/chats?${params.toString()}`);
+      const params = new URLSearchParams({ storeId });
+      const response = await fetch(`/api/chats?${params.toString()}`, {
+        headers: await authHeaders(),
+        cache: 'no-store',
+      });
 
       if (!response.ok) {
         throw new Error('Nepodařilo se načíst historii chatů.');

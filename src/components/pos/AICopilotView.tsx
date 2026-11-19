@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useChat } from '@ai-sdk/react';
+import { authHeaders } from '@/lib/authHeaders';
 import { DefaultChatTransport, isTextUIPart, type UIMessage } from 'ai';
 import { motion } from 'framer-motion';
 import ReactMarkdown from 'react-markdown';
@@ -9,6 +10,7 @@ import remarkGfm from 'remark-gfm';
 import { useAuth } from '@/contexts/AuthContext';
 import { Bot, Loader2, Send, Sparkles, User } from 'lucide-react';
 import { ChatSidebar } from './ChatSidebar';
+import Link from 'next/link';
 
 interface AICopilotViewProps {
   storeId: string;
@@ -54,9 +56,9 @@ const ChatSession: React.FC<ChatSessionProps> = ({
   const transport = useMemo(
     () =>
       new DefaultChatTransport({
+        headers: authHeaders,
         body: {
           storeId,
-          userId,
         },
       }),
     [storeId, userId]
@@ -263,6 +265,13 @@ const ChatSession: React.FC<ChatSessionProps> = ({
             {isLoading ? <Loader2 className="h-5 w-5 animate-spin" /> : <Send className="h-5 w-5" />}
           </button>
         </div>
+        <p className="mt-2 text-[11px] leading-snug text-gray-500 dark:text-gray-400">
+          Odpovídá AI, ne člověk. Odpovědi mohou být nepřesné, ověřte je. Změny dat provede až po vašem potvrzení.
+          Konverzace a potřebná data prodejny se odesílají společnosti Anthropic.{' '}
+          <Link href="/podminky#7-ai-asistent" target="_blank" className="underline underline-offset-2 hover:text-brand-700 dark:hover:text-brand-300">
+            Podmínky, čl. 7
+          </Link>
+        </p>
       </form>
     </div>
   );
@@ -289,8 +298,10 @@ export const AICopilotView: React.FC<AICopilotViewProps> = ({ storeId, storeName
     setLoadError(null);
 
     try {
-      const params = new URLSearchParams({ userId: user.uid });
-      const response = await fetch(`/api/chats/${selectedChatId}?${params.toString()}`);
+      const response = await fetch(`/api/chats/${encodeURIComponent(selectedChatId)}`, {
+        headers: await authHeaders(),
+        cache: 'no-store',
+      });
 
       if (!response.ok) {
         throw new Error('Nepodařilo se načíst vybraný chat.');
@@ -315,10 +326,10 @@ export const AICopilotView: React.FC<AICopilotViewProps> = ({ storeId, storeName
       <div>
         <h2 className="text-2xl font-bold text-gray-900 dark:text-white flex items-center gap-2">
           <Sparkles className="h-7 w-7 text-brand-600" />
-          AI Chat
+          AI asistent
         </h2>
         <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-          Asistent pro prodejnu {storeName}
+          Umělá inteligence (Claude od Anthropic) pro prodejnu {storeName}
         </p>
       </div>
 

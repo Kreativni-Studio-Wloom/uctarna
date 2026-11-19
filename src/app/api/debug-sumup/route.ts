@@ -25,6 +25,7 @@ async function saveDebugDataToFirebase(body: any, request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  if (process.env.NODE_ENV === 'production') return new NextResponse(null, { status: 404 });
   console.log('🔍 DEBUG: SumUp callback test endpoint');
   console.log('🔍 Request method:', request.method);
   console.log('🔍 Request headers:', Object.fromEntries(request.headers.entries()));
@@ -88,6 +89,7 @@ export async function POST(request: NextRequest) {
 }
 
 export async function GET(request: NextRequest) {
+  if (process.env.NODE_ENV === 'production') return new NextResponse(null, { status: 404 });
   console.log('🔍 DEBUG: SumUp callback GET test endpoint');
   console.log('🔍 Request URL:', request.url);
   console.log('🔍 Request timestamp:', new Date().toISOString());
