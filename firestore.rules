@@ -122,6 +122,19 @@ service cloud.firestore {
     match /mcpKeys/{keyId} {
       allow read, write: if false;
     }
+    // Jednorázové kódy pro připojení účtu ke klíči a OAuth konektorů (klienti, kódy, tokeny): jen server.
+    match /mcpLinkCodes/{codeId} {
+      allow read, write: if false;
+    }
+    match /oauthClients/{clientId} {
+      allow read, write: if false;
+    }
+    match /oauthCodes/{codeId} {
+      allow read, write: if false;
+    }
+    match /oauthTokens/{tokenId} {
+      allow read, write: if false;
+    }
 
     // Záznam souhlasu s podmínkami a DPA (zapisuje jen /api/account/consent přes Admin SDK).
     // Uživatel ho smí jen číst (TermsGate); měnit nebo mazat ho nesmí nikdo z klienta.

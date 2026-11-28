@@ -60,6 +60,7 @@ export function McpAccessSection() {
   const [mode, setMode] = useState<'none' | 'create' | 'link'>('none');
   const [createdKey, setCreatedKey] = useState<string | null>(null);
   const [linkMessage, setLinkMessage] = useState<string | null>(null);
+  const [linkCode, setLinkCode] = useState<{ keyId: string; code: string; expiresAt: string } | null>(null);
 
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://uctarna.eu';
 
@@ -117,6 +118,11 @@ export function McpAccessSection() {
     }
   };
 
+  const makeLinkCode = async (key: McpKeyView) => {
+    const data = await call(`/api/mcp-keys/${key.id}/link-code`, { method: 'POST' });
+    if (data?.code) setLinkCode({ keyId: key.id, code: data.code, expiresAt: data.expiresAt });
+  };
+
   const removeKey = async (key: McpKeyView, uid?: string) => {
     const question = uid
       ? 'Odpojit tento účet od klíče? Klíč přestane vidět jeho prodejny.'
@@ -136,9 +142,9 @@ export function McpAccessSection() {
         MCP přístup (AI aplikace)
       </div>
       <p className="text-xs text-gray-500 dark:text-gray-400">
-        Klíč umožní AI aplikaci (Claude, ChatGPT, Cursor…) číst všechny prodeje a statistiky, posílat uzávěrky, upravovat produkty
-        a měnit nastavení. Jeden klíč může mít přístup k více účtům: vytvořte ho v jednom účtu a v dalším účtu ho vložte přes
-        „Připojit existující klíč“. Klíč chraňte jako heslo.
+        AI aplikace (Claude, ChatGPT, Cursor…) může číst všechny prodeje a statistiky, posílat uzávěrky, upravovat produkty
+        a měnit nastavení. Nejjednodušší je přidat v ní konektor s adresou <code>{origin}/api/mcp</code> a přihlásit se – klíč
+        se vytvoří sám. Jeden klíč může mít přístup k více účtům: u klíče zvolte „Připojit další účet“ a kód vložte v druhém účtu.
       </p>
 
       {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
@@ -210,6 +216,26 @@ export function McpAccessSection() {
                   </div>
                 ))}
               </div>
+              {k.isOwner && (
+                linkCode?.keyId === k.id ? (
+                  <div className="space-y-1 rounded-md bg-gray-50 dark:bg-gray-700/40 p-2">
+                    <CopyField label="Kód pro připojení dalšího účtu" value={linkCode.code} />
+                    <p className="text-xs text-gray-500 dark:text-gray-400">
+                      Přihlaste se do druhého účtu a vložte kód do „Připojit existující klíč“. Platí do{' '}
+                      {new Date(linkCode.expiresAt).toLocaleTimeString('cs-CZ', { hour: '2-digit', minute: '2-digit' })} a jen jednou.
+                    </p>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void makeLinkCode(k)}
+                    className="text-xs font-medium text-brand-600 dark:text-brand-400 hover:underline disabled:opacity-50"
+                  >
+                    + Připojit další účet (kód)
+                  </button>
+                )
+              )}
             </li>
           ))}
         </ul>
@@ -247,7 +273,7 @@ export function McpAccessSection() {
             type="password"
             value={linkValue}
             onChange={(e) => setLinkValue(e.target.value)}
-            placeholder="Vložte klíč uct_mcp_… z jiného účtu"
+            placeholder="Kód uct_link_… nebo klíč uct_mcp_… z jiného účtu"
             autoComplete="off"
             className={inputCls}
           />
