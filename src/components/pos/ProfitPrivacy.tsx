@@ -3,6 +3,21 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { profitProtectionRequest } from '@/lib/profit-protection-client';
+import { auth } from '@/lib/firebase';
+
+// Poslední známé „skrývat zisk“ pro toto zařízení – přehled ho ukáže hned, server ho ověří na pozadí
+// (dotaz na serverovou funkci trvá i několik sekund). PIN se vždy ověřuje jen na serveru.
+const cacheKey = (storeId: string) => `uctarna_hide_profit_${auth.currentUser?.uid ?? ''}_${storeId}`;
+function readCachedHideProfit(storeId: string): boolean | null {
+  if (typeof window === 'undefined' || !auth.currentUser) return null;
+  try {
+    const v = localStorage.getItem(cacheKey(storeId));
+    return v === '1' ? true : v === '0' ? false : null;
+  } catch { return null; }
+}
+export function writeCachedHideProfit(storeId: string, hide: boolean) {
+  try { if (auth.currentUser) localStorage.setItem(cacheKey(storeId), hide ? '1' : '0'); } catch { /* bez cache */ }
+}
 
 // hideProfit: null = nastavení se ještě načítá (nezobrazí se ani zisk, ani blur).
 const Privacy = createContext<{ revealed: boolean; hideProfit: boolean | null; busy: boolean; reveal: () => void; hide: () => void }>(
@@ -14,7 +29,7 @@ export function ProfitPrivacy({ children, storeId }: { children: React.ReactNode
 
 function ProfitPrivacyState({ children, storeId }: { children: React.ReactNode; storeId: string }) {
   const [revealed, setRevealed] = useState(false);
-  const [hideProfit, setHideProfit] = useState<boolean | null>(null);
+  const [hideProfit, setHideProfit] = useState<boolean | null>(() => readCachedHideProfit(storeId));
   const [busy, setBusy] = useState(false);
   const [needsPin, setNeedsPin] = useState(false);
   const [pin, setPin] = useState('');
@@ -43,6 +58,7 @@ function ProfitPrivacyState({ children, storeId }: { children: React.ReactNode; 
       if (!active) return;
       setProtectionEnabled(status.enabled === true);
       setHideProfit(status.hideProfit === true);
+      writeCachedHideProfit(storeId, status.hideProfit === true);
       setProtectionLoaded(true);
     }).catch(() => {
       // Bez ověřeného nastavení zůstává zisk skrytý (blur); kliknutí načtení zopakuje.
@@ -65,6 +81,7 @@ function ProfitPrivacyState({ children, storeId }: { children: React.ReactNode; 
         hidden = status.hideProfit === true;
         protectedByPin = status.enabled === true;
         setHideProfit(hidden);
+        writeCachedHideProfit(storeId, hidden);
         setProtectionEnabled(protectedByPin);
         setProtectionLoaded(true);
       }
@@ -120,25 +137,34 @@ function ProfitPrivacyState({ children, storeId }: { children: React.ReactNode; 
   </Privacy.Provider>;
 }
 
-export function PrivateProfit({ value }: { value: number }) {
+/**
+ * Částka skrytá stejně jako zisk. Používá se i pro náklady – z tržby a nákladů
+ * by šel zisk dopočítat. Kliknutí na kteroukoli skrytou částku odkryje všechny.
+ * Ve skrytém stavu DOM skutečnou hodnotu vůbec neobsahuje (jen zástupný text).
+ */
+export function PrivateAmount({ value, label = 'zisk' }: { value: number; label?: string }) {
   const { revealed, hideProfit, busy, reveal, hide } = useContext(Privacy);
   const reduceMotion = useReducedMotion();
   const formatted = `${value.toLocaleString('cs-CZ')} Kč`;
-  if (hideProfit === false) return <span>{formatted}</span>;
+  if (hideProfit === false) return <span className="whitespace-nowrap">{formatted}</span>;
   // Dokud nevíme, zda se zisk skrývá, ukážeme jen neutrální zástupný prvek bez čísel.
-  if (hideProfit === null) return <span role="status" aria-label="Načítám zisk"
+  if (hideProfit === null) return <span role="status" aria-label={`Načítám ${label}`}
     className="inline-block h-[1em] w-20 max-w-full rounded bg-gray-200 dark:bg-gray-700 align-middle animate-pulse motion-reduce:animate-none" />;
   return <button type="button" onClick={revealed ? hide : reveal} disabled={busy} aria-busy={busy}
-    aria-label={revealed ? `Zisk ${formatted}. Kliknutím skrýt.` : 'Zobrazit zisk'} aria-expanded={revealed}
-    title={revealed ? 'Skrýt zisk' : 'Zobrazit zisk'}
-    className="inline-block !min-h-0 !min-w-0 cursor-pointer overflow-visible whitespace-nowrap rounded border-0 p-0 text-left align-baseline leading-[inherit] disabled:cursor-wait focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+    aria-label={revealed ? `${label[0].toUpperCase()}${label.slice(1)} ${formatted}. Kliknutím skrýt.` : `Zobrazit ${label}`} aria-expanded={revealed}
+    title={revealed ? `Skrýt ${label}` : `Zobrazit ${label}`}
+    className="group/private inline-block !min-h-0 !min-w-0 cursor-pointer overflow-visible whitespace-nowrap rounded border-0 p-0 text-left align-baseline leading-[inherit] disabled:cursor-wait focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
     onCopy={event => { if (!revealed) event.preventDefault(); }}>
     <motion.span key={revealed ? 'visible' : 'hidden'} aria-hidden={!revealed}
       initial={revealed ? { filter: 'blur(4px)', opacity: 0.65 } : false}
       animate={{ filter: revealed ? 'blur(0px)' : 'blur(4px)', opacity: revealed ? 1 : 0.65 }}
       transition={{ duration: reduceMotion ? 0 : 0.22 }}
-      className={revealed ? 'inline-block' : 'inline-block select-none pointer-events-none'}>
+      className={revealed ? 'inline-block' : 'inline-block select-none pointer-events-none group-hover/private:!opacity-90 transition-opacity'}>
       {revealed ? formatted : '88 888 Kč'}
     </motion.span>
   </button>;
+}
+
+export function PrivateProfit({ value }: { value: number }) {
+  return <PrivateAmount value={value} label="zisk" />;
 }

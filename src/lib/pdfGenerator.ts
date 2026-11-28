@@ -1,6 +1,8 @@
 import { Sale, StoreEetSettings } from '@/types';
 import { filterSales, isTestSale, saleAmountCzk, TEST_RECEIPT_WATERMARK } from '@/lib/testSales';
 import { receiptEetInfo } from '@/lib/eetUi';
+import type { jsPDF } from 'jspdf';
+import { computeVatBreakdown, formatVatAmount, isVatSale, normalizeDic, sumVatBreakdowns, taxDocumentTitle, type VatBreakdown } from '@/lib/vat';
 
 type ReceiptStoreData = {
   companyName?: string;
@@ -102,6 +104,38 @@ const getLayout = () => {
   return { contentWidth, nameWidth, qtyCenterX, priceRightX };
 };
 
+/** Rekapitulace DPH na účtence 58 mm: sazba | základ | DPH | celkem. */
+const drawReceiptVatTable = (
+  doc: jsPDF,
+  vat: VatBreakdown,
+  startY: number,
+  setY: (y: number) => void,
+  hasTip: boolean
+) => {
+  let y = startY + DIVIDER_PADDING;
+  drawDividerLine(doc, y);
+  y += DIVIDER_PADDING + 1;
+  const right = RECEIPT_WIDTH_MM - PADDING_MM;
+  const cols = [right - 30, right - 15, right];
+  const row = (cells: string[], bold = false) => {
+    doc.setFont('helvetica', bold ? 'bold' : 'normal');
+    doc.setFontSize(7.2);
+    doc.text(cells[0], PADDING_MM, y);
+    cells.slice(1).forEach((cell, i) => doc.text(cell, cols[i], y, { align: 'right' }));
+    y += LINE_HEIGHT;
+  };
+  row(['DPH', 'Zaklad', 'Dan', 'Celkem'], true);
+  vat.rows.forEach((r) => row([`${r.rate} %`, formatVatAmount(r.base), formatVatAmount(r.vat), formatVatAmount(r.gross)]));
+  if (vat.rows.length > 1) row(['Celkem', formatVatAmount(vat.base), formatVatAmount(vat.vat), formatVatAmount(vat.gross)], true);
+  if (hasTip) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7);
+    doc.text('Spropitne neni predmetem DPH.', PADDING_MM, y);
+    y += LINE_HEIGHT;
+  }
+  setY(y);
+};
+
 export const generateReceiptPdfBlob = async (
   sale: Sale,
   store: ReceiptStoreData
@@ -132,25 +166,32 @@ export const generateReceiptPdfBlob = async (
 
   const isTest = isTestSale(sale);
   const eetInfo = receiptEetInfo(sale, store);
+  // Daňový doklad (plátce DPH) poznáme podle sazeb v položkách, ne podle dnešního nastavení prodejny.
+  const vat = isVatSale(sale) ? computeVatBreakdown(sale) : null;
+  const dicText = eetInfo.dic || (vat ? normalizeDic(store.dic) : '');
+  const vatLabel = vat ? taxDocumentTitle(vat.gross) : 'Neplatce DPH';
+  const itemLabel = (item: Sale['items'][number]) =>
+    removeDiacritics(
+      `${item.productName || 'Polozka'}${vat && typeof item.vatRate === 'number' ? ` (${item.vatRate} %)` : ''}`
+    );
   if (isTest) estimatedHeight += LINE_HEIGHT * 1.5;
   addTextBlockHeight(companyName, 10);
   addTextBlockHeight(companyAddress, 8.4);
   addTextBlockHeight(ico ? `IC: ${ico}` : '', 8.4);
-  addTextBlockHeight(eetInfo.dic ? `DIC: ${eetInfo.dic}` : '', 8.4);
+  addTextBlockHeight(dicText ? `DIC: ${dicText}` : '', 8.4);
   estimatedHeight += eetInfo.rows.length * LINE_HEIGHT;
   if (eetInfo.pok) estimatedHeight += LINE_HEIGHT * (eetInfo.pokNote ? 4 : 3);
   eetInfo.notes.forEach((note) => addTextBlockHeight(note, 7.5));
-  addTextBlockHeight('Neplatce DPH', 8.4);
+  addTextBlockHeight(vatLabel, 8.4);
+  if (vat) estimatedHeight += LINE_HEIGHT * (vat.rows.length + (vat.rows.length > 1 ? 2 : 1)) + DIVIDER_PADDING * 2 + 2;
+  if (vat && (sale.tipAmount ?? 0) > 0) estimatedHeight += LINE_HEIGHT;
   estimatedHeight += SECTION_SPACING + DIVIDER_PADDING * 2;
   estimatedHeight += LINE_HEIGHT * 2 + SECTION_SPACING + DIVIDER_PADDING * 2;
   estimatedHeight += LINE_HEIGHT + DIVIDER_PADDING * 2;
 
   sale.items.forEach((item) => {
     measurementDoc.setFontSize(8.2);
-    const nameLines = measurementDoc.splitTextToSize(
-      removeDiacritics(item.productName || 'Polozka'),
-      layout.nameWidth
-    );
+    const nameLines = measurementDoc.splitTextToSize(itemLabel(item), layout.nameWidth);
     estimatedHeight += Math.max(1, nameLines.length) * LINE_HEIGHT;
   });
 
@@ -218,8 +259,8 @@ export const generateReceiptPdfBlob = async (
     });
   }
   if (ico) drawCentered(`IC: ${ico}`, 8.5);
-  if (eetInfo.dic) drawCentered(`DIC: ${eetInfo.dic}`, 8.5);
-  drawCentered('Neplatce DPH', 8.5, true);
+  if (dicText) drawCentered(`DIC: ${dicText}`, 8.5);
+  drawCentered(vatLabel, 8.5, true);
 
   y += 1.5;
   drawDivider();
@@ -253,10 +294,7 @@ export const generateReceiptPdfBlob = async (
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8.2);
     const rowPrice = item.price * item.quantity;
-    const wrappedName = doc.splitTextToSize(
-      removeDiacritics(item.productName || 'Polozka'),
-      layout.nameWidth
-    );
+    const wrappedName = doc.splitTextToSize(itemLabel(item), layout.nameWidth);
     wrappedName.forEach((line: string, index: number) => {
       doc.text(removeDiacritics(line), PADDING_MM, y);
       if (index === 0) {
@@ -294,6 +332,8 @@ export const generateReceiptPdfBlob = async (
   doc.text('CELKEM', PADDING_MM, y + 1);
   doc.text(removeDiacritics(formatAmount(totalWithoutTip, sale.currency)), pageWidth - PADDING_MM, y + 1, { align: 'right' });
   y += LINE_HEIGHT + 1;
+
+  if (vat) drawReceiptVatTable(doc, vat, y, (next) => (y = next), (sale.tipAmount ?? 0) > 0);
 
   // EET 2.0: POK (zkrácené písmo, 39 znaků se vejde na 58 mm) nebo poznámka o frontě.
   if (eetInfo.pok || eetInfo.notes.length) {
@@ -417,7 +457,15 @@ export const generateDailySalesReportPdfBlob = async (
     doc.text(companyAddress, leftX, y);
     y += 4.5;
   }
-  const identLine = [ico ? `IC: ${ico}` : '', 'Neplatce DPH'].filter(Boolean).join('   |   ');
+  // Den s aspoň jedním daňovým dokladem = hlavička plátce a rekapitulace DPH v souhrnu.
+  const hasVatSales = sales.some(isVatSale);
+  const reportDic = normalizeDic(store.dic);
+  const identLine = [
+    ico ? `IC: ${ico}` : '',
+    hasVatSales ? (reportDic ? `DIC: ${reportDic}` : 'Platce DPH') : 'Neplatce DPH',
+  ]
+    .filter(Boolean)
+    .join('   |   ');
   if (identLine) {
     doc.text(identLine, leftX, y);
     y += 4.5;
@@ -501,6 +549,33 @@ export const generateDailySalesReportPdfBlob = async (
   if (tipTotalCzk > 0) summaryRow('Spropitne celkem', formatCZKAmount(tipTotalCzk));
   if (eurTotal !== 0) summaryRow('Trzby v EUR', `${eurTotal.toFixed(2)} EUR`);
   summaryRow('Trzba celkem', formatCZKAmount(czkTotal), true);
+  const vatSales = sorted.filter(isVatSale);
+  if (vatSales.length > 0) {
+    const vatTotal = sumVatBreakdowns(vatSales.map((sale) => computeVatBreakdown(sale)));
+    y += 2;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    doc.text('Rekapitulace DPH (Kc)', leftX, y);
+    const vatCols = [rightX - 70, rightX - 35, rightX];
+    const vatRow = (cells: string[], bold = false) => {
+      doc.setFont('helvetica', bold ? 'bold' : 'normal');
+      doc.setFontSize(9);
+      doc.text(cells[0], leftX + 50, y);
+      cells.slice(1).forEach((cell, i) => doc.text(cell, vatCols[i], y, { align: 'right' }));
+      y += 4.6;
+    };
+    vatRow(['Sazba', 'Zaklad', 'DPH', 'Celkem'], true);
+    vatTotal.rows.forEach((r) => vatRow([`${r.rate} %`, formatVatAmount(r.base), formatVatAmount(r.vat), formatVatAmount(r.gross)]));
+    vatRow(['Celkem', formatVatAmount(vatTotal.base), formatVatAmount(vatTotal.vat), formatVatAmount(vatTotal.gross)], true);
+    if (tipTotalCzk > 0) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor(110);
+      doc.text('Spropitne neni predmetem DPH a v rekapitulaci neni.', leftX, y);
+      doc.setTextColor(0);
+      y += 4.2;
+    }
+  }
   if (testSorted.length > 0) {
     const n = testSorted.length;
     summaryRow(
@@ -603,7 +678,9 @@ export const generateDailySalesReportPdfBlob = async (
     sale.items.forEach((item) => {
       const rowPrice = item.price * item.quantity;
       const wrapped = doc.splitTextToSize(
-        removeDiacritics(item.productName || 'Polozka'),
+        removeDiacritics(
+          `${item.productName || 'Polozka'}${typeof item.vatRate === 'number' ? ` (${item.vatRate} %)` : ''}`
+        ),
         nameColWidth
       );
       ensureSpace(wrapped.length * 4.4 + 4);

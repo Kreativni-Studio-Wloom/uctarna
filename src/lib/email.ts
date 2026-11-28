@@ -8,6 +8,7 @@ import {
   saleAmountCzk,
   summarizeTestSales,
 } from '@/lib/testSales';
+import { computeVatBreakdown, formatVatAmount, isVatSale, sumVatBreakdowns, type VatBreakdown } from '@/lib/vat';
 
 export interface ProductSummaryRow {
   name: string;
@@ -41,6 +42,8 @@ export interface EmailReportData {
   productSummary: ProductSummaryRow[];
   /** Jen pokud uzávěrka výslovně zahrnuje testovací prodeje a nějaké v období jsou. */
   testSales?: TestSalesReport;
+  /** Rekapitulace DPH z daňových dokladů (jen plátce DPH; jinak chybí a e-mail je jako dřív). */
+  vatBreakdown?: VatBreakdown;
 }
 
 export interface TestSaleRow {
@@ -64,10 +67,12 @@ type SaleItemForEmail = {
   quantity: number;
   price: number;
   cost?: number | null;
+  vatRate?: number;
 };
 
 type SaleForEmail = {
   items?: SaleItemForEmail[];
+  discountAmount?: number | null;
   paymentMethod: string;
   isTest?: boolean;
   totalAmount?: number;
@@ -152,7 +157,10 @@ export function buildEmailReportData(
       // Přednostně zafixovaná nákupní cena z prodeje, jinak fallback na aktuální katalog.
       const itemCost = typeof item.cost === 'number' ? item.cost : productMap.get(item.productId)?.cost || 0;
       const totalPrice = item.quantity * item.price;
-      const totalProfit = (item.price - itemCost) * item.quantity;
+      // U daňového dokladu (plátce DPH) je zisk ze základu bez DPH.
+      const itemVat =
+        typeof item.vatRate === 'number' && item.vatRate > 0 ? (totalPrice * item.vatRate) / (100 + item.vatRate) : 0;
+      const totalProfit = (item.price - itemCost) * item.quantity - itemVat;
       const existing = summaryMap.get(item.productName);
 
       if (existing) {
@@ -178,6 +186,8 @@ export function buildEmailReportData(
     0
   );
 
+  const vatSales = sales.filter(isVatSale);
+
   return {
     ...meta,
     ...totals,
@@ -187,6 +197,7 @@ export function buildEmailReportData(
     totalItemsSold,
     productSummary: Array.from(summaryMap.values()).sort((a, b) => b.totalPrice - a.totalPrice),
     ...(testSales ? { testSales } : {}),
+    ...(vatSales.length > 0 ? { vatBreakdown: sumVatBreakdowns(vatSales.map((sale) => computeVatBreakdown(sale))) } : {}),
   };
 }
 
@@ -225,9 +236,41 @@ function testSalesEmailParts(reportData: EmailReportData) {
   };
 }
 
+/** Rekapitulace DPH do uzávěrky (jen plátce). Bez daňových dokladů prázdné = e-mail jako dřív. */
+function vatEmailParts(vat: VatBreakdown | undefined) {
+  if (!vat || vat.rows.length === 0) return { html: '', text: '' };
+  const cell = 'padding: 8px 12px; border-bottom: 1px solid #dee2e6;';
+  const rows = [
+    ...vat.rows.map((r) => ({ label: `${r.rate} %`, ...r, bold: false })),
+    { label: 'Celkem', rate: -1, base: vat.base, vat: vat.vat, gross: vat.gross, bold: true },
+  ];
+  const html = `
+            <h3>🧾 Rekapitulace DPH</h3>
+            <table>
+              <thead>
+                <tr><th>Sazba</th><th>Základ daně</th><th>DPH</th><th>Celkem vč. DPH</th></tr>
+              </thead>
+              <tbody>
+                ${rows
+                  .map(
+                    (r) =>
+                      `<tr${r.bold ? ' style="font-weight:bold;"' : ''}><td style="${cell}">${r.label}</td><td style="${cell}">${formatVatAmount(r.base)} Kč</td><td style="${cell}">${formatVatAmount(r.vat)} Kč</td><td style="${cell}">${formatVatAmount(r.gross)} Kč</td></tr>`
+                  )
+                  .join('')}
+              </tbody>
+            </table>
+            <p style="font-size:12px; color:#666;">Z daňových dokladů v období. Spropitné není předmětem DPH. Zisk je bez DPH.</p>`;
+  const text = `
+🧾 REKAPITULACE DPH:
+${rows.map((r) => `- ${r.label}: základ ${formatVatAmount(r.base)} Kč, DPH ${formatVatAmount(r.vat)} Kč, celkem ${formatVatAmount(r.gross)} Kč`).join('\n')}
+`;
+  return { html, text };
+}
+
 export function generateEmailContent(reportData: EmailReportData, actionName?: string) {
   const periodLabel = formatPeriodLabel(reportData);
   const testParts = testSalesEmailParts(reportData);
+  const vatParts = vatEmailParts(reportData.vatBreakdown);
   const uniqueProductCount = reportData.productSummary.length;
 
   const productSummaryRows = reportData.productSummary
@@ -356,6 +399,7 @@ export function generateEmailContent(reportData: EmailReportData, actionName?: s
                 ${productSummaryRows}
               </tbody>
             </table>
+${vatParts.html}
             <div class="summary">
               <h4>📊 Souhrn tržeb</h4>
               <p><strong>Období:</strong> ${periodLabel}</p>
@@ -400,7 +444,7 @@ Období: ${periodLabel}${testParts.headerText}
 
 📋 SOUHRN PRODANÝCH POLOŽEK:
 ${productSummaryText}
-${testParts.sectionText}
+${vatParts.text}${testParts.sectionText}
 ---
 Uzávěrka vygenerována automaticky dne ${new Date().toLocaleDateString('cs-CZ')}
 Účtárna - Profesionální prodejní systém

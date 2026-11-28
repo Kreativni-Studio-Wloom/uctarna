@@ -45,8 +45,12 @@ export interface Store {
   testMode?: boolean;
   /** V reálném režimu ukáže v checkoutu přepínač „Testovací prodej“. */
   testSalesEnabled?: boolean;
-  /** DIČ prodejny (pro EET je to EIČ). */
+  /** DIČ prodejny (pro EET je to EIČ, u plátce DPH se tiskne na daňový doklad). */
   dic?: string;
+  /** Plátce DPH. Chybí nebo `false` = neplátce (doklady „Neplátce DPH“, chování jako dřív). Viz `src/lib/vat.ts`. */
+  vatPayer?: boolean;
+  /** Výchozí sazba DPH pro produkty bez vlastní sazby (21 / 12 / 0). Chybí = 21 %. */
+  defaultVatRate?: 0 | 12 | 21;
   /** EET 2.0. Chybí nebo `enabled !== true` = EET vypnuto, aplikace se chová jako dřív. */
   eet?: StoreEetSettings;
 }
@@ -161,6 +165,8 @@ export interface Product {
   isExtra?: boolean;
   /** Testovací produkt: doklad jen s takovými produkty se v checkoutu sám označí jako testovací. */
   isTestProduct?: boolean;
+  /** Sazba DPH (jen u plátce). Cena je včetně DPH. Chybí = výchozí sazba prodejny. */
+  vatRate?: 0 | 12 | 21;
 }
 
 export interface CartItem {
@@ -174,6 +180,8 @@ export interface CartItem {
   cost?: number | null;
   // Pokud je položka extra, odkazuje na itemId hlavní položky
   parentItemId?: string | null;
+  /** Sazba DPH zafixovaná v okamžiku prodeje (jen u plátce). Chybí = doklad neplátce DPH. */
+  vatRate?: number;
 }
 
 export interface PendingPurchase {

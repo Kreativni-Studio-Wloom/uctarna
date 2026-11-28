@@ -11,6 +11,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { Bot, Loader2, Send, Sparkles, User } from 'lucide-react';
 import { ChatSidebar } from './ChatSidebar';
 import Link from 'next/link';
+import { ChatSkeleton } from '@/components/ui/Skeleton';
 
 interface AICopilotViewProps {
   storeId: string;
@@ -251,7 +252,7 @@ const ChatSession: React.FC<ChatSessionProps> = ({
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Napište zprávu..."
+            placeholder="Napište zprávu…"
             rows={1}
             disabled={isLoading}
             className="flex-1 resize-none rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-4 py-3 text-sm text-gray-900 dark:text-white placeholder:text-gray-400 focus:ring-2 focus:ring-brand-500 focus:border-transparent disabled:opacity-60 select-text min-h-[48px] max-h-32"
@@ -342,12 +343,7 @@ export const AICopilotView: React.FC<AICopilotViewProps> = ({ storeId, storeName
           )}
 
           {loadingChat ? (
-            <div className="card-elevated flex items-center justify-center h-[70vh] md:h-[calc(100vh-16rem)] min-h-[420px] md:min-h-[480px]">
-              <div className="flex items-center gap-2 text-gray-500 dark:text-gray-400">
-                <Loader2 className="h-6 w-6 animate-spin" />
-                Načítám chat…
-              </div>
-            </div>
+            <ChatSkeleton className="h-[70vh] md:h-[calc(100vh-16rem)] min-h-[420px] md:min-h-[480px]" />
           ) : (
             <ChatSession
               key={chatId}
