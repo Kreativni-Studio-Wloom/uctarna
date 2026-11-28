@@ -22,13 +22,8 @@ import {
   printTestReceipt,
   setAutoPrintEnabled,
   setPaperWidth,
+  type ReceiptStoreData,
 } from '@/lib/receiptPrinter';
-
-type ReceiptStoreData = {
-  companyName?: string;
-  ico?: string;
-  companyAddress?: string;
-};
 
 /** Nastavení Bluetooth tiskárny. Ukládá se do tohoto zařízení, ne do prodejny. */
 export const ReceiptPrinterSettings: React.FC<{ store: ReceiptStoreData }> = ({ store }) => {
@@ -136,14 +131,14 @@ export const ReceiptPrinterSettings: React.FC<{ store: ReceiptStoreData }> = ({ 
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ delay: 0.085 }}
-      className="bg-white dark:bg-gray-800 rounded-xl shadow-lg border border-gray-200 dark:border-gray-700 p-6"
+      className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-5 sm:p-6"
     >
       <div className="flex items-start mb-4">
-        <div className="w-12 h-12 shrink-0 bg-sky-100 dark:bg-sky-900/20 rounded-lg flex items-center justify-center mr-4">
-          <Printer className="h-6 w-6 text-sky-600" />
+        <div className="w-10 h-10 shrink-0 bg-brand-50 dark:bg-brand-900/20 rounded-lg flex items-center justify-center mr-4">
+          <Printer className="h-5 w-5 text-brand-600 dark:text-brand-400" aria-hidden="true" />
         </div>
         <div className="min-w-0">
-          <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
+          <h3 className="text-base font-semibold text-gray-900 dark:text-white">
             Tiskárna dokladů
           </h3>
           <p className="text-sm text-gray-600 dark:text-gray-400">

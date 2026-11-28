@@ -1,6 +1,8 @@
 import type { NextConfig } from 'next'
 
 const nextConfig: NextConfig = {
+  // Volitelně vlastní výstupní složka – dva dev servery ve stejné složce si jinak přepisují .next.
+  ...(process.env.NEXT_DIST_DIR ? { distDir: process.env.NEXT_DIST_DIR } : {}),
   // Odstraněno output: 'export' - aplikace je dynamická s Firebase
   // trailingSlash: true, // Také odstraněno pro lepší kompatibilitu
 

@@ -7,7 +7,8 @@ import { duplicateSaleData, duplicateStoreData } from '@/lib/storeDuplicate';
 import { db } from '@/lib/firebase';
 import { Store } from '@/types';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Plus, Store as StoreIcon, User, Trash2 } from 'lucide-react';
+import { Plus, Store as StoreIcon, User, Trash2, Check, MoreHorizontal, Copy } from 'lucide-react';
+import { DashboardSkeleton } from '@/components/ui/Skeleton';
 import { StoreCard } from './StoreCard';
 import { AddStoreModal } from './AddStoreModal';
 import { UserMenu } from './UserMenu';
@@ -290,11 +291,7 @@ export const Dashboard: React.FC = () => {
   };
 
   if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-brand-600"></div>
-      </div>
-    );
+    return <DashboardSkeleton />;
   }
 
   return (
@@ -314,6 +311,8 @@ export const Dashboard: React.FC = () => {
               <div ref={userMenuContainerRef} className="relative">
                 <button
                   onClick={() => setShowUserMenu(!showUserMenu)}
+                  aria-label="Účet a nastavení"
+                  aria-expanded={showUserMenu}
                   className="w-10 h-10 sm:w-11 sm:h-11 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors flex items-center justify-center"
                 >
                   <User className="h-5 w-5 sm:h-6 sm:w-6 text-gray-600 dark:text-gray-300" />
@@ -333,59 +332,60 @@ export const Dashboard: React.FC = () => {
       {/* Main Content */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-8">
         <div className="mb-8">
-          <div className="flex justify-between items-start mb-6 gap-3">
-            <div>
+          <div className="flex justify-between items-end mb-6 gap-3">
+            <div className="min-w-0">
               <h2 className="text-2xl sm:text-3xl font-bold text-gray-900 dark:text-white">
                 Moje prodejny
               </h2>
-              <p className="text-gray-600 dark:text-gray-400 mt-2">
-                Spravujte své prodejny a prodeje
-              </p>
-            </div>
-            <div className="relative">
-              <button
-                onClick={() => setShowMenu(!showMenu)}
-                ref={menuButtonRef}
-                className="w-10 h-10 sm:w-11 sm:h-11 rounded-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700 active:bg-gray-100 dark:active:bg-gray-600 transition-colors flex items-center justify-center text-gray-600 dark:text-gray-300"
-              >
-                <svg className="h-4 w-4 sm:h-5 sm:w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
-                </svg>
-              </button>
-              {showMenu && (
-                <div
-                  ref={menuDropdownRef}
-                  className="absolute top-12 sm:top-14 right-0 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 rounded-xl shadow-2xl z-50 min-w-56 max-w-xs p-2"
-                >
-                  <button
-                    onClick={() => {
-                      setShowAddStore(true);
-                      setShowMenu(false);
-                    }}
-                    className="w-full px-3 py-2.5 rounded-lg bg-brand-50 dark:bg-brand-900/20 text-brand-600 dark:text-brand-400 hover:bg-brand-100 dark:hover:bg-brand-900/40 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 transition-colors flex items-center justify-center text-sm font-medium"
-                  >
-                    <span className="w-8 flex items-center justify-center flex-shrink-0">
-                      <Plus className="w-5 h-5" />
-                    </span>
-                    <span className="truncate">Nová provozovna</span>
-                  </button>
-                  {stores.length > 0 && (
-                    <button
-                      onClick={() => {
-                        setShowDeleteModal(true);
-                        setShowMenu(false);
-                      }}
-                      className="w-full mt-1 px-3 py-2.5 rounded-lg bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-900/40 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2 transition-colors flex items-center justify-center text-sm font-medium"
-                    >
-                      <span className="w-8 flex items-center justify-center flex-shrink-0">
-                        <Trash2 className="w-5 h-5" />
-                      </span>
-                      <span className="truncate">Smazat provozovny</span>
-                    </button>
-                  )}
-                </div>
+              {stores.length > 0 && (
+                <p className="text-gray-500 dark:text-gray-400 mt-1 text-sm">
+                  {stores.length === 1 ? '1 prodejna' : stores.length < 5 ? `${stores.length} prodejny` : `${stores.length} prodejen`}
+                </p>
               )}
             </div>
+            {stores.length > 0 && (
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  onClick={() => setShowAddStore(true)}
+                  className="h-10 px-3 sm:px-4 rounded-lg bg-brand-600 text-white hover:bg-brand-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 transition-colors flex items-center gap-2 text-sm font-medium"
+                >
+                  <Plus className="w-4 h-4" aria-hidden="true" />
+                  <span className="hidden sm:inline">Nová prodejna</span>
+                  <span className="sm:hidden">Nová</span>
+                </button>
+                <div className="relative">
+                  <button
+                    onClick={() => setShowMenu(!showMenu)}
+                    ref={menuButtonRef}
+                    aria-label="Další akce"
+                    aria-haspopup="menu"
+                    aria-expanded={showMenu}
+                    className="w-10 h-10 rounded-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors flex items-center justify-center text-gray-600 dark:text-gray-300"
+                  >
+                    <MoreHorizontal className="h-5 w-5" />
+                  </button>
+                  {showMenu && (
+                    <div
+                      ref={menuDropdownRef}
+                      role="menu"
+                      className="absolute top-12 right-0 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 rounded-xl shadow-xl z-50 min-w-52 p-1.5"
+                    >
+                      <button
+                        role="menuitem"
+                        onClick={() => {
+                          setShowDeleteModal(true);
+                          setShowMenu(false);
+                        }}
+                        className="w-full px-3 py-2.5 rounded-lg text-left text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors flex items-center gap-3 text-sm font-medium"
+                      >
+                        <Trash2 className="w-4 h-4" aria-hidden="true" />
+                        Odstranit prodejny…
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
 
           {stores.length === 0 ? (
@@ -394,33 +394,33 @@ export const Dashboard: React.FC = () => {
               animate={{ opacity: 1, y: 0 }}
               className="text-center py-12"
             >
-              <StoreIcon className="h-16 w-16 text-gray-400 mx-auto mb-4" />
+              <div className="w-16 h-16 rounded-2xl bg-brand-50 dark:bg-brand-900/20 flex items-center justify-center mx-auto mb-4">
+                <StoreIcon className="h-8 w-8 text-brand-600 dark:text-brand-400" />
+              </div>
               <h3 className="text-lg font-medium text-gray-900 dark:text-white mb-2">
                 Zatím nemáte žádné prodejny
               </h3>
               <p className="text-gray-600 dark:text-gray-400 mb-6">
                 Vytvořte svou první prodejnu a začněte prodávat
               </p>
-              <motion.button
-                whileHover={{ scale: 1.05 }}
-                whileTap={{ scale: 0.95 }}
+              <button
                 onClick={() => setShowAddStore(true)}
-                className="bg-brand-600 text-white px-4 sm:px-6 py-2 sm:py-3 rounded-lg font-medium hover:bg-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 transition-colors text-sm sm:text-base"
+                className="inline-flex items-center gap-2 bg-brand-600 text-white px-5 py-3 rounded-lg font-medium hover:bg-brand-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 transition-colors"
               >
-                <span className="hidden sm:inline">Vytvořit první prodejnu</span>
-                <span className="sm:hidden">Vytvořit prodejnu</span>
-              </motion.button>
+                <Plus className="w-4 h-4" aria-hidden="true" />
+                Vytvořit první prodejnu
+              </button>
             </motion.div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               <AnimatePresence>
                 {stores.map((store, index) => (
                   <motion.div
                     key={store.id}
-                    initial={{ opacity: 0, y: 20 }}
+                    initial={{ opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: index * 0.1 }}
-                    exit={{ opacity: 0, y: -20 }}
+                    transition={{ delay: Math.min(index, 8) * 0.04, duration: 0.2 }}
+                    exit={{ opacity: 0 }}
                   >
                     <StoreCard store={store} onDuplicate={handleDuplicateStore} />
                   </motion.div>
@@ -470,13 +470,13 @@ export const Dashboard: React.FC = () => {
                   <Trash2 className="h-6 w-6 text-red-600 dark:text-red-400" />
                 </div>
                 <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
-                  Vyberte prodejny k odstranění
+                  Odstranit prodejny
                 </h3>
               </div>
               
               <div className="flex items-center justify-between mb-4">
                 <p className="text-gray-600 dark:text-gray-400">
-                  Označte prodejny, které chcete odstranit
+                  Odstraněné prodejny zmizí z přehledu.
                 </p>
                 <button
                   onClick={handleSelectAll}
@@ -505,7 +505,7 @@ export const Dashboard: React.FC = () => {
                             : 'border-gray-300 dark:border-gray-600'
                         }`}>
                           {selectedStores.includes(store.id) && (
-                            <div className="w-2 h-2 bg-white rounded-full"></div>
+                            <Check className="w-3.5 h-3.5 text-white" strokeWidth={3} />
                           )}
                         </div>
                         <div className="flex-1">
@@ -513,7 +513,7 @@ export const Dashboard: React.FC = () => {
                             {store.name}
                           </h4>
                           <p className="text-sm text-gray-500 dark:text-gray-400">
-                            Vytvořeno {new Intl.DateTimeFormat('cs-CZ', {
+                            Založeno {new Intl.DateTimeFormat('cs-CZ', {
                               day: '2-digit',
                               month: '2-digit',
                               year: 'numeric',
@@ -545,7 +545,7 @@ export const Dashboard: React.FC = () => {
                   {deleting ? (
                     <>
                       <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white mr-2"></div>
-                      Odstraňuji...
+                      Odstraňuji…
                     </>
                   ) : (
                     `Odstranit (${selectedStores.length})`
@@ -573,8 +573,8 @@ export const Dashboard: React.FC = () => {
               className="bg-white dark:bg-gray-800 rounded-xl shadow-xl p-6 max-w-md w-full mx-4"
             >
               <div className="flex items-center mb-4">
-                <div className="w-12 h-12 bg-blue-100 dark:bg-blue-900/20 rounded-full flex items-center justify-center mr-4">
-                  <StoreIcon className="h-6 w-6 text-blue-600 dark:text-blue-400" />
+                <div className="w-12 h-12 bg-brand-100 dark:bg-brand-900/20 rounded-full flex items-center justify-center mr-4">
+                  <Copy className="h-6 w-6 text-brand-600 dark:text-brand-400" />
                 </div>
                 <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
                   Duplikovat prodejnu
@@ -583,10 +583,10 @@ export const Dashboard: React.FC = () => {
               
               <div className="mb-6">
                 <p className="text-gray-600 dark:text-gray-400 mb-4">
-                  Chcete duplikovat prodejnu <strong>"{storeToDuplicate.name}"</strong>?
+                  Chcete duplikovat prodejnu <strong>„{storeToDuplicate.name}“</strong>?
                 </p>
                 <p className="text-sm text-gray-500 dark:text-gray-400 mb-4">
-                  Nová prodejna <strong>"{storeToDuplicate.name} 2"</strong> vždy dostane název, nastavení, produkty a ceny.
+                  Nová prodejna <strong>„{storeToDuplicate.name} 2“</strong> vždy dostane název, nastavení, produkty a ceny.
                 </p>
                 <div className="flex items-center justify-between gap-4 p-4 bg-gray-50 dark:bg-gray-700 rounded-lg">
                   <div>
@@ -608,7 +608,7 @@ export const Dashboard: React.FC = () => {
                       aria-label="Kopírovat historii prodejů a tržby"
                       className="sr-only peer"
                     />
-                    <div className="w-11 h-6 bg-gray-200 dark:bg-gray-600 rounded-full peer peer-checked:bg-blue-600 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-blue-500 peer-focus:ring-offset-2 peer-focus:ring-offset-white dark:peer-focus:ring-offset-gray-800 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-full peer-disabled:opacity-50"></div>
+                    <div className="w-11 h-6 bg-gray-200 dark:bg-gray-600 rounded-full peer peer-checked:bg-brand-600 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-brand-500 peer-focus:ring-offset-2 peer-focus:ring-offset-white dark:peer-focus:ring-offset-gray-800 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-full peer-disabled:opacity-50"></div>
                   </label>
                 </div>
               </div>
@@ -624,12 +624,12 @@ export const Dashboard: React.FC = () => {
                 <button
                   onClick={duplicateStore}
                   disabled={duplicating}
-                  className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50 flex items-center justify-center"
+                  className="flex-1 px-4 py-2 bg-brand-600 text-white rounded-lg hover:bg-brand-700 transition-colors disabled:opacity-50 flex items-center justify-center"
                 >
                   {duplicating ? (
                     <>
                       <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white mr-2"></div>
-                      Duplikuji...
+                      Duplikuji…
                     </>
                   ) : (
                     'Duplikovat'

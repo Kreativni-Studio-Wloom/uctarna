@@ -2,7 +2,8 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { authHeaders } from '@/lib/authHeaders';
-import { Loader2, MessageSquarePlus, MessagesSquare } from 'lucide-react';
+import { MessageSquarePlus, MessagesSquare } from 'lucide-react';
+import { LinesSkeleton } from '@/components/ui/Skeleton';
 
 export type ChatListItem = {
   id: string;
@@ -100,10 +101,7 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
 
       <div className="flex-1 overflow-y-auto px-2 pb-4 scrollbar-hide">
         {loading ? (
-          <div className="flex items-center justify-center py-8 text-gray-500 dark:text-gray-400">
-            <Loader2 className="h-5 w-5 animate-spin mr-2" />
-            Načítám…
-          </div>
+          <LinesSkeleton rows={4} label="Načítám historii chatů" />
         ) : error ? (
           <p className="px-2 py-4 text-sm text-red-600 dark:text-red-400">{error}</p>
         ) : chats.length === 0 ? (

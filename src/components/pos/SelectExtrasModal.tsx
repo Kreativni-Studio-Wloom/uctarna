@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { X, ListPlus } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { Product } from '@/types';
+import { isValidVatRate } from '@/lib/vat';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 
@@ -38,6 +39,7 @@ export const SelectExtrasModal: React.FC<SelectExtrasModalProps> = ({ storeId, o
           createdAt: v.createdAt?.toDate?.() || new Date(),
           updatedAt: v.updatedAt?.toDate?.() || new Date(),
           isExtra: true,
+          ...(isValidVatRate(v.vatRate) ? { vatRate: v.vatRate } : {}),
         } as Product;
       }).sort((a, b) => a.name.localeCompare(b.name, 'cs'));
       setExtras(data);

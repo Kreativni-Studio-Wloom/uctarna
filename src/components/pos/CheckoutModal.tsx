@@ -20,6 +20,7 @@ import { decideSaleSavePath, isEetEnabled } from '@/lib/eet/flags';
 import { saveSaleWithEet, type EetSaveResult } from '@/lib/eetCheckout';
 import { defaultEvidenceChoice, resolveCheckoutEvidence, type EetEvidenceChoice } from '@/lib/eetUi';
 import { EetEvidenceRow } from '@/components/eet/EetEvidenceRow';
+import { applySaleVat, type VatRate } from '@/lib/vat';
 
 interface CheckoutModalProps {
   onClose: () => void;
@@ -33,6 +34,8 @@ interface CheckoutModalProps {
   finalAmount?: number;
   /** ID testovacích produktů; doklad jen s nimi má přepínač „Testovací prodej“ zapnutý. */
   testProductIds?: string[];
+  /** Sazby DPH produktů z katalogu (doplní chybějící sazbu položky, když je prodejna plátce DPH). */
+  productVatRates?: Map<string, VatRate | undefined>;
   /** EET 2.0 (jen při zapnutém EET): výsledek uložení přes /api/sales/finalize (POS ukáže okno výsledku). */
   onEetResult?: (result: EetSaveResult, sale: { saleId: string; amountLabel: string; isTest: boolean }) => void;
 }
@@ -48,10 +51,13 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   discountAmount,
   finalAmount,
   testProductIds,
+  productVatRates,
   onEetResult
 }) => {
   const { user } = useAuth();
   const storeDoc = useStore();
+  // Položky dokladu podle plátcovství DPH v okamžiku placení (neplátce: beze změny jako dřív).
+  const saleCart = applySaleVat(cart, storeDoc, productVatRates);
   const [paymentMethod, setPaymentMethod] = useState<'cash' | 'card' | 'qr'>('cash');
   const [loading, setLoading] = useState(false);
   const [showEurConversion, setShowEurConversion] = useState(false);
@@ -271,7 +277,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   };
 
   const commonSaleParams = (userId: string) => ({
-    cart,
+    cart: saleCart,
     actualTotalAmount,
     totalAmount,
     storeId,
@@ -356,7 +362,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         localStorage.setItem('uctarna_payment_data', JSON.stringify(buildSumUpPaymentData({
           storeId,
           userId: user.uid,
-          cart,
+          cart: saleCart,
           actualTotalAmount,
           documentId,
           timestamp: Date.now(),
@@ -379,7 +385,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
           // Přidáno pro callback handling
           storeId,
           userId: user.uid,
-          cartItems: cart
+          cartItems: saleCart
         };
         
         // Automatické otevření SumUp app pro platbu kartou
