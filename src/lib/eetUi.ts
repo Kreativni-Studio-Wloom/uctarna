@@ -180,6 +180,13 @@ export function pluralDoklad(n: number): string {
   return `${n} dokladů`;
 }
 
+/** „1 položka“, „2 položky“, „5 položek“ */
+export function pluralPolozka(n: number): string {
+  if (n === 1) return '1 položka';
+  if (n >= 2 && n <= 4) return `${n} položky`;
+  return `${n} položek`;
+}
+
 export function eetQueueBannerText(s: EetQueueSummary): string {
   const verb = s.count === 1 ? 'čeká' : s.count >= 2 && s.count <= 4 ? 'čekají' : 'čeká';
   const age = s.oldestAt ? (s.oldestHours >= 1 ? ` (nejstarší před ${s.oldestHours} h)` : ' (nejstarší před méně než hodinou)') : '';

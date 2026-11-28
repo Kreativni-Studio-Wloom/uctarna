@@ -13,6 +13,7 @@ import {
 } from 'firebase/auth';
 import { X, Save, Lock, User as UserIcon, Download, Trash2 } from 'lucide-react';
 import { authHeaders } from '@/lib/authHeaders';
+import { McpAccessSection } from './McpAccessSection';
 
 interface UserSettingsModalProps {
   onClose: () => void;
@@ -270,6 +271,8 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({ onClose })
               )}
             </button>
           </div>
+
+          <McpAccessSection />
 
           <div className="space-y-3 pt-2 border-t border-gray-200 dark:border-gray-700">
             <div className="flex items-center text-sm font-medium text-gray-700 dark:text-gray-300">

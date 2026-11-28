@@ -7,6 +7,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { Product } from '@/types';
 import { collection, query, where, onSnapshot, addDoc, doc, updateDoc, deleteDoc, serverTimestamp } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
+import { LinesSkeleton } from '@/components/ui/Skeleton';
 
 interface ExtrasManagerModalProps {
   storeId: string;
@@ -165,7 +166,7 @@ export const ExtrasManagerModal: React.FC<ExtrasManagerModalProps> = ({ storeId,
             {/* List */}
             <div>
               {loading ? (
-                <div className="py-8 text-center text-gray-500 dark:text-gray-400">Načítání...</div>
+                <LinesSkeleton rows={4} label="Načítám extras" />
               ) : extras.length === 0 ? (
                 <div className="py-8 text-center text-gray-500 dark:text-gray-400">Zatím žádná extras</div>
               ) : (

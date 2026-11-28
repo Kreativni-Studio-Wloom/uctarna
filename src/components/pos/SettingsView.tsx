@@ -1,10 +1,26 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useStore } from '@/contexts/StoreContext';
-import { motion } from 'framer-motion';
-import { Settings, Euro, Save, Check, CreditCard, QrCode, Banknote, Store as StoreIcon, Palette, UserRound } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
+import {
+  Euro,
+  Save,
+  Check,
+  CreditCard,
+  QrCode,
+  Banknote,
+  Store as StoreIcon,
+  Palette,
+  UserRound,
+  Building2,
+  Printer,
+  ShieldCheck,
+  SlidersHorizontal,
+  Wallet,
+  Percent,
+} from 'lucide-react';
 import { db } from '@/lib/firebase';
 import { doc, updateDoc, serverTimestamp } from 'firebase/firestore';
 import { applyStoreBrandColor, DEFAULT_BRAND_HUE, DEFAULT_BRAND_SHADE, resolveBrandColor } from '@/lib/colorScheme';
@@ -14,61 +30,161 @@ import { TestSalesSettings } from '@/components/pos/TestSalesSettings';
 import { EetSettings } from '@/components/eet/EetSettings';
 import { DuplicateSalesCleaner } from '@/components/pos/DuplicateSalesCleaner';
 import { ReceiptPrinterSettings } from '@/components/pos/ReceiptPrinterSettings';
+import { Switch } from '@/components/eet/Switch';
+import { normalizeDic, RE_DIC, VAT_RATES, VAT_RATE_LABELS, storeDefaultVatRate, type VatRate } from '@/lib/vat';
+import type { Store } from '@/types';
 
 interface SettingsViewProps {
   storeId: string;
 }
 
+type TabId = 'prodejna' | 'platby' | 'tisk' | 'eet' | 'pokrocile';
+
+const TABS: { id: TabId; label: string; icon: React.ElementType }[] = [
+  { id: 'prodejna', label: 'Prodejna', icon: StoreIcon },
+  { id: 'platby', label: 'Platby', icon: Wallet },
+  { id: 'tisk', label: 'Tisk', icon: Printer },
+  { id: 'eet', label: 'EET', icon: ShieldCheck },
+  { id: 'pokrocile', label: 'Pokročilé', icon: SlidersHorizontal },
+];
+
+const isTabId = (v: unknown): v is TabId => typeof v === 'string' && TABS.some((t) => t.id === v);
+
+interface FormState {
+  storeName: string;
+  eurRate: number;
+  redirectToSumUp: boolean;
+  tipsEnabled: boolean;
+  customerNameEnabled: boolean;
+  iban: string;
+  companyName: string;
+  ico: string;
+  companyAddress: string;
+  dic: string;
+  vatPayer: boolean;
+  defaultVatRate: VatRate;
+  brandHue: number;
+  brandShade: number;
+}
+
+const formFromStore = (store: Store | null | undefined): FormState => {
+  const brand = store ? resolveBrandColor(store) : { hue: DEFAULT_BRAND_HUE, shade: DEFAULT_BRAND_SHADE };
+  return {
+    storeName: typeof store?.name === 'string' ? store.name : '',
+    eurRate: typeof store?.eurRate === 'number' ? store.eurRate : 25,
+    redirectToSumUp: typeof store?.redirectToSumUp === 'boolean' ? store.redirectToSumUp : true,
+    tipsEnabled: typeof store?.tipsEnabled === 'boolean' ? store.tipsEnabled : false,
+    customerNameEnabled: typeof store?.customerNameEnabled === 'boolean' ? store.customerNameEnabled : true,
+    iban: typeof store?.iban === 'string' ? store.iban : '',
+    companyName: typeof store?.companyName === 'string' ? store.companyName : '',
+    ico: typeof store?.ico === 'string' ? store.ico : '',
+    companyAddress: typeof store?.companyAddress === 'string' ? store.companyAddress : '',
+    dic: typeof store?.dic === 'string' ? store.dic : '',
+    vatPayer: store?.vatPayer === true,
+    defaultVatRate: storeDefaultVatRate(store),
+    brandHue: brand.hue,
+    brandShade: brand.shade,
+  };
+};
+
+const sameForm = (a: FormState, b: FormState) =>
+  (Object.keys(a) as (keyof FormState)[]).every((k) => {
+    if (k === 'dic') return normalizeDic(a.dic) === normalizeDic(b.dic);
+    const x = a[k];
+    const y = b[k];
+    return typeof x === 'string' && typeof y === 'string' ? x.trim() === y.trim() : x === y;
+  });
+
+const inputClass =
+  'w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-transparent bg-white dark:bg-gray-700 text-gray-900 dark:text-white transition-colors';
+const labelClass = 'block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1';
+
+/** Karta jedné skupiny nastavení – stejná hlavička všude. */
+function Section({
+  icon: Icon,
+  title,
+  description,
+  children,
+}: {
+  icon: React.ElementType;
+  title: string;
+  description?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-5 sm:p-6">
+      <div className="flex items-start mb-4">
+        <div className="w-10 h-10 shrink-0 bg-brand-50 dark:bg-brand-900/20 rounded-lg flex items-center justify-center mr-4">
+          <Icon className="h-5 w-5 text-brand-600 dark:text-brand-400" aria-hidden="true" />
+        </div>
+        <div className="min-w-0">
+          <h3 className="text-base font-semibold text-gray-900 dark:text-white">{title}</h3>
+          {description && <p className="text-sm text-gray-600 dark:text-gray-400 mt-0.5">{description}</p>}
+        </div>
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/** Řádek s přepínačem a popisem aktuálního stavu. */
+function ToggleRow({
+  title,
+  hint,
+  checked,
+  onChange,
+  label,
+}: {
+  title: string;
+  hint: string;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  label: string;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-4 p-4 bg-gray-50 dark:bg-gray-700/60 rounded-lg">
+      <div className="min-w-0">
+        <div className="text-sm font-medium text-gray-900 dark:text-white">{title}</div>
+        <div className="text-xs text-gray-600 dark:text-gray-400 mt-0.5">{hint}</div>
+      </div>
+      <Switch checked={checked} onChange={onChange} label={label} />
+    </div>
+  );
+}
+
 export const SettingsView: React.FC<SettingsViewProps> = ({ storeId }) => {
   const { user } = useAuth();
   const storeDoc = useStore();
-  const [storeName, setStoreName] = useState('');
-  const [eurRate, setEurRate] = useState(25.0);
-  const [redirectToSumUp, setRedirectToSumUp] = useState(true);
-  const [tipsEnabled, setTipsEnabled] = useState(false);
-  const [customerNameEnabled, setCustomerNameEnabled] = useState(true);
-  const [iban, setIban] = useState<string>('');
-  const [companyName, setCompanyName] = useState<string>('');
-  const [ico, setIco] = useState<string>('');
-  const [companyAddress, setCompanyAddress] = useState<string>('');
-  const [brandHue, setBrandHue] = useState(DEFAULT_BRAND_HUE);
-  const [brandShade, setBrandShade] = useState(DEFAULT_BRAND_SHADE);
+  const savedForm = useMemo(() => formFromStore(storeDoc), [storeDoc]);
+  const [form, setForm] = useState<FormState>(savedForm);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  const [tab, setTab] = useState<TabId>(() => {
+    if (typeof window === 'undefined') return 'prodejna';
+    const t = new URLSearchParams(window.location.search).get('tab');
+    return isTabId(t) ? t : 'prodejna';
+  });
+
+  const dirty = !sameForm(form, savedForm);
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
+
+  const set = <K extends keyof FormState>(key: K, value: FormState[K]) => {
+    setSaveError('');
+    setForm((f) => ({ ...f, [key]: value }));
+  };
 
   // Synchronizace z jediného store listeneru na úrovni stránky prodejny.
+  // Rozepsané (neuložené) změny se při aktualizaci dokumentu nepřepisují.
   useEffect(() => {
-    if (!storeDoc) return;
-    setStoreName(typeof storeDoc.name === 'string' ? storeDoc.name : '');
-    if (typeof storeDoc.eurRate === 'number') {
-      setEurRate(storeDoc.eurRate);
-    }
-    if (typeof storeDoc.redirectToSumUp === 'boolean') {
-      setRedirectToSumUp(storeDoc.redirectToSumUp);
-    }
-    if (typeof storeDoc.tipsEnabled === 'boolean') {
-      setTipsEnabled(storeDoc.tipsEnabled);
-    }
-    if (typeof storeDoc.customerNameEnabled === 'boolean') {
-      setCustomerNameEnabled(storeDoc.customerNameEnabled);
-    } else {
-      setCustomerNameEnabled(true);
-    }
-    if (typeof storeDoc.iban === 'string') {
-      setIban(storeDoc.iban);
-    }
-    setCompanyName(typeof storeDoc.companyName === 'string' ? storeDoc.companyName : '');
-    setIco(typeof storeDoc.ico === 'string' ? storeDoc.ico : '');
-    setCompanyAddress(typeof storeDoc.companyAddress === 'string' ? storeDoc.companyAddress : '');
-    const brand = resolveBrandColor(storeDoc);
-    setBrandHue(brand.hue);
-    setBrandShade(brand.shade);
-  }, [storeDoc]);
+    if (!dirtyRef.current) setForm(savedForm);
+  }, [savedForm]);
 
   // Okamžitý náhled vybrané barvy před uložením
   useEffect(() => {
-    applyStoreBrandColor({ brandHue, brandShade });
-  }, [brandHue, brandShade]);
+    applyStoreBrandColor({ brandHue: form.brandHue, brandShade: form.brandShade });
+  }, [form.brandHue, form.brandShade]);
 
   // Po opuštění nastavení bez uložení vrátit uloženou barvu prodejny
   useEffect(() => {
@@ -77,511 +193,424 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ storeId }) => {
     };
   }, [storeDoc]);
 
+  const normalizedDic = normalizeDic(form.dic);
+  const dicError =
+    normalizedDic && !RE_DIC.test(normalizedDic)
+      ? 'DIČ musí být ve tvaru CZ a 8–10 číslic.'
+      : form.vatPayer && !normalizedDic
+        ? 'Plátce DPH musí mít na dokladu DIČ.'
+        : null;
+  // Původní stav plátcovství: změna se ukládá jen při skutečné změně (staré prodejny pole nemají).
+  const savedVatPayer = storeDoc?.vatPayer === true;
+  const vatChanged =
+    form.vatPayer !== savedVatPayer || (form.vatPayer && form.defaultVatRate !== storeDefaultVatRate(storeDoc));
+  const dicChanged = normalizedDic !== normalizeDic(storeDoc?.dic);
+  const eurValid = form.eurRate > 0;
+  const nameValid = form.storeName.trim().length > 0;
+  const canSave = nameValid && eurValid && !dicError;
+
+  const changeTab = (next: TabId) => {
+    setTab(next);
+    const url = new URL(window.location.href);
+    if (next === 'prodejna') url.searchParams.delete('tab');
+    else url.searchParams.set('tab', next);
+    window.history.replaceState(window.history.state, '', url.toString());
+  };
+
   const handleSave = async () => {
     if (!user) return;
-
-    const trimmedName = storeName.trim();
-    if (!trimmedName) return;
+    if (!canSave) {
+      // Chyba je vždy v záložce Prodejna (název, DIČ) nebo Platby (kurz).
+      changeTab(!eurValid && nameValid && !dicError ? 'platby' : 'prodejna');
+      return;
+    }
 
     setSaving(true);
+    setSaveError('');
+    const iban = form.iban.replace(/\s+/g, '').toUpperCase();
     try {
       await updateDoc(doc(db, 'users', user.uid, 'stores', storeId), {
-        name: trimmedName,
-        eurRate,
-        redirectToSumUp,
-        tipsEnabled,
-        customerNameEnabled,
-        iban: iban.trim(),
-        companyName: companyName.trim(),
-        ico: ico.trim(),
-        companyAddress: companyAddress.trim(),
-        brandHue,
-        brandShade,
+        name: form.storeName.trim(),
+        eurRate: form.eurRate,
+        redirectToSumUp: form.redirectToSumUp,
+        tipsEnabled: form.tipsEnabled,
+        customerNameEnabled: form.customerNameEnabled,
+        iban,
+        companyName: form.companyName.trim(),
+        ico: form.ico.trim(),
+        companyAddress: form.companyAddress.trim(),
+        ...(dicChanged ? { dic: normalizedDic } : {}),
+        ...(vatChanged ? { vatPayer: form.vatPayer, defaultVatRate: form.defaultVatRate } : {}),
+        brandHue: form.brandHue,
+        brandShade: form.brandShade,
         updatedAt: serverTimestamp(),
       });
+      // Formulář srovnat s uloženou (normalizovanou) podobou, aby nezůstal „neuložený“.
+      setForm((f) => ({ ...f, iban, storeName: f.storeName.trim() }));
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
     } catch (error) {
       console.error('Error saving settings:', error);
+      setSaveError('Uložení se nepodařilo. Zkontrolujte připojení a zkuste to znovu.');
     } finally {
       setSaving(false);
     }
   };
 
-  const formatEurRate = (rate: number) => {
-    return `${rate.toFixed(2)} Kč/EUR`;
+  const discard = () => {
+    setForm(savedForm);
+    setSaveError('');
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h2 className="text-2xl font-bold text-gray-900 dark:text-white">
-          Nastavení
-        </h2>
-        <motion.button
-          whileHover={{ scale: 1.05 }}
-          whileTap={{ scale: 0.95 }}
-          onClick={handleSave}
-          disabled={saving || !storeName.trim()}
-          className="bg-brand-600 text-white px-4 py-2 rounded-lg font-medium hover:bg-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200 flex items-center"
-        >
-          {saving ? (
-            <>
-              <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white mr-2"></div>
-              Ukládání...
-            </>
-          ) : saved ? (
-            <>
-              <Check className="h-4 w-4 mr-2" />
-              Uloženo!
-            </>
-          ) : (
-            <>
-              <Save className="h-4 w-4 mr-2" />
-              Uložit
-            </>
-          )}
-        </motion.button>
+    <div className="space-y-6 pb-24">
+      <h2 className="text-2xl font-bold text-gray-900 dark:text-white">Nastavení</h2>
+
+      {/* Záložky */}
+      <div
+        role="tablist"
+        aria-label="Skupiny nastavení"
+        className="flex gap-1 p-1 bg-gray-100 dark:bg-gray-800 rounded-xl overflow-x-auto scrollbar-hide"
+      >
+        {TABS.map(({ id, label, icon: Icon }) => (
+          <button
+            key={id}
+            role="tab"
+            aria-selected={tab === id}
+            onClick={() => changeTab(id)}
+            className={`flex-1 min-w-fit flex items-center justify-center gap-2 px-3 sm:px-4 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors ${
+              tab === id
+                ? 'bg-white dark:bg-gray-700 text-gray-900 dark:text-white shadow-sm'
+                : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white'
+            }`}
+          >
+            <Icon className="h-4 w-4" aria-hidden="true" />
+            {label}
+          </button>
+        ))}
       </div>
 
-      {/* Store Name */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="bg-white dark:bg-gray-800 rounded-xl shadow-lg border border-gray-200 dark:border-gray-700 p-6"
-      >
-        <div className="flex items-start mb-4">
-          <div className="w-12 h-12 shrink-0 bg-brand-100 dark:bg-brand-900/20 rounded-lg flex items-center justify-center mr-4">
-            <StoreIcon className="h-6 w-6 text-brand-600" />
-          </div>
-          <div className="min-w-0">
-            <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
-              Název prodejny
-            </h3>
-            <p className="text-sm text-gray-600 dark:text-gray-400">
-              Zobrazuje se na úvodní stránce a v hlavičce prodejny
-            </p>
-          </div>
-        </div>
-
-        <div className="p-4 bg-gray-50 dark:bg-gray-700 rounded-lg">
-          <label htmlFor="storeName" className="block text-sm font-medium text-gray-900 dark:text-white mb-1">
-            Název
-          </label>
-          <input
-            id="storeName"
-            type="text"
-            value={storeName}
-            onChange={(e) => setStoreName(e.target.value)}
-            placeholder="Např. Hlavní prodejna"
-            className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-transparent bg-white dark:bg-gray-700 text-gray-900 dark:text-white transition-all duration-200"
-          />
-        </div>
-      </motion.div>
-
-      {/* Color Scheme */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.05 }}
-        className="bg-white dark:bg-gray-800 rounded-xl shadow-lg border border-gray-200 dark:border-gray-700 p-6"
-      >
-        <div className="flex items-start mb-4">
-          <div className="w-12 h-12 shrink-0 bg-brand-100 dark:bg-brand-900/20 rounded-lg flex items-center justify-center mr-4">
-            <Palette className="h-6 w-6 text-brand-600" />
-          </div>
-          <div className="min-w-0">
-            <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
-              Barevné schéma
-            </h3>
-            <p className="text-sm text-gray-600 dark:text-gray-400">
-              Vyberte barvu na kole a upravte odstín posuvníkem
-            </p>
-          </div>
-        </div>
-
-        <ColorWheelPicker
-          hue={brandHue}
-          shade={brandShade}
-          onHueChange={setBrandHue}
-          onShadeChange={setBrandShade}
-        />
-      </motion.div>
-
-      {/* Settings Cards */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* EUR Rate Setting */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="bg-white dark:bg-gray-800 rounded-xl shadow-lg border border-gray-200 dark:border-gray-700 p-6"
-        >
-          <div className="flex items-start mb-4">
-            <div className="w-12 h-12 shrink-0 bg-blue-100 dark:bg-blue-900/20 rounded-lg flex items-center justify-center mr-4">
-              <Euro className="h-6 w-6 text-blue-600" />
-            </div>
-            <div className="min-w-0">
-              <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
-                Kurz EUR
-              </h3>
-              <p className="text-sm text-gray-600 dark:text-gray-400">
-                Nastavte aktuální kurz pro převod Kč na EUR
-              </p>
-            </div>
-          </div>
-
-          <div className="mt-4 space-y-4">
-            <div>
-              <label htmlFor="eurRate" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                Kurz (Kč/EUR)
+      <div role="tabpanel" className="space-y-6">
+        {tab === 'prodejna' && (
+          <>
+            <Section icon={StoreIcon} title="Název prodejny" description="Zobrazuje se v přehledu prodejen a v hlavičce.">
+              <label htmlFor="storeName" className="sr-only">
+                Název prodejny
               </label>
               <input
-                id="eurRate"
-                type="number"
-                step="0.01"
-                min="0"
-                value={eurRate}
-                onChange={(e) => setEurRate(parseFloat(e.target.value) || 0)}
-                className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-transparent bg-white dark:bg-gray-700 text-gray-900 dark:text-white transition-all duration-200 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                placeholder="25.00"
+                id="storeName"
+                type="text"
+                value={form.storeName}
+                onChange={(e) => set('storeName', e.target.value)}
+                placeholder="Např. Hlavní prodejna"
+                aria-invalid={!nameValid}
+                className={`${inputClass} ${!nameValid ? 'border-red-500 dark:border-red-500' : ''}`}
               />
-            </div>
+              {!nameValid && <p className="mt-1.5 text-xs text-red-600 dark:text-red-400">Název nesmí být prázdný.</p>}
+            </Section>
 
-            <div className="p-4 bg-gray-50 dark:bg-gray-700 rounded-lg">
-              <div className="text-sm text-gray-600 dark:text-gray-400 mb-2">
-                Aktuální nastavení:
-              </div>
-              <div className="text-lg font-semibold text-gray-900 dark:text-white">
-                {formatEurRate(eurRate)}
-              </div>
-            </div>
+            <Section icon={Palette} title="Barva prodejny" description="Barva tlačítek a zvýraznění. Náhled se projeví hned.">
+              <ColorWheelPicker
+                hue={form.brandHue}
+                shade={form.brandShade}
+                onHueChange={(v) => set('brandHue', v)}
+                onShadeChange={(v) => set('brandShade', v)}
+              />
+            </Section>
 
-            <div className="p-4 bg-blue-50 dark:bg-blue-900/20 rounded-lg">
-              <div className="text-sm text-blue-700 dark:text-blue-300 mb-2">
-                Příklad převodu:
-              </div>
-              <div className="text-sm text-blue-600 dark:text-blue-400">
-                100 Kč = {(100 / eurRate).toFixed(2)} EUR
-              </div>
-              <div className="text-sm text-blue-600 dark:text-blue-400">
-                500 Kč = {(500 / eurRate).toFixed(2)} EUR
-              </div>
-            </div>
-          </div>
-        </motion.div>
-
-        {/* Payments Settings */}
-        <div className="space-y-6">
-          {/* SumUp Redirect Setting */}
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.05 }}
-            className="bg-white dark:bg-gray-800 rounded-xl shadow-lg border border-gray-200 dark:border-gray-700 p-6"
-          >
-            <div className="flex items-start mb-4">
-              <div className="w-12 h-12 shrink-0 bg-brand-100 dark:bg-brand-900/20 rounded-lg flex items-center justify-center mr-4">
-                <CreditCard className="h-6 w-6 text-brand-600" />
-              </div>
-              <div className="min-w-0">
-                <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
-                  Platba kartou
-                </h3>
-                <p className="text-sm text-gray-600 dark:text-gray-400">
-                  Nastavení přesměrování na SumUp při platbě kartou
-                </p>
-              </div>
-            </div>
-
-            <div className="space-y-4">
-              <div className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-700 rounded-lg">
-                <div>
-                  <div className="text-sm font-medium text-gray-900 dark:text-white mb-1">
-                    Přesměrovat na SumUp
-                  </div>
-                  <div className="text-xs text-gray-600 dark:text-gray-400">
-                    {redirectToSumUp ? 
-                      'Platba kartou přesměruje na SumUp aplikaci' : 
-                      'Platba kartou se pouze zaznamená do dokladu'
-                    }
-                  </div>
-                </div>
-                <label className="relative inline-flex items-center cursor-pointer shrink-0">
+            <Section icon={Building2} title="Údaje na dokladu" description="Tisknou se v hlavičce účtenky a v PDF dokladech.">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="sm:col-span-2">
+                  <label htmlFor="companyName" className={labelClass}>
+                    Název firmy / jméno
+                  </label>
                   <input
-                    type="checkbox"
-                    checked={redirectToSumUp}
-                    onChange={(e) => setRedirectToSumUp(e.target.checked)}
-                    aria-label="Přepnout přesměrování na SumUp"
-                    className="sr-only peer"
+                    id="companyName"
+                    type="text"
+                    value={form.companyName}
+                    onChange={(e) => set('companyName', e.target.value)}
+                    placeholder="Např. Jan Novák"
+                    autoComplete="organization"
+                    className={inputClass}
                   />
-                  <div className="w-11 h-6 bg-gray-200 dark:bg-gray-600 rounded-full peer peer-checked:bg-brand-600 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-brand-500 peer-focus:ring-offset-2 peer-focus:ring-offset-white dark:peer-focus:ring-offset-gray-700 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-full"></div>
-                </label>
-              </div>
-
-              <div className="p-4 bg-brand-50 dark:bg-brand-900/20 rounded-lg">
-                <div className="text-sm text-brand-700 dark:text-brand-300 mb-2">
-                  Jak to funguje:
                 </div>
-                <div className="text-xs text-brand-600 dark:text-brand-400 space-y-1">
-                  {redirectToSumUp ? (
-                    <>
-                      <div>• Kliknutím na "Zaplatit kartou" se otevře SumUp app</div>
-                      <div>• Zákazník dokončí platbu v SumUp aplikaci</div>
-                      <div>• Po úspěšné platbě se vrátí zpět do systému</div>
-                    </>
-                  ) : (
-                    <>
-                      <div>• Kliknutím na "Zaplatit kartou" se pouze zaznamená prodej</div>
-                      <div>• Žádné přesměrování na SumUp aplikaci</div>
-                      <div>• Ideální pro offline režim nebo testování</div>
-                    </>
+                <div>
+                  <label htmlFor="ico" className={labelClass}>
+                    IČO
+                  </label>
+                  <input
+                    id="ico"
+                    type="text"
+                    inputMode="numeric"
+                    value={form.ico}
+                    onChange={(e) => set('ico', e.target.value)}
+                    placeholder="Např. 12345678"
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="dic" className={labelClass}>
+                    DIČ{!form.vatPayer && <span className="text-gray-500 dark:text-gray-400 font-normal"> (nepovinné)</span>}
+                  </label>
+                  <input
+                    id="dic"
+                    type="text"
+                    value={form.dic}
+                    onChange={(e) => set('dic', e.target.value)}
+                    placeholder="Např. CZ12345678"
+                    autoCapitalize="characters"
+                    spellCheck={false}
+                    aria-invalid={Boolean(dicError)}
+                    aria-describedby={dicError ? 'dic-error' : undefined}
+                    className={`${inputClass} ${dicError ? 'border-red-500 dark:border-red-500' : ''}`}
+                  />
+                  {dicError && (
+                    <p id="dic-error" className="mt-1.5 text-xs text-red-600 dark:text-red-400">
+                      {dicError}
+                    </p>
                   )}
                 </div>
-              </div>
-            </div>
-          </motion.div>
-
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.08 }}
-            className="bg-white dark:bg-gray-800 rounded-xl shadow-lg border border-gray-200 dark:border-gray-700 p-6"
-          >
-            <div className="flex items-start mb-4">
-              <div className="w-12 h-12 shrink-0 bg-amber-100 dark:bg-amber-900/20 rounded-lg flex items-center justify-center mr-4">
-                <Banknote className="h-6 w-6 text-amber-600" />
-              </div>
-              <div className="min-w-0">
-                <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
-                  Spropitné
-                </h3>
-                <p className="text-sm text-gray-600 dark:text-gray-400">
-                  Umožní v pokladně zadat spropitné, které se přičte k úhradě a zobrazí u dokladu.
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-700 rounded-lg">
-              <div>
-                <div className="text-sm font-medium text-gray-900 dark:text-white mb-1">
-                  Spropitné v dokladu
-                </div>
-                <div className="text-xs text-gray-600 dark:text-gray-400">
-                  {tipsEnabled
-                    ? 'V checkoutu se zobrazí pole pro částku spropitného.'
-                    : 'Checkout zůstane bez pole pro spropitné.'}
-                </div>
-              </div>
-              <label className="relative inline-flex items-center cursor-pointer shrink-0">
-                <input
-                  type="checkbox"
-                  checked={tipsEnabled}
-                  onChange={(e) => setTipsEnabled(e.target.checked)}
-                  aria-label="Zapnout spropitné v pokladně"
-                  className="sr-only peer"
-                />
-                <div className="w-11 h-6 bg-gray-200 dark:bg-gray-600 rounded-full peer peer-checked:bg-brand-600 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-brand-500 peer-focus:ring-offset-2 peer-focus:ring-offset-white dark:peer-focus:ring-offset-gray-700 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-full"></div>
-              </label>
-            </div>
-          </motion.div>
-
-          <ReceiptPrinterSettings
-            store={{ companyName: companyName.trim(), ico: ico.trim(), companyAddress: companyAddress.trim() }}
-          />
-
-          {storeDoc?.type === 'bistro' && (
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.09 }}
-              className="bg-white dark:bg-gray-800 rounded-xl shadow-lg border border-gray-200 dark:border-gray-700 p-6"
-            >
-              <div className="flex items-start mb-4">
-                <div className="w-12 h-12 shrink-0 bg-violet-100 dark:bg-violet-900/20 rounded-lg flex items-center justify-center mr-4">
-                  <UserRound className="h-6 w-6 text-violet-600" />
-                </div>
-                <div className="min-w-0">
-                  <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
-                    Jméno u objednávky
-                  </h3>
-                  <p className="text-sm text-gray-600 dark:text-gray-400">
-                    Volitelné jméno zákazníka při placení — zobrazí se u dokladu a ve výdeji.
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-700 rounded-lg">
-                <div>
-                  <div className="text-sm font-medium text-gray-900 dark:text-white mb-1">
-                    Jméno v checkoutu
-                  </div>
-                  <div className="text-xs text-gray-600 dark:text-gray-400">
-                    {customerNameEnabled
-                      ? 'V checkoutu se zobrazí pole pro jméno zákazníka.'
-                      : 'Checkout zůstane bez pole pro jméno.'}
-                  </div>
-                </div>
-                <label className="relative inline-flex items-center cursor-pointer shrink-0">
-                  <input
-                    type="checkbox"
-                    checked={customerNameEnabled}
-                    onChange={(e) => setCustomerNameEnabled(e.target.checked)}
-                    aria-label="Zapnout jméno u objednávky v pokladně"
-                    className="sr-only peer"
+                <div className="sm:col-span-2">
+                  <label htmlFor="companyAddress" className={labelClass}>
+                    Sídlo / adresa
+                  </label>
+                  <textarea
+                    id="companyAddress"
+                    value={form.companyAddress}
+                    onChange={(e) => set('companyAddress', e.target.value)}
+                    placeholder="Např. Hlavní 123, 110 00 Praha"
+                    rows={2}
+                    autoComplete="street-address"
+                    className={`${inputClass} resize-y`}
                   />
-                  <div className="w-11 h-6 bg-gray-200 dark:bg-gray-600 rounded-full peer peer-checked:bg-brand-600 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-brand-500 peer-focus:ring-offset-2 peer-focus:ring-offset-white dark:peer-focus:ring-offset-gray-700 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-full"></div>
-                </label>
+                </div>
               </div>
-            </motion.div>
-          )}
+            </Section>
 
-          {/* QR Payment Setting */}
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.1 }}
-            className="bg-white dark:bg-gray-800 rounded-xl shadow-lg border border-gray-200 dark:border-gray-700 p-6"
-          >
-            <div className="flex items-start mb-4">
-              <div className="w-12 h-12 shrink-0 bg-blue-100 dark:bg-blue-900/20 rounded-lg flex items-center justify-center mr-4">
-                <QrCode className="h-6 w-6 text-blue-600" />
-              </div>
-              <div className="min-w-0">
-                <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
-                  Platba QR kódem
-                </h3>
-                <p className="text-sm text-gray-600 dark:text-gray-400">
-                  Po zadání IBAN se volba automaticky zobrazí v checkoutu.
-                </p>
-              </div>
-            </div>
+            <Section icon={Percent} title="DPH">
+              <div className="space-y-3">
+                <ToggleRow
+                  title="Plátce DPH"
+                  hint={
+                    form.vatPayer
+                      ? 'Doklady jsou daňové: DIČ, sazby u položek a rekapitulace DPH.'
+                      : 'Na dokladech je „Neplátce DPH“.'
+                  }
+                  checked={form.vatPayer}
+                  onChange={(v) => set('vatPayer', v)}
+                  label="Plátce DPH"
+                />
 
-            <div className="p-4 bg-gray-50 dark:bg-gray-700 rounded-lg">
-              <label htmlFor="iban" className="block text-sm font-medium text-gray-900 dark:text-white mb-1">
+                {form.vatPayer && (
+                  <>
+                    <div>
+                      <label htmlFor="defaultVatRate" className={labelClass}>
+                        Výchozí sazba DPH
+                      </label>
+                      <select
+                        id="defaultVatRate"
+                        value={form.defaultVatRate}
+                        onChange={(e) => set('defaultVatRate', Number(e.target.value) as VatRate)}
+                        className={inputClass}
+                      >
+                        {VAT_RATES.map((rate) => (
+                          <option key={rate} value={rate}>
+                            {VAT_RATE_LABELS[rate]}
+                          </option>
+                        ))}
+                      </select>
+                      <p className="mt-1.5 text-xs text-gray-600 dark:text-gray-400">
+                        Platí pro produkty bez vlastní sazby. Sazbu jednotlivých produktů nastavíte v Katalogu.
+                      </p>
+                    </div>
+                    <ul className="text-xs text-gray-600 dark:text-gray-300 bg-gray-50 dark:bg-gray-700/60 rounded-lg p-3 space-y-1 list-disc pl-7">
+                      <li>Ceny produktů zadávejte včetně DPH, daň se z nich spočítá.</li>
+                      <li>Projeví se u nových dokladů. Vystavené doklady zůstávají, jak byly.</li>
+                      <li>Nad 10 000 Kč potřebuje zákazník-plátce plný daňový doklad (fakturu) s jeho údaji.</li>
+                    </ul>
+                  </>
+                )}
+                {!form.vatPayer && savedVatPayer && (
+                  <p className="text-xs text-amber-700 dark:text-amber-300">
+                    Po uložení budou nové doklady bez DPH. Vystavené daňové doklady zůstanou beze změny.
+                  </p>
+                )}
+              </div>
+            </Section>
+          </>
+        )}
+
+        {tab === 'platby' && (
+          <>
+            <Section icon={CreditCard} title="Platba kartou">
+              <ToggleRow
+                title="Otevřít SumUp"
+                hint={
+                  form.redirectToSumUp
+                    ? 'Platba kartou otevře aplikaci SumUp a po zaplacení se vrátí zpět.'
+                    : 'Platba kartou se jen zaznamená do dokladu (terminál obsluhujete zvlášť).'
+                }
+                checked={form.redirectToSumUp}
+                onChange={(v) => set('redirectToSumUp', v)}
+                label="Přepnout přesměrování na SumUp"
+              />
+            </Section>
+
+            <Section icon={QrCode} title="Platba QR kódem" description="Po vyplnění IBAN se v pokladně objeví platba QR kódem.">
+              <label htmlFor="iban" className={labelClass}>
                 IBAN
               </label>
-              <p className="text-xs text-gray-600 dark:text-gray-400 mb-2">
-                Bankovní účet pro platby QR kódem (SPAYD).
-              </p>
               <input
                 id="iban"
                 type="text"
-                value={iban}
-                onChange={(e) => setIban(e.target.value)}
-                placeholder="CZ6508000000192000145399"
-                className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-transparent bg-white dark:bg-gray-700 text-gray-900 dark:text-white transition-all duration-200"
+                value={form.iban}
+                onChange={(e) => set('iban', e.target.value)}
+                placeholder="CZ65 0800 0000 1920 0014 5399"
+                autoCapitalize="characters"
+                spellCheck={false}
+                className={`${inputClass} font-mono`}
               />
-            </div>
-          </motion.div>
-        </div>
+            </Section>
 
-        {/* Company Information */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.1 }}
-          className="bg-white dark:bg-gray-800 rounded-xl shadow-lg border border-gray-200 dark:border-gray-700 p-6"
-        >
-          <div className="flex items-start mb-4">
-            <div className="w-12 h-12 shrink-0 bg-brand-100 dark:bg-brand-900/20 rounded-lg flex items-center justify-center mr-4">
-              <Settings className="h-6 w-6 text-brand-600" />
-            </div>
-            <div className="min-w-0">
-              <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
-                Fakturační údaje
-              </h3>
-              <p className="text-sm text-gray-600 dark:text-gray-400">
-                Údaje pro tisk dokladů
-              </p>
-            </div>
-          </div>
+            <Section icon={Euro} title="Kurz EUR" description="Pro přepočet ceny při platbě v eurech.">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                <div className="relative sm:w-48">
+                  <label htmlFor="eurRate" className="sr-only">
+                    Kurz v Kč za 1 EUR
+                  </label>
+                  <input
+                    id="eurRate"
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    inputMode="decimal"
+                    value={form.eurRate}
+                    onChange={(e) => set('eurRate', parseFloat(e.target.value) || 0)}
+                    aria-invalid={!eurValid}
+                    className={`${inputClass} pr-16 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${!eurValid ? 'border-red-500 dark:border-red-500' : ''}`}
+                    placeholder="25.00"
+                  />
+                  <span className="absolute right-4 top-1/2 -translate-y-1/2 text-sm text-gray-500 dark:text-gray-400 pointer-events-none">
+                    Kč/€
+                  </span>
+                </div>
+                <p className={`text-sm ${eurValid ? 'text-gray-500 dark:text-gray-400' : 'text-red-600 dark:text-red-400'}`}>
+                  {eurValid
+                    ? `100 Kč = ${(100 / form.eurRate).toLocaleString('cs-CZ', { maximumFractionDigits: 2 })} €`
+                    : 'Zadejte kurz větší než 0.'}
+                </p>
+              </div>
+            </Section>
 
-          <div className="space-y-4">
-            <div className="p-4 bg-gray-50 dark:bg-gray-700 rounded-lg">
-              <label htmlFor="companyName" className="block text-sm font-medium text-gray-900 dark:text-white mb-1">
-                Název firmy / Jméno
-              </label>
-              <input
-                id="companyName"
-                type="text"
-                value={companyName}
-                onChange={(e) => setCompanyName(e.target.value)}
-                placeholder="Např. Jan Novák"
-                className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-transparent bg-white dark:bg-gray-700 text-gray-900 dark:text-white transition-all duration-200"
+            <Section icon={Banknote} title="Spropitné">
+              <ToggleRow
+                title="Pole pro spropitné"
+                hint={
+                  form.tipsEnabled
+                    ? 'V pokladně lze zadat spropitné; přičte se k úhradě a zobrazí u dokladu.'
+                    : 'Pokladna zůstane bez pole pro spropitné.'
+                }
+                checked={form.tipsEnabled}
+                onChange={(v) => set('tipsEnabled', v)}
+                label="Zapnout spropitné v pokladně"
               />
-            </div>
+            </Section>
 
-            <div className="p-4 bg-gray-50 dark:bg-gray-700 rounded-lg">
-              <label htmlFor="ico" className="block text-sm font-medium text-gray-900 dark:text-white mb-1">
-                IČO
-              </label>
-              <input
-                id="ico"
-                type="text"
-                value={ico}
-                onChange={(e) => setIco(e.target.value)}
-                placeholder="Např. 12345678"
-                className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-transparent bg-white dark:bg-gray-700 text-gray-900 dark:text-white transition-all duration-200"
-              />
-            </div>
+            {storeDoc?.type === 'bistro' && (
+              <Section icon={UserRound} title="Jméno u objednávky">
+                <ToggleRow
+                  title="Pole pro jméno zákazníka"
+                  hint={
+                    form.customerNameEnabled
+                      ? 'Jméno se zobrazí u dokladu a ve výdeji.'
+                      : 'Pokladna zůstane bez pole pro jméno.'
+                  }
+                  checked={form.customerNameEnabled}
+                  onChange={(v) => set('customerNameEnabled', v)}
+                  label="Zapnout jméno u objednávky v pokladně"
+                />
+              </Section>
+            )}
+          </>
+        )}
 
-            <div className="p-4 bg-gray-50 dark:bg-gray-700 rounded-lg">
-              <label htmlFor="companyAddress" className="block text-sm font-medium text-gray-900 dark:text-white mb-1">
-                Sídlo / Adresa
-              </label>
-              <textarea
-                id="companyAddress"
-                value={companyAddress}
-                onChange={(e) => setCompanyAddress(e.target.value)}
-                placeholder="Např. Hlavní 123, 110 00 Praha"
-                rows={3}
-                className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-transparent bg-white dark:bg-gray-700 text-gray-900 dark:text-white transition-all duration-200 resize-y"
-              />
-            </div>
-          </div>
-        </motion.div>
+        {tab === 'tisk' && (
+          <ReceiptPrinterSettings
+            store={{
+              companyName: form.companyName.trim(),
+              ico: form.ico.trim(),
+              companyAddress: form.companyAddress.trim(),
+              dic: normalizedDic,
+              vatPayer: form.vatPayer,
+              defaultVatRate: form.defaultVatRate,
+            }}
+          />
+        )}
+
+        {tab === 'eet' && <EetSettings storeId={storeId} />}
+
+        {tab === 'pokrocile' && (
+          <>
+            <ProfitProtectionSettings key={`${user?.uid}-${storeId}`} storeId={storeId} />
+            <TestSalesSettings storeId={storeId} />
+            <DuplicateSalesCleaner storeId={storeId} />
+          </>
+        )}
       </div>
 
-      <ProfitProtectionSettings key={`${user?.uid}-${storeId}`} storeId={storeId} />
-
-      <TestSalesSettings storeId={storeId} />
-
-      <EetSettings storeId={storeId} />
-
-      {/* Additional Settings */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.2 }}
-        className="bg-white dark:bg-gray-800 rounded-xl shadow-lg border border-gray-200 dark:border-gray-700 p-6"
-      >
-        <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
-          Další nastavení
-        </h3>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="p-4 bg-gray-50 dark:bg-gray-700 rounded-lg">
-            <div className="text-sm text-gray-600 dark:text-gray-400 mb-2">
-              Téma:
+      {/* Lišta neuložených změn (Prodejna, Platby) – ostatní záložky se ukládají hned */}
+      <AnimatePresence>
+        {(dirty || saved || saveError) && (
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 16 }}
+            transition={{ duration: 0.15 }}
+            className="fixed inset-x-0 bottom-0 z-40 px-3 sm:px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pointer-events-none"
+          >
+            <div className="pointer-events-auto max-w-3xl mx-auto flex items-center gap-2 sm:gap-3 rounded-xl bg-gray-900 dark:bg-gray-700 text-white shadow-xl px-4 py-3">
+              <p className="flex-1 min-w-0 text-sm" role="status" aria-live="polite">
+                {saveError ? (
+                  <span className="text-red-300">{saveError}</span>
+                ) : saved && !dirty ? (
+                  <span className="inline-flex items-center gap-2">
+                    <Check className="h-4 w-4 text-green-400" aria-hidden="true" /> Změny uloženy
+                  </span>
+                ) : !canSave ? (
+                  <span className="text-amber-300">Opravte zvýrazněná pole</span>
+                ) : (
+                  'Neuložené změny'
+                )}
+              </p>
+              {dirty && (
+                <>
+                  <button
+                    type="button"
+                    onClick={discard}
+                    disabled={saving}
+                    className="px-3 py-2 rounded-lg text-sm font-medium text-gray-300 hover:text-white hover:bg-white/10 transition-colors disabled:opacity-50"
+                  >
+                    Zahodit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSave}
+                    disabled={saving}
+                    className="px-4 py-2 rounded-lg text-sm font-medium bg-brand-600 hover:bg-brand-700 disabled:opacity-50 transition-colors flex items-center gap-2"
+                  >
+                    {saving ? (
+                      <span className="h-4 w-4 rounded-full border-2 border-white/40 border-t-white animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Save className="h-4 w-4" aria-hidden="true" />
+                    )}
+                    {saving ? 'Ukládám…' : 'Uložit'}
+                  </button>
+                </>
+              )}
             </div>
-            <div className="text-sm text-gray-900 dark:text-white">
-              {user?.settings?.theme === 'auto' ? 'Automatické' : 
-               user?.settings?.theme === 'dark' ? 'Tmavé' : 'Světlé'}
-            </div>
-          </div>
-          
-          <div className="p-4 bg-gray-50 dark:bg-gray-700 rounded-lg">
-            <div className="text-sm text-gray-600 dark:text-gray-400 mb-2">
-              Status:
-            </div>
-            <div className="text-sm text-green-600 dark:text-green-400">
-              Aktivní
-            </div>
-          </div>
-        </div>
-
-      </motion.div>
-
-      <DuplicateSalesCleaner storeId={storeId} />
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

@@ -26,6 +26,8 @@ const itemSchema = z
     cost: num.nullable().optional(),
     itemId: z.string().max(200).optional(),
     parentItemId: z.string().max(200).nullable().optional(),
+    /** Sazba DPH (jen plátce, src/lib/vat.ts). */
+    vatRate: z.union([z.literal(0), z.literal(12), z.literal(21)]).optional(),
   })
   .passthrough();
 

@@ -12,12 +12,14 @@ import { saleTipInCzk } from '@/lib/saleTip';
 import { motion } from 'framer-motion';
 import { FileText, Calendar, TrendingDown, DollarSign, Users, CreditCard, Banknote, Mail, BarChart3, Euro, Calculator, QrCode, Package } from 'lucide-react';
 import { generateEmailContent, EmailReportData, buildEmailReportData } from '@/lib/email';
-import { ProfitPrivacy, PrivateProfit } from '@/components/pos/ProfitPrivacy';
+import { ProfitPrivacy, PrivateProfit, PrivateAmount } from '@/components/pos/ProfitPrivacy';
+import { computeVatBreakdown, formatVatAmount, isVatSale, sumVatBreakdowns } from '@/lib/vat';
 import { useStore } from '@/contexts/StoreContext';
 import { TestSalesReportControls } from '@/components/pos/TestSalesReportControls';
 import { filterSales, isTestSale, summarizeTestSales, testSalesUiEnabled } from '@/lib/testSales';
 import { isEetEnabled } from '@/lib/eet/flags';
-import { pluralDoklad, summarizeEetReport } from '@/lib/eetUi';
+import { pluralDoklad, pluralPolozka, summarizeEetReport } from '@/lib/eetUi';
+import { ReportsBodySkeleton } from '@/components/ui/Skeleton';
 
 // Rozšířený User interface s prodejnami
 interface ExtendedUser {
@@ -105,8 +107,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ storeId }) => {
   const storeDoc = useStore();
   const [sales, setSales] = useState<Sale[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
-  const [salesStatus, setSalesStatus] = useState({ key: '', ready: false, error: false });
-  const [productsStatus, setProductsStatus] = useState({ key: '', ready: false, error: false });
+  // ready = potvrzeno serverem (odeslání/PDF), shown = už máme data aspoň z lokální cache (zobrazení).
+  const [salesStatus, setSalesStatus] = useState({ key: '', ready: false, error: false, shown: false });
+  const [productsStatus, setProductsStatus] = useState({ key: '', ready: false, error: false, shown: false });
   const [retry, setRetry] = useState(0);
   const [offline, setOffline] = useState(false);
   const [generatingPDF, setGeneratingPDF] = useState(false);
@@ -151,6 +154,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ storeId }) => {
     (productsStatus.key === storeKey && productsStatus.error);
   const reportReady = !invalidRange && salesStatus.key === rangeKey && salesStatus.ready &&
     productsStatus.key === storeKey && productsStatus.ready && !loadError;
+  // Přehled ukážeme hned z lokální cache; akce (e-mail, PDF) čekají na potvrzení serverem.
+  const reportShown = !invalidRange && !loadError &&
+    salesStatus.key === rangeKey && (salesStatus.ready || salesStatus.shown) &&
+    productsStatus.key === storeKey && (productsStatus.ready || productsStatus.shown);
+  const reportSyncing = reportShown && !reportReady;
 
   useEffect(() => {
     const updateOnline = () => setOffline(!navigator.onLine);
@@ -166,7 +174,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ storeId }) => {
   useEffect(() => {
     if (!uid || !storeId || invalidRange) return;
     let active = true;
-    setSalesStatus({ key: rangeKey, ready: false, error: false });
+    setSalesStatus({ key: rangeKey, ready: false, error: false, shown: false });
     let unsubscribe = () => {};
     // U vlastního období se data i čas mění po krocích; odběr spustíme až po krátké pauze,
     // aby každé kliknutí v kalendáři nezakládalo nový dotaz na server.
@@ -182,16 +190,18 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ storeId }) => {
         if (!active) return;
         // Lokální cache může obsahovat jen část období. Metadata zachytí i potvrzení beze změny dat.
         const ready = !snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites;
-        if (ready) {
+        // Prázdná cache nic neříká (období mohlo jen ještě nedorazit) – tu nezobrazujeme.
+        const shown = ready || snapshot.docs.length > 0;
+        if (shown) {
           setSales(snapshot.docs.map(doc => {
             const data = doc.data();
             return { ...data, id: doc.id, createdAt: data.createdAt?.toDate() || new Date() } as Sale;
           }));
         }
         // Změny jen v metadatech nemají překreslovat celý přehled.
-        setSalesStatus(prev => prev.key === rangeKey && prev.ready === ready && !prev.error ? prev : { key: rangeKey, ready, error: false });
+        setSalesStatus(prev => prev.key === rangeKey && prev.ready === ready && prev.shown === shown && !prev.error ? prev : { key: rangeKey, ready, error: false, shown });
       }, () => {
-        if (active) setSalesStatus({ key: rangeKey, ready: false, error: true });
+        if (active) setSalesStatus({ key: rangeKey, ready: false, error: true, shown: false });
       });
     }, selectedPeriod === 'custom' ? 350 : 0);
     return () => { active = false; clearTimeout(timer); unsubscribe(); };
@@ -201,24 +211,25 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ storeId }) => {
   useEffect(() => {
     if (!uid || !storeId) return;
     let active = true;
-    setProductsStatus({ key: storeKey, ready: false, error: false });
+    setProductsStatus({ key: storeKey, ready: false, error: false, shown: false });
     const unsubscribe = onSnapshot(
       collection(db, 'users', uid, 'stores', storeId, 'products'),
       { includeMetadataChanges: true },
       (snapshot) => {
         if (!active) return;
         const ready = !snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites;
-        if (ready) {
+        const shown = ready || snapshot.docs.length > 0;
+        if (shown) {
           setProducts(snapshot.docs.map(doc => ({
             ...doc.data(), id: doc.id,
             createdAt: doc.data().createdAt?.toDate() || new Date(),
             updatedAt: doc.data().updatedAt?.toDate() || new Date(),
           } as Product)));
         }
-        setProductsStatus(prev => prev.key === storeKey && prev.ready === ready && !prev.error ? prev : { key: storeKey, ready, error: false });
+        setProductsStatus(prev => prev.key === storeKey && prev.ready === ready && prev.shown === shown && !prev.error ? prev : { key: storeKey, ready, error: false, shown });
       },
       () => {
-        if (active) setProductsStatus({ key: storeKey, ready: false, error: true });
+        if (active) setProductsStatus({ key: storeKey, ready: false, error: true, shown: false });
       }
     );
     return () => { active = false; unsubscribe(); };
@@ -314,7 +325,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ storeId }) => {
       });
     });
 
-    totalProfit = totalSalesCZK - totalCosts;
+    // Plátce DPH: DPH z daňových dokladů není výnos, zisk se počítá ze základu daně.
+    const vatBreakdown = sumVatBreakdowns(filteredSales.filter(isVatSale).map((sale) => computeVatBreakdown(sale)));
+    totalProfit = totalSalesCZK - vatBreakdown.vat - totalCosts;
 
     // Výpočet celkových slev
     const totalDiscounts = filteredSales.reduce((sum, sale) => {
@@ -340,6 +353,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ storeId }) => {
       salesWithDiscount, // Počet prodejů se slevou
       totalTips,
       totalItemsSold,
+      vatBreakdown,
       sales: filteredSales,
     };
   };
@@ -359,7 +373,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ storeId }) => {
             const unitCost = typeof item.cost === 'number' ? item.cost : product?.cost || 0;
             const revenue = item.price * item.quantity;
             const costs = unitCost * item.quantity;
-            const profit = revenue - costs;
+            const itemVat = typeof item.vatRate === 'number' && item.vatRate > 0 ? (revenue * item.vatRate) / (100 + item.vatRate) : 0;
+            const profit = revenue - itemVat - costs;
 
             const existing = acc.get(key);
             if (existing) {
@@ -606,7 +621,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ storeId }) => {
             {generatingPDF ? (
               <>
                 <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white mr-2"></div>
-                Odesílání uzávěrky...
+                Odesílám uzávěrku…
               </>
             ) : (
               <>
@@ -741,12 +756,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ storeId }) => {
         )}
       </div>
 
-      {!reportReady && !invalidRange && (
-        <div role={loadError ? 'alert' : 'status'} aria-live="polite" aria-busy={!loadError}
+      {!reportShown && !invalidRange && !loadError && !offline && <ReportsBodySkeleton />}
+
+      {!reportShown && !invalidRange && (loadError || offline) && (
+        <div role={loadError ? 'alert' : 'status'} aria-live="polite"
           className="flex flex-wrap items-center justify-center gap-3 py-12">
-          {!loadError && <div aria-hidden="true" className="animate-spin motion-reduce:animate-none rounded-full h-10 w-10 border-b-2 border-brand-600" />}
           <span className="text-gray-600 dark:text-gray-400">
-            {loadError ? 'Data se nepodařilo načíst.' : offline ? 'Pro ověření tržeb čekám na připojení…' : 'Načítám tržby…'}
+            {loadError ? 'Data se nepodařilo načíst.' : 'Pro ověření tržeb čekám na připojení…'}
           </span>
           {loadError && <button onClick={() => setRetry(value => value + 1)}
             className="rounded-lg bg-brand-600 px-4 py-2 text-white hover:bg-brand-700">
@@ -755,7 +771,14 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ storeId }) => {
         </div>
       )}
 
-      {reportReady && <>
+      {reportSyncing && (
+        <p role="status" className="-mt-2 flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
+          <span className="h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse motion-reduce:animate-none" aria-hidden="true" />
+          {offline ? 'Offline – zobrazuji data uložená v zařízení' : 'Ověřuji aktuální data…'}
+        </p>
+      )}
+
+      {reportShown && <>
       {showTestSalesControls && (
         <TestSalesReportControls
           includeTest={includeTestSales}
@@ -771,7 +794,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ storeId }) => {
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.1 }}
+          transition={{ delay: 0.015 }}
           className="bg-white dark:bg-gray-800 rounded-xl shadow-lg border border-gray-200 dark:border-gray-700 p-4"
         >
           <div className="flex items-center">
@@ -803,7 +826,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ storeId }) => {
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.15 }}
+          transition={{ delay: 0.022 }}
           className="bg-white dark:bg-gray-800 rounded-xl shadow-lg border border-gray-200 dark:border-gray-700 p-4"
         >
           <div className="flex items-center">
@@ -825,7 +848,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ storeId }) => {
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.2 }}
+          transition={{ delay: 0.03 }}
           className="bg-white dark:bg-gray-800 rounded-xl shadow-lg border border-gray-200 dark:border-gray-700 p-4"
         >
           <div className="flex items-center">
@@ -850,7 +873,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ storeId }) => {
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.25 }}
+          transition={{ delay: 0.037 }}
           className="bg-white dark:bg-gray-800 rounded-xl shadow-lg border border-gray-200 dark:border-gray-700 p-4"
         >
           <div className="flex items-center">
@@ -875,7 +898,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ storeId }) => {
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.3 }}
+          transition={{ delay: 0.045 }}
           className="bg-white dark:bg-gray-800 rounded-xl shadow-lg border border-gray-200 dark:border-gray-700 p-4"
         >
           <div className="flex items-center">
@@ -900,7 +923,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ storeId }) => {
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.35 }}
+          transition={{ delay: 0.052 }}
           className="bg-white dark:bg-gray-800 rounded-xl shadow-lg border border-gray-200 dark:border-gray-700 p-4"
         >
           <div className="flex items-center">
@@ -922,7 +945,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ storeId }) => {
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.4 }}
+          transition={{ delay: 0.06 }}
           className="bg-white dark:bg-gray-800 rounded-xl shadow-lg border border-gray-200 dark:border-gray-700 p-4"
         >
           <div className="flex items-center">
@@ -943,7 +966,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ storeId }) => {
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.45 }}
+          transition={{ delay: 0.068 }}
           className="bg-white dark:bg-gray-800 rounded-xl shadow-lg border border-gray-200 dark:border-gray-700 p-4"
         >
           <div className="flex items-center">
@@ -964,7 +987,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ storeId }) => {
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.47 }}
+          transition={{ delay: 0.07 }}
           className="bg-white dark:bg-gray-800 rounded-xl shadow-lg border border-gray-200 dark:border-gray-700 p-4"
         >
           <div className="flex items-center">
@@ -985,7 +1008,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ storeId }) => {
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.5 }}
+          transition={{ delay: 0.075 }}
           className="bg-white dark:bg-gray-800 rounded-xl shadow-lg border border-gray-200 dark:border-gray-700 p-4"
         >
           <div className="flex items-center">
@@ -1009,7 +1032,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ storeId }) => {
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.52 }}
+          transition={{ delay: 0.078 }}
           className="bg-white dark:bg-gray-800 rounded-xl shadow-lg border border-gray-200 dark:border-gray-700 p-4"
         >
           <div className="flex items-center">
@@ -1028,6 +1051,45 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ storeId }) => {
         </motion.div>
       </div>
 
+      {reportData.vatBreakdown.rows.length > 0 && (
+        <div className="bg-white dark:bg-gray-800 rounded-xl shadow-lg border border-gray-200 dark:border-gray-700 p-6">
+          <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-1">Rekapitulace DPH</h3>
+          <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
+            Z daňových dokladů v období, v Kč. Spropitné není předmětem DPH. Zisk je počítaný bez DPH.
+          </p>
+          <div className="overflow-x-auto">
+            <table className="min-w-full text-sm tabular-nums">
+              <thead>
+                <tr className="border-b border-gray-200 dark:border-gray-700">
+                  <th className="text-left py-2 px-2 font-semibold text-gray-600 dark:text-gray-300">Sazba</th>
+                  <th className="text-right py-2 px-2 font-semibold text-gray-600 dark:text-gray-300">Základ daně</th>
+                  <th className="text-right py-2 px-2 font-semibold text-gray-600 dark:text-gray-300">DPH</th>
+                  <th className="text-right py-2 px-2 font-semibold text-gray-600 dark:text-gray-300">Celkem vč. DPH</th>
+                </tr>
+              </thead>
+              <tbody>
+                {reportData.vatBreakdown.rows.map((row) => (
+                  <tr key={row.rate} className="border-b border-gray-100 dark:border-gray-700/70">
+                    <td className="py-2 px-2 text-gray-900 dark:text-white">{row.rate} %</td>
+                    <td className="py-2 px-2 text-right text-gray-700 dark:text-gray-300">{formatVatAmount(row.base)} Kč</td>
+                    <td className="py-2 px-2 text-right text-gray-700 dark:text-gray-300">{formatVatAmount(row.vat)} Kč</td>
+                    <td className="py-2 px-2 text-right text-gray-900 dark:text-white">{formatVatAmount(row.gross)} Kč</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr className="bg-gray-50 dark:bg-gray-700/60 font-semibold text-gray-900 dark:text-white">
+                  <td className="py-2 px-2">Celkem</td>
+                  <td className="py-2 px-2 text-right">{formatVatAmount(reportData.vatBreakdown.base)} Kč</td>
+                  <td className="py-2 px-2 text-right">{formatVatAmount(reportData.vatBreakdown.vat)} Kč</td>
+                  <td className="py-2 px-2 text-right">{formatVatAmount(reportData.vatBreakdown.gross)} Kč</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </div>
+      )}
+
       {/* Recent Sales + Detailed Product Breakdown */}
       <div className="space-y-6">
         <div className="bg-white dark:bg-gray-800 rounded-xl shadow-lg border border-gray-200 dark:border-gray-700 p-6">
@@ -1045,7 +1107,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ storeId }) => {
                     </span>
                     <span className="mx-2 text-gray-400">•</span>
                     <span className="text-sm text-gray-700 dark:text-gray-300">
-                      {sale.items.length} položek
+                      {pluralPolozka(sale.items.length)}
                     </span>
                     {isTestSale(sale) && (
                       <span className="ml-2 px-1.5 py-0.5 rounded text-[10px] font-bold bg-orange-100 dark:bg-orange-900/40 text-orange-700 dark:text-orange-300">
@@ -1089,7 +1151,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ storeId }) => {
                   <tr className="border-b border-gray-200 dark:border-gray-700">
                     <th className="text-left py-3 px-2 font-semibold text-gray-600 dark:text-gray-300">Produkt</th>
                     <th className="text-right py-3 px-2 font-semibold text-gray-600 dark:text-gray-300">Počet ks</th>
-                    <th className="text-right py-3 px-2 font-semibold text-gray-600 dark:text-gray-300">Cena / ks</th>
+                    <th className="hidden sm:table-cell text-right py-3 px-2 font-semibold text-gray-600 dark:text-gray-300">Cena / ks</th>
                     <th className="text-right py-3 px-2 font-semibold text-gray-600 dark:text-gray-300">Tržba celkem</th>
                     <th className="text-right py-3 px-2 font-semibold text-gray-600 dark:text-gray-300">Náklady</th>
                     <th className="text-right py-3 px-2 font-semibold text-gray-600 dark:text-gray-300">Zisk</th>
@@ -1099,28 +1161,28 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ storeId }) => {
                   {soldProductsSummary.map(([key, item]) => (
                     <tr key={key} className="border-b border-gray-100 dark:border-gray-700/70">
                       <td className="py-3 px-2 font-medium text-gray-900 dark:text-white">{item.name}</td>
-                      <td className="py-3 px-2 text-right text-gray-700 dark:text-gray-300">{item.quantity}</td>
-                      <td className="py-3 px-2 text-right text-gray-700 dark:text-gray-300">{item.unitPrice.toLocaleString('cs-CZ')} Kč</td>
-                      <td className="py-3 px-2 text-right font-medium text-gray-900 dark:text-white">{item.revenue.toLocaleString('cs-CZ')} Kč</td>
-                      <td className="py-3 px-2 text-right text-gray-700 dark:text-gray-300">{item.costs.toLocaleString('cs-CZ')} Kč</td>
-                      <td className="py-3 px-2 text-right font-semibold text-emerald-600 dark:text-emerald-400"><PrivateProfit value={item.profit} /></td>
+                      <td className="py-3 px-2 text-right whitespace-nowrap tabular-nums text-gray-700 dark:text-gray-300">{item.quantity}</td>
+                      <td className="hidden sm:table-cell py-3 px-2 text-right whitespace-nowrap tabular-nums text-gray-700 dark:text-gray-300">{item.unitPrice.toLocaleString('cs-CZ')} Kč</td>
+                      <td className="py-3 px-2 text-right whitespace-nowrap tabular-nums font-medium text-gray-900 dark:text-white">{item.revenue.toLocaleString('cs-CZ')} Kč</td>
+                      <td className="py-3 px-2 text-right whitespace-nowrap tabular-nums text-gray-700 dark:text-gray-300"><PrivateAmount value={item.costs} label="náklady" /></td>
+                      <td className="py-3 px-2 text-right whitespace-nowrap tabular-nums font-semibold text-emerald-600 dark:text-emerald-400"><PrivateProfit value={item.profit} /></td>
                     </tr>
                   ))}
                 </tbody>
                 <tfoot>
                   <tr className="bg-gray-50 dark:bg-gray-700/60">
                     <td className="py-3 px-2 font-semibold text-gray-900 dark:text-white">Celkem</td>
-                    <td className="py-3 px-2 text-right font-semibold text-gray-900 dark:text-white">
+                    <td className="py-3 px-2 text-right whitespace-nowrap tabular-nums font-semibold text-gray-900 dark:text-white">
                       {soldProductsSummary.reduce((sum, [, item]) => sum + item.quantity, 0)}
                     </td>
-                    <td className="py-3 px-2" />
-                    <td className="py-3 px-2 text-right font-semibold text-gray-900 dark:text-white">
+                    <td className="hidden sm:table-cell py-3 px-2" />
+                    <td className="py-3 px-2 text-right whitespace-nowrap tabular-nums font-semibold text-gray-900 dark:text-white">
                       {soldProductsSummary.reduce((sum, [, item]) => sum + item.revenue, 0).toLocaleString('cs-CZ')} Kč
                     </td>
-                    <td className="py-3 px-2 text-right font-semibold text-gray-900 dark:text-white">
-                      {soldProductsSummary.reduce((sum, [, item]) => sum + item.costs, 0).toLocaleString('cs-CZ')} Kč
+                    <td className="py-3 px-2 text-right whitespace-nowrap tabular-nums font-semibold text-gray-900 dark:text-white">
+                      <PrivateAmount value={soldProductsSummary.reduce((sum, [, item]) => sum + item.costs, 0)} label="náklady" />
                     </td>
-                    <td className="py-3 px-2 text-right font-semibold text-emerald-600 dark:text-emerald-400">
+                    <td className="py-3 px-2 text-right whitespace-nowrap tabular-nums font-semibold text-emerald-600 dark:text-emerald-400">
                       <PrivateProfit value={soldProductsSummary.reduce((sum, [, item]) => sum + item.profit, 0)} />
                     </td>
                   </tr>
@@ -1175,7 +1237,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ storeId }) => {
               type="text"
               value={actionName}
               onChange={(e) => setActionName(e.target.value)}
-              placeholder="Např. Ranní směna, Večerní uzávěrka..."
+              placeholder="Např. Ranní směna, Večerní uzávěrka…"
               className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent bg-white dark:bg-gray-700 text-gray-900 dark:text-white mb-6"
               autoFocus
             />

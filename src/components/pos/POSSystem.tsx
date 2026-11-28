@@ -4,6 +4,7 @@ import React, { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallba
 import dynamic from 'next/dynamic';
 import { useAuth } from '@/contexts/AuthContext';
 import { useStore } from '@/contexts/StoreContext';
+import { cartItemVatFields, isValidVatRate } from '@/lib/vat';
 import { collection, query, orderBy, limit, onSnapshot, addDoc, serverTimestamp, deleteDoc, doc, setDoc, updateDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { Product, CartItem, PendingPurchase, Sale } from '@/types';
@@ -25,6 +26,7 @@ import { EetQueueBanner } from '@/components/eet/EetQueueBanner';
 import { EetCertificateBanner } from '@/components/eet/EetCertificateBanner';
 import { EetResultHost, type EetResultSource } from '@/components/eet/EetResultHost';
 import { useEetQueue, useMinuteTick } from '@/components/eet/useEetQueue';
+import { PosSkeleton } from '@/components/ui/Skeleton';
 
 const CheckoutModal = dynamic(
   () => import('./CheckoutModal').then((m) => ({ default: m.CheckoutModal })),
@@ -828,6 +830,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
           createdAt: data.createdAt ? data.createdAt.toDate() : new Date(),
           updatedAt: data.updatedAt ? data.updatedAt.toDate() : new Date(),
           ...(data.isTestProduct === true ? { isTestProduct: true } : {}),
+          ...(isValidVatRate(data.vatRate) ? { vatRate: data.vatRate } : {}),
         };
         
         productsData.push(product);
@@ -985,6 +988,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
               productName: product.name,
               price: product.price,
               cost: typeof product.cost === 'number' ? product.cost : null,
+              ...cartItemVatFields(product, storeDoc),
               quantity: -1,
               parentItemId: null,
             },
@@ -1017,6 +1021,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
             productName: product.name,
             price: product.price,
             cost: typeof product.cost === 'number' ? product.cost : null,
+            ...cartItemVatFields(product, storeDoc),
             quantity: 1,
             parentItemId: null,
           },
@@ -1081,6 +1086,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
             productName: p.name,
             price: p.price,
             cost: typeof p.cost === 'number' ? p.cost : null,
+            ...cartItemVatFields(p, storeDoc),
             quantity: 1,
             parentItemId: extrasParentItemId,
           });
@@ -1139,13 +1145,11 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
   const finalAmount = totalAmount - discountAmount;
 
   const testProductIds = products.filter((p) => p.isTestProduct).map((p) => p.id);
+  // Sazby DPH z katalogu pro položky košíku, které sazbu nemají (např. odložený nákup z doby neplátce).
+  const productVatRates = new Map(products.map((p) => [p.id, p.vatRate] as const));
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-brand-600"></div>
-      </div>
-    );
+    return <PosSkeleton />;
   }
 
   if (error) {
@@ -1160,11 +1164,11 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
   }
 
   return (
-    <div className="pos-system w-full p-3 md:p-4 lg:p-6">
+    <div className="pos-system w-full">
       {/* Header */}
       <div className="flex items-center justify-between mb-4 md:mb-6">
-        <h2 className="text-lg md:text-xl lg:text-2xl font-bold text-gray-900 dark:text-white">
-          Prodejní systém
+        <h2 className="text-2xl font-bold text-gray-900 dark:text-white">
+          Prodej
         </h2>
         <div className="flex items-center space-x-2 md:space-x-3">
         <button
@@ -1451,7 +1455,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
             <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-5 w-5" />
             <input
               type="text"
-              placeholder="Hledat produkty..."
+              placeholder="Hledat produkty…"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               onFocus={() => setShowAllProducts(true)}
@@ -1741,6 +1745,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
             discountAmount={discountAmount}
             finalAmount={finalAmount}
             testProductIds={testProductIds}
+            productVatRates={productVatRates}
             onEetResult={(result, sale) => {
               if (result.kind === 'legacy' || !user?.uid) return;
               setEetResultSource({ kind: 'checkout', saleId: sale.saleId, save: result, amountLabel: sale.amountLabel, isTest: sale.isTest });

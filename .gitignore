@@ -39,3 +39,7 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+/.next-preview/
+
+# Lokální pracovní soubory (certifikáty, hesla, podklady)
+/tmp/

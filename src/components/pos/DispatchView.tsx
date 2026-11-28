@@ -4,6 +4,7 @@ import { Sale } from '@/types';
 import { collection, query, where, onSnapshot, doc, updateDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { CheckCircle2, Timer, Clock, ArrowDown, ArrowUp } from 'lucide-react';
+import { ListSkeleton } from '@/components/ui/Skeleton';
 
 interface DispatchViewProps {
 	storeId: string;
@@ -110,11 +111,7 @@ export const DispatchView: React.FC<DispatchViewProps> = ({ storeId }) => {
 	};
 
 	if (loading) {
-		return (
-			<div className="flex items-center justify-center py-12">
-				<div className="animate-spin rounded-full h-12 w-12 border-b-2 border-brand-600"></div>
-			</div>
-		);
+		return <ListSkeleton label="Načítám objednávky" />;
 	}
 
 	const visibleOrders = sortOrder === 'oldest' ? orders : [...orders].reverse();
@@ -140,7 +137,7 @@ export const DispatchView: React.FC<DispatchViewProps> = ({ storeId }) => {
 						>
 							<Clock className="h-5 w-5 flex-shrink-0 sm:mr-2" />
 							<span className="sm:hidden">{bulkAction === 'prepare' ? 'Pracuji…' : 'Připravit'}</span>
-							<span className="hidden sm:inline">{bulkAction === 'prepare' ? 'Připravuji vše...' : 'Připravit vše'}</span>
+							<span className="hidden sm:inline">{bulkAction === 'prepare' ? 'Připravuji vše…' : 'Připravit vše'}</span>
 						</button>
 						<button
 							onClick={markAllServed}
@@ -150,7 +147,7 @@ export const DispatchView: React.FC<DispatchViewProps> = ({ storeId }) => {
 						>
 							<CheckCircle2 className="h-5 w-5 flex-shrink-0 sm:mr-2" />
 							<span className="sm:hidden">{bulkAction === 'serve' ? 'Pracuji…' : 'Vydat'}</span>
-							<span className="hidden sm:inline">{bulkAction === 'serve' ? 'Vydávám vše...' : 'Vydat vše'}</span>
+							<span className="hidden sm:inline">{bulkAction === 'serve' ? 'Vydávám vše…' : 'Vydat vše'}</span>
 						</button>
 					</div>
 
@@ -257,7 +254,7 @@ export const DispatchView: React.FC<DispatchViewProps> = ({ storeId }) => {
 										className="w-full inline-flex items-center justify-center bg-orange-600 hover:bg-orange-700 text-white font-medium py-2.5 rounded-lg transition-colors"
 									>
 										<Clock className="h-5 w-5 mr-2" />
-										{updatingId === order.id ? 'Označuji...' : 'Připraveno'}
+										{updatingId === order.id ? 'Označuji…' : 'Připraveno'}
 									</button>
 								)}
 								
@@ -268,7 +265,7 @@ export const DispatchView: React.FC<DispatchViewProps> = ({ storeId }) => {
 										className="w-full inline-flex items-center justify-center bg-green-600 hover:bg-green-700 text-white font-medium py-2.5 rounded-lg transition-colors"
 									>
 										<CheckCircle2 className="h-5 w-5 mr-2" />
-										{updatingId === order.id ? 'Označuji...' : 'Vydáno'}
+										{updatingId === order.id ? 'Označuji…' : 'Vydáno'}
 									</button>
 								)}
 							</div>

@@ -146,7 +146,7 @@ export const ProductEditor: React.FC<ProductEditorProps> = ({ storeId, onClose }
           <div className="flex items-center justify-center">
             <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-brand-600"></div>
           </div>
-          <p className="text-center mt-4 text-gray-600 dark:text-gray-400">Načítání produktů...</p>
+          <p className="text-center mt-4 text-gray-600 dark:text-gray-400">Načítám produkty…</p>
         </div>
       </div>
     );
@@ -197,7 +197,7 @@ export const ProductEditor: React.FC<ProductEditorProps> = ({ storeId, onClose }
                     type="text"
                     value={searchTerm}
                     onChange={(e) => setSearchTerm(e.target.value)}
-                    placeholder="Hledat položku..."
+                    placeholder="Hledat položku…"
                     className="w-full pl-9 pr-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm"
                   />
                 </div>

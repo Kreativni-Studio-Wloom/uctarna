@@ -3,13 +3,16 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Package } from 'lucide-react';
+import { VAT_RATES, VAT_RATE_LABELS, type VatRate } from '@/lib/vat';
 
 interface AddProductModalProps {
   onClose: () => void;
-  onAdd: (name: string, price: number, cost?: number) => void;
+  onAdd: (name: string, price: number, cost?: number, vatRate?: VatRate) => void;
   title?: string;
   submitLabel?: string;
   costRequired?: boolean;
+  /** Prodejna je plátce DPH: zobrazí výběr sazby (předvyplněná výchozí sazba prodejny). */
+  defaultVatRate?: VatRate | null;
 }
 
 export const AddProductModal: React.FC<AddProductModalProps> = ({
@@ -18,7 +21,10 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
   title = 'Nový produkt',
   submitLabel = 'Vytvořit produkt',
   costRequired = false,
+  defaultVatRate = null,
 }) => {
+  const showVat = defaultVatRate !== null;
+  const [vatRate, setVatRate] = useState<VatRate>(defaultVatRate ?? 21);
   const [name, setName] = useState('');
   const [price, setPrice] = useState('');
   const [cost, setCost] = useState('');
@@ -38,7 +44,7 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
 
     setLoading(true);
     try {
-      await onAdd(name.trim(), priceNumber, costNumber);
+      await onAdd(name.trim(), priceNumber, costNumber, showVat ? vatRate : undefined);
     } finally {
       setLoading(false);
     }
@@ -100,7 +106,7 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
 
               <div>
                 <label htmlFor="productPrice" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                  Cena (Kč)
+                  {showVat ? 'Cena vč. DPH (Kč)' : 'Cena (Kč)'}
                 </label>
                 <input
                   id="productPrice"
@@ -115,9 +121,39 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
                 />
               </div>
 
+              {showVat && (
+                <div>
+                  <label htmlFor="productVatRate" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                    Sazba DPH
+                  </label>
+                  <select
+                    id="productVatRate"
+                    value={vatRate}
+                    onChange={(e) => setVatRate(Number(e.target.value) as VatRate)}
+                    className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-transparent bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+                  >
+                    {VAT_RATES.map((rate) => (
+                      <option key={rate} value={rate}>
+                        {VAT_RATE_LABELS[rate]}
+                      </option>
+                    ))}
+                  </select>
+                  {(() => {
+                    const p = parseFloat(price);
+                    if (!Number.isFinite(p) || p <= 0 || vatRate === 0) return null;
+                    const vat = Math.round((p * 100 * vatRate) / (100 + vatRate)) / 100;
+                    return (
+                      <p className="mt-1.5 text-xs text-gray-500 dark:text-gray-400">
+                        Bez DPH {(p - vat).toFixed(2).replace('.', ',')} Kč · DPH {vat.toFixed(2).replace('.', ',')} Kč
+                      </p>
+                    );
+                  })()}
+                </div>
+              )}
+
               <div>
                 <label htmlFor="productCost" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                  Náklady (Kč){!costRequired && <span className="text-gray-500 text-sm"> (nepovinné)</span>}
+                  {showVat ? 'Náklady bez DPH (Kč)' : 'Náklady (Kč)'}{!costRequired && <span className="text-gray-500 text-sm"> (nepovinné)</span>}
                 </label>
                 <input
                   id="productCost"
@@ -152,7 +188,7 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
                   {loading ? (
                     <div className="flex items-center justify-center">
                       <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white mr-2"></div>
-                      Vytváření...
+                      Vytvářím…
                     </div>
                   ) : (
                     submitLabel
