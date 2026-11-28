@@ -265,3 +265,20 @@ describe('legalConsents', () => {
     await assertFails(setDoc(doc(bob(), 'legalConsents/bob'), { ...consent(), uid: 'bob' }));
   });
 });
+
+describe('mcpKeys', () => {
+  const key = () => ({ ownerUid: UID, name: 'Claude', hint: 'uct_mcp_abcd…wxyz', uids: [UID], createdAt: Timestamp.now(), lastUsedAt: null });
+  const KEY_PATH = `mcpKeys/${'a'.repeat(64)}`;
+
+  it('klient klíče nečte, nezakládá, nemění ani nemaže – ani vlastník', async () => {
+    await seed(KEY_PATH, key());
+    await assertFails(getDoc(doc(alice(), KEY_PATH)));
+    await assertFails(getDoc(doc(bob(), KEY_PATH)));
+    await assertFails(getDoc(doc(anon(), KEY_PATH)));
+    // Připsání cizího účtu do uids by klíči dalo přístup k jeho datům.
+    await assertFails(updateDoc(doc(alice(), KEY_PATH), { uids: [UID, 'bob'] }));
+    await assertFails(updateDoc(doc(bob(), KEY_PATH), { uids: [UID, 'bob'] }));
+    await assertFails(deleteDoc(doc(alice(), KEY_PATH)));
+    await assertFails(setDoc(doc(bob(), `mcpKeys/${'b'.repeat(64)}`), { ...key(), ownerUid: 'bob', uids: ['bob', UID] }));
+  });
+});
