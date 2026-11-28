@@ -3,6 +3,7 @@ import { adminDb } from '@/lib/firebase-admin';
 import { errorReply, reply, requireUser } from '@/lib/eet/http';
 import { HttpError } from '@/lib/eet/db';
 import { MCP_KEYS, type McpKeyDoc } from '@/lib/mcp/keys';
+import { deleteTokensForKey } from '@/lib/mcp/oauth';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -29,6 +30,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ k
         return reply({ ok: true, removed: 'account' });
       }
       await ref.delete();
+      await deleteTokensForKey(keyId);
       return reply({ ok: true, removed: 'key' });
     }
 

@@ -1,9 +1,6 @@
 import { z } from 'zod';
-import { FieldValue } from 'firebase-admin/firestore';
-import { adminDb } from '@/lib/firebase-admin';
 import { errorReply, parseJson, reply, requireUser } from '@/lib/eet/http';
-import { HttpError } from '@/lib/eet/db';
-import { MAX_KEYS_PER_OWNER, MCP_KEYS, generateKey, listKeysForUser } from '@/lib/mcp/keys';
+import { createKeyForUser, listKeysForUser } from '@/lib/mcp/keys';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -26,21 +23,7 @@ export async function POST(request: Request) {
     const uid = await requireUser(request);
     const { name } = await parseJson(request, CreateBody);
 
-    const owned = await adminDb.collection(MCP_KEYS).where('ownerUid', '==', uid).count().get();
-    if (owned.data().count >= MAX_KEYS_PER_OWNER) {
-      throw new HttpError(400, 'too_many_keys', `Můžete mít nejvýš ${MAX_KEYS_PER_OWNER} MCP klíčů.`);
-    }
-
-    const key = generateKey();
-    await adminDb.collection(MCP_KEYS).doc(key.id).create({
-      ownerUid: uid,
-      name,
-      hint: key.hint,
-      uids: [uid],
-      createdAt: FieldValue.serverTimestamp(),
-      lastUsedAt: null,
-    });
-    return reply({ key: key.raw, id: key.id });
+    return reply(await createKeyForUser(uid, name));
   } catch (e) {
     return errorReply(e, 'mcp-keys/create');
   }

@@ -130,11 +130,22 @@ export async function deleteAccountData(db: Firestore, uid: string, reason: 'use
   const mcpKeys = await db.collection('mcpKeys').where('uids', 'array-contains', uid).get();
   if (!mcpKeys.empty) {
     const batch = db.batch();
+    const ownedKeyIds: string[] = [];
     for (const d of mcpKeys.docs) {
-      if (d.data().ownerUid === uid) batch.delete(d.ref);
-      else batch.update(d.ref, { uids: FieldValue.arrayRemove(uid) });
+      if (d.data().ownerUid === uid) {
+        batch.delete(d.ref);
+        ownedKeyIds.push(d.id);
+      } else batch.update(d.ref, { uids: FieldValue.arrayRemove(uid) });
     }
     await batch.commit();
+    // OAuth tokeny konektorů navázané na zrušené klíče.
+    for (const keyId of ownedKeyIds) {
+      const tokens = await db.collection('oauthTokens').where('keyId', '==', keyId).get();
+      if (tokens.empty) continue;
+      const tb = db.batch();
+      tokens.docs.forEach((t) => tb.delete(t.ref));
+      await tb.commit();
+    }
   }
 
   const pins = await db
