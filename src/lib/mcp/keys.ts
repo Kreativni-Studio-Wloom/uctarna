@@ -2,6 +2,7 @@ import 'server-only';
 import { createHash, randomBytes } from 'node:crypto';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
+import { HttpError } from '@/lib/eet/db';
 
 /*
  * MCP klíče. Jeden klíč může mít přístup k více účtům Účtárny:
@@ -15,6 +16,10 @@ export const MCP_KEYS = 'mcpKeys';
 export const MAX_KEYS_PER_OWNER = 10;
 export const MAX_ACCOUNTS_PER_KEY = 20;
 const KEY_PREFIX = 'uct_mcp_';
+/** Jednorázové kódy pro připojení dalšího účtu ke klíči (bez znalosti celého klíče). */
+export const MCP_LINK_CODES = 'mcpLinkCodes';
+export const LINK_CODE_PREFIX = 'uct_link_';
+export const LINK_CODE_TTL_MIN = 15;
 
 export type McpKeyDoc = {
   ownerUid: string;
@@ -52,7 +57,12 @@ export function looksLikeKey(value: string): boolean {
 /** Ověří klíč z požadavku. Vrací id klíče a účty, ke kterým má přístup, jinak null. */
 export async function resolveMcpKey(rawKey: string | null | undefined): Promise<{ keyId: string; uids: string[] } | null> {
   if (!rawKey || !looksLikeKey(rawKey)) return null;
-  const id = hashKey(rawKey);
+  return resolveMcpKeyById(hashKey(rawKey));
+}
+
+/** Totéž podle id klíče (OAuth token je navázaný na id, ne na samotný klíč). */
+export async function resolveMcpKeyById(id: string): Promise<{ keyId: string; uids: string[] } | null> {
+  if (!/^[a-f0-9]{64}$/.test(id)) return null;
   const snap = await adminDb.collection(MCP_KEYS).doc(id).get();
   if (!snap.exists) return null;
   const data = snap.data() as McpKeyDoc;
@@ -101,4 +111,22 @@ export async function listKeysForUser(uid: string): Promise<McpKeyView[]> {
       };
     })
     .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
+}
+
+/** Založí nový klíč pro účet. Vrací plný klíč (jen teď) a jeho id. */
+export async function createKeyForUser(uid: string, name: string): Promise<{ key: string; id: string }> {
+  const owned = await adminDb.collection(MCP_KEYS).where('ownerUid', '==', uid).count().get();
+  if (owned.data().count >= MAX_KEYS_PER_OWNER) {
+    throw new HttpError(400, 'too_many_keys', `Můžete mít nejvýš ${MAX_KEYS_PER_OWNER} MCP klíčů.`);
+  }
+  const key = generateKey();
+  await adminDb.collection(MCP_KEYS).doc(key.id).create({
+    ownerUid: uid,
+    name,
+    hint: key.hint,
+    uids: [uid],
+    createdAt: FieldValue.serverTimestamp(),
+    lastUsedAt: null,
+  });
+  return { key: key.raw, id: key.id };
 }
