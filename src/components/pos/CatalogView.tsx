@@ -35,6 +35,15 @@ import {
 import { AddProductModal } from './AddProductModal';
 import { useStore } from '@/contexts/StoreContext';
 import { testSalesUiEnabled } from '@/lib/testSales';
+import {
+  VAT_RATES,
+  isValidVatRate,
+  isVatPayer,
+  productVatRate,
+  storeDefaultVatRate,
+  type VatRate,
+} from '@/lib/vat';
+import { TableSkeleton } from '@/components/ui/Skeleton';
 
 interface CatalogViewProps {
   storeId: string;
@@ -98,12 +107,17 @@ function aggregateTopProducts(sales: SaleForStats[], since: Date): TopProductEnt
     .slice(0, 5);
 }
 
-function MarginCell({ price, cost }: { price: number; cost?: number | null }) {
+/** Cena bez DPH (u plátce se marže počítá ze základu, DPH není výnos). */
+const netOfVat = (price: number, vatRate: number | null) =>
+  vatRate ? Math.round((price * 10000) / (100 + vatRate)) / 100 : price;
+
+function MarginCell({ price, cost, vatRate = null }: { price: number; cost?: number | null; vatRate?: number | null }) {
   if (typeof cost !== 'number') {
     return <span className="text-gray-400 dark:text-gray-500">—</span>;
   }
-  const margin = price - cost;
-  const percent = price > 0 ? (margin / price) * 100 : 0;
+  const net = netOfVat(price, vatRate);
+  const margin = net - cost;
+  const percent = net > 0 ? (margin / net) * 100 : 0;
   const color =
     margin > 0
       ? 'text-green-600 dark:text-green-400'
@@ -182,6 +196,8 @@ interface EditState {
   price: string;
   cost: string;
   isTestProduct: boolean;
+  /** Jen u plátce DPH. */
+  vatRate: VatRate;
 }
 
 interface CatalogTableProps {
@@ -196,6 +212,8 @@ interface CatalogTableProps {
   onEditChange: (patch: Partial<EditState>) => void;
   onDelete: (p: Product) => void;
   emptyMessage: string;
+  /** Prodejna je plátce DPH: sloupec sazby, marže ze základu bez DPH. */
+  vatStore: { vatPayer?: boolean; defaultVatRate?: VatRate } | null;
 }
 
 function CatalogTable({
@@ -210,7 +228,9 @@ function CatalogTable({
   onEditChange,
   onDelete,
   emptyMessage,
+  vatStore,
 }: CatalogTableProps) {
+  const showVat = isVatPayer(vatStore);
   const inputClass =
     'w-full px-2 py-1.5 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-transparent bg-white dark:bg-gray-700 text-sm text-gray-900 dark:text-white';
 
@@ -234,10 +254,15 @@ function CatalogTable({
                 </th>
               )}
               <th className="text-right py-3 px-4 font-semibold text-gray-600 dark:text-gray-300 whitespace-nowrap min-w-[8.5rem]">
-                Prodejní cena
+                {showVat ? 'Cena vč. DPH' : 'Prodejní cena'}
               </th>
+              {showVat && (
+                <th className="text-right py-3 px-4 font-semibold text-gray-600 dark:text-gray-300 whitespace-nowrap">
+                  DPH
+                </th>
+              )}
               <th className="text-right py-3 px-4 font-semibold text-gray-600 dark:text-gray-300 whitespace-nowrap min-w-[8.5rem]">
-                Nákupní cena
+                {showVat ? 'Nákupní bez DPH' : 'Nákupní cena'}
               </th>
               <th className="text-right py-3 px-4 font-semibold text-gray-600 dark:text-gray-300 whitespace-nowrap min-w-[10rem]">
                 Marže
@@ -249,7 +274,7 @@ function CatalogTable({
             {items.length === 0 ? (
               <tr>
                 <td
-                  colSpan={showCategory ? 6 : 5}
+                  colSpan={(showCategory ? 6 : 5) + (showVat ? 1 : 0)}
                   className="py-10 text-center text-gray-500 dark:text-gray-400"
                 >
                   {emptyMessage}
@@ -322,6 +347,29 @@ function CatalogTable({
                         formatCZK(product.price)
                       )}
                     </td>
+                    {showVat && (
+                      <td className="py-2.5 px-4 text-right text-gray-600 dark:text-gray-300 whitespace-nowrap">
+                        {isEditing ? (
+                          <select
+                            value={editing.vatRate}
+                            onChange={(e) => onEditChange({ vatRate: Number(e.target.value) as VatRate })}
+                            aria-label="Sazba DPH"
+                            className={`${inputClass} w-20 ml-auto`}
+                          >
+                            {VAT_RATES.map((rate) => (
+                              <option key={rate} value={rate}>
+                                {rate} %
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <span title={isValidVatRate(product.vatRate) ? undefined : 'Výchozí sazba prodejny'}>
+                            {productVatRate(product, vatStore)} %
+                            {!isValidVatRate(product.vatRate) && <span className="text-gray-400 dark:text-gray-500">*</span>}
+                          </span>
+                        )}
+                      </td>
+                    )}
                     <td className="py-2.5 px-4 text-right text-gray-600 dark:text-gray-300 whitespace-nowrap">
                       {isEditing ? (
                         <input
@@ -341,7 +389,11 @@ function CatalogTable({
                       )}
                     </td>
                     <td className="py-2.5 px-4 text-right whitespace-nowrap">
-                      <MarginCell price={product.price} cost={product.cost} />
+                      <MarginCell
+                        price={product.price}
+                        cost={product.cost}
+                        vatRate={showVat ? productVatRate(product, vatStore) : null}
+                      />
                     </td>
                     <td className="py-2.5 px-4">
                       <div className="flex items-center justify-end gap-1">
@@ -399,6 +451,8 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
   const { user } = useAuth();
   const storeDoc = useStore();
   const showTestToggle = testSalesUiEnabled(storeDoc);
+  const vatPayer = isVatPayer(storeDoc);
+  const vatStore = storeDoc ? { vatPayer: storeDoc.vatPayer, defaultVatRate: storeDoc.defaultVatRate } : null;
 
   const [activeTab, setActiveTab] = useState<TabType>('products');
 
@@ -440,6 +494,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
           updatedAt: v.updatedAt?.toDate?.() || new Date(),
           isExtra: v.isExtra === true,
           isTestProduct: v.isTestProduct === true,
+          ...(isValidVatRate(v.vatRate) ? { vatRate: v.vatRate } : {}),
         };
       });
       setAllProducts(data.sort((a, b) => a.name.localeCompare(b.name, 'cs')));
@@ -516,6 +571,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
       price: String(p.price),
       cost: typeof p.cost === 'number' ? String(p.cost) : '',
       isTestProduct: p.isTestProduct === true,
+      vatRate: productVatRate(p, storeDoc),
     });
   };
 
@@ -533,6 +589,10 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
           // Příznak se zapisuje jen při změně, jinak zůstává uložení produktu stejné jako dřív.
           ...(editing.isTestProduct !== (allProducts.find((p) => p.id === editing.id)?.isTestProduct === true)
             ? { isTestProduct: editing.isTestProduct }
+            : {}),
+          // Sazba DPH jen u plátce a jen při změně (produkt bez sazby dál používá výchozí sazbu prodejny).
+          ...(vatPayer && editing.vatRate !== productVatRate(allProducts.find((p) => p.id === editing.id), storeDoc)
+            ? { vatRate: editing.vatRate }
             : {}),
           updatedAt: serverTimestamp(),
         }
@@ -558,7 +618,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
     }
   };
 
-  const handleAdd = async (name: string, price: number, cost?: number) => {
+  const handleAdd = async (name: string, price: number, cost?: number, vatRate?: VatRate) => {
     if (!user || !storeId || !addModal) return;
     try {
       await addDoc(collection(db, 'users', user.uid, 'stores', storeId, 'products'), {
@@ -566,6 +626,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
         price,
         cost: typeof cost === 'number' ? cost : addModal === 'extra' ? null : 0,
         ...(addModal === 'extra' ? { isExtra: true } : {}),
+        ...(vatPayer && isValidVatRate(vatRate) ? { vatRate } : {}),
         isPopular: false,
         soldCount: 0,
         createdAt: serverTimestamp(),
@@ -687,9 +748,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
 
               {/* Tabulka produktů */}
               {productsLoading ? (
-                <div className="flex items-center justify-center py-16">
-                  <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-brand-600" />
-                </div>
+                <TableSkeleton />
               ) : (
                 <>
                   <CatalogTable
@@ -705,6 +764,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
                           setEditing((prev) => (prev ? { ...prev, ...patch } : prev))
                         }
                         onDelete={setDeleteTarget}
+                        vatStore={vatStore}
                         emptyMessage={
                           mainProducts.length === 0
                             ? 'Katalog je prázdný. Přidejte první produkt tlačítkem výše.'
@@ -713,6 +773,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
                   />
                   <p className="text-xs text-gray-500 dark:text-gray-400 mt-2">
                     {filteredProducts.length} z {mainProducts.length} produktů
+                    {vatPayer && ' · Ceny jsou včetně DPH, marže ze základu bez DPH. * = výchozí sazba prodejny (Nastavení).'}
                   </p>
                 </>
               )}
@@ -741,9 +802,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
 
               {/* Tabulka extras */}
               {productsLoading ? (
-                <div className="flex items-center justify-center py-16">
-                  <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-brand-600" />
-                </div>
+                <TableSkeleton />
               ) : (
                 <>
                   <CatalogTable
@@ -759,6 +818,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
                       setEditing((prev) => (prev ? { ...prev, ...patch } : prev))
                     }
                     onDelete={setDeleteTarget}
+                    vatStore={vatStore}
                     emptyMessage={
                       extras.length === 0
                         ? 'Zatím žádná extras. Přidejte první tlačítkem výše.'
@@ -767,6 +827,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
                   />
                   <p className="text-xs text-gray-500 dark:text-gray-400 mt-2">
                     {filteredExtras.length} z {extras.length} extras
+                    {vatPayer && ' · Ceny jsou včetně DPH, marže ze základu bez DPH. * = výchozí sazba prodejny (Nastavení).'}
                   </p>
                 </>
               )}
@@ -783,6 +844,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
             title={addModal === 'extra' ? 'Nové extra' : 'Nový produkt'}
             submitLabel={addModal === 'extra' ? 'Vytvořit extra' : 'Vytvořit produkt'}
             costRequired={addModal === 'product'}
+            defaultVatRate={vatPayer ? storeDefaultVatRate(storeDoc) : null}
           />
         )}
       </AnimatePresence>

@@ -1,6 +1,15 @@
 'use client';
 
 import { Sale } from '@/types';
+import {
+  computeVatBreakdown,
+  formatVatAmount,
+  isVatPayer,
+  isVatSale,
+  normalizeDic,
+  storeDefaultVatRate,
+  taxDocumentTitle,
+} from '@/lib/vat';
 
 // ----------------------------------------------------------------------------
 // Tisk účtenek na Bluetooth (BLE) termotiskárnu přes Web Bluetooth + ESC/POS.
@@ -9,10 +18,15 @@ import { Sale } from '@/types';
 // je spárovaná s konkrétním telefonem.
 // ----------------------------------------------------------------------------
 
-type ReceiptStoreData = {
+export type ReceiptStoreData = {
   companyName?: string;
   ico?: string;
   companyAddress?: string;
+  /** DIČ – tiskne se na daňový doklad (plátce DPH). */
+  dic?: string;
+  /** Jen pro zkušební tisk (jak bude vypadat doklad plátce). Ostrý doklad se řídí sazbami v položkách. */
+  vatPayer?: boolean;
+  defaultVatRate?: 0 | 12 | 21;
 };
 
 export type PaperWidth = 58 | 80;
@@ -383,11 +397,21 @@ export const buildReceiptEscPos = (sale: Sale, store: ReceiptStoreData, paperWid
   const companyAddress = store.companyAddress?.trim();
   const ico = store.ico?.trim();
 
+  // Daňový doklad (plátce DPH) poznáme podle sazeb v položkách, ne podle dnešního nastavení prodejny.
+  const vatSale = isVatSale(sale);
+  const vat = vatSale ? computeVatBreakdown(sale) : null;
+  const dic = normalizeDic(store.dic);
+
   b.align('center');
   if (companyName) b.bold(true).line(companyName).bold(false);
   if (companyAddress) wrap(toAscii(companyAddress), width).forEach((l) => b.line(l));
   if (ico) b.line(`IC: ${ico}`);
-  b.bold(true).line('Neplatce DPH').bold(false);
+  if (vat) {
+    if (dic) b.line(`DIC: ${dic}`);
+    b.bold(true).line(taxDocumentTitle(vat.gross)).bold(false);
+  } else {
+    b.bold(true).line('Neplatce DPH').bold(false);
+  }
 
   b.align('left').line(divider);
   b.line(labelValue('Cislo dokladu', sale.documentId || sale.id || ''));
@@ -411,7 +435,8 @@ export const buildReceiptEscPos = (sale: Sale, store: ReceiptStoreData, paperWid
   b.line(divider);
 
   sale.items.forEach((item) => {
-    const nameLines = wrap(toAscii(item.productName || 'Polozka'), nameWidth - 1);
+    const label = `${item.productName || 'Polozka'}${vat && typeof item.vatRate === 'number' ? ` ${item.vatRate}%` : ''}`;
+    const nameLines = wrap(toAscii(label), nameWidth - 1);
     const price = toAscii(formatCZK(item.price * item.quantity));
     nameLines.forEach((nameLine, index) => {
       if (index === 0) {
@@ -453,6 +478,21 @@ export const buildReceiptEscPos = (sale: Sale, store: ReceiptStoreData, paperWid
     b.line(totalLabel).align('right').line(totalValue).align('left');
   }
   b.size(false).bold(false);
+
+  if (vat) {
+    // Rekapitulace DPH: sazba | základ | DPH | celkem (v Kč).
+    const col = Math.floor((width - 5) / 3);
+    const rateW = width - col * 3;
+    const row = (a: string, c1: string, c2: string, c3: string) =>
+      `${toAscii(a).padEnd(rateW)}${toAscii(c1).padStart(col)}${toAscii(c2).padStart(col)}${toAscii(c3).padStart(col)}`;
+    b.raw(LF).line(divider);
+    b.bold(true).line(row('DPH', 'Zaklad', 'Dan', 'Celkem')).bold(false);
+    vat.rows.forEach((r) => b.line(row(`${r.rate}%`, formatVatAmount(r.base), formatVatAmount(r.vat), formatVatAmount(r.gross))));
+    if (vat.rows.length > 1) {
+      b.bold(true).line(row('Sum', formatVatAmount(vat.base), formatVatAmount(vat.vat), formatVatAmount(vat.gross))).bold(false);
+    }
+    if (tip > 0) b.line('Spropitne neni predmetem DPH.');
+  }
 
   b.raw(LF).align('center').bold(true).line('Dekujeme za vas nakup').bold(false);
   b.feed(4).cut();
@@ -596,15 +636,17 @@ export const autoPrintReceipt = (sale: Sale, store: ReceiptStoreData | null | un
   });
 };
 
-export const printTestReceipt = (store: ReceiptStoreData) =>
-  printReceipt(
+export const printTestReceipt = (store: ReceiptStoreData) => {
+  // Zkušební doklad ukazuje i podobu daňového dokladu, když je v nastavení zapnutý plátce DPH.
+  const vatRate = isVatPayer(store) ? { vatRate: storeDefaultVatRate(store) } : {};
+  return printReceipt(
     {
       id: 'test',
       documentId: 'TEST',
       items: [
-        { itemId: 't1', productId: 'test-1', productName: 'Zkusebni polozka', price: 100, quantity: 1 },
-        { itemId: 't1x', productId: 'test-x', productName: 'Extra navic', price: 20, quantity: 1, parentItemId: 't1' },
-        { itemId: 't2', productId: 'test-2', productName: 'Dlouhy nazev polozky pro test zalamovani', price: 35, quantity: 2 },
+        { itemId: 't1', productId: 'test-1', productName: 'Zkusebni polozka', price: 100, quantity: 1, ...vatRate },
+        { itemId: 't1x', productId: 'test-x', productName: 'Extra navic', price: 20, quantity: 1, parentItemId: 't1', ...vatRate },
+        { itemId: 't2', productId: 'test-2', productName: 'Dlouhy nazev polozky pro test zalamovani', price: 35, quantity: 2, ...vatRate },
       ],
       totalAmount: 190,
       paymentMethod: 'cash',
@@ -617,3 +659,4 @@ export const printTestReceipt = (store: ReceiptStoreData) =>
     store,
     { allowPicker: true, staffTickets: true }
   );
+};

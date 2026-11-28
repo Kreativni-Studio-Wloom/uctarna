@@ -2,6 +2,7 @@ import 'server-only';
 import {
   DocumentReference,
   FieldPath,
+  FieldValue,
   GeoPoint,
   Timestamp,
   type Firestore,
@@ -124,6 +125,17 @@ export function deleteChatsOlderThan(db: Firestore, cutoff: Date, maxDocs = 2000
 export async function deleteAccountData(db: Firestore, uid: string, reason: 'user' | 'inactivity'): Promise<void> {
   await db.recursiveDelete(db.collection('users').doc(uid));
   await deleteUserChats(db, uid);
+
+  // MCP klíče: vlastní klíče zrušit, z cizích se odpojit.
+  const mcpKeys = await db.collection('mcpKeys').where('uids', 'array-contains', uid).get();
+  if (!mcpKeys.empty) {
+    const batch = db.batch();
+    for (const d of mcpKeys.docs) {
+      if (d.data().ownerUid === uid) batch.delete(d.ref);
+      else batch.update(d.ref, { uids: FieldValue.arrayRemove(uid) });
+    }
+    await batch.commit();
+  }
 
   const pins = await db
     .collection('profitProtection')

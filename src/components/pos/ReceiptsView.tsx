@@ -20,6 +20,9 @@ import { StornoSaleModal } from '@/components/eet/StornoSaleModal';
 import { useEetQueue, useMinuteTick } from '@/components/eet/useEetQueue';
 import { format, startOfDay, endOfDay } from 'date-fns';
 import { cs } from 'date-fns/locale';
+import { computeVatBreakdown, formatVatAmount, isVatSale } from '@/lib/vat';
+import { ListSkeleton, ListRowsSkeleton } from '@/components/ui/Skeleton';
+import { pluralPolozka } from '@/lib/eetUi';
 
 interface ReceiptsViewProps {
   storeId: string;
@@ -563,6 +566,7 @@ export const ReceiptsView: React.FC<ReceiptsViewProps> = ({ storeId }) => {
           companyName: storeDoc?.companyName,
           ico: storeDoc?.ico,
           companyAddress: storeDoc?.companyAddress,
+          dic: storeDoc?.dic,
         },
         filterDate,
         { includeTest: includeTestInDayPdf }
@@ -585,11 +589,7 @@ export const ReceiptsView: React.FC<ReceiptsViewProps> = ({ storeId }) => {
   };
 
   if (pageLoading && !isSearchMode && pageSales.length === 0) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-brand-600"></div>
-      </div>
-    );
+    return <ListSkeleton label="Načítám doklady" />;
   }
 
   return (
@@ -772,11 +772,9 @@ export const ReceiptsView: React.FC<ReceiptsViewProps> = ({ storeId }) => {
       )}
 
       {(searchLoading && isSearchMode) || (dayLoading && isDayMode) ? (
-        <div className="flex items-center justify-center py-12">
-          <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-brand-600 mr-3"></div>
-          <span className="text-gray-600 dark:text-gray-400">
-            {isDayMode ? 'Načítám doklady za vybraný den…' : 'Prohledávám všechny doklady…'}
-          </span>
+        <div role="status" aria-busy="true">
+          <span className="sr-only">{isDayMode ? 'Načítám doklady za vybraný den…' : 'Prohledávám všechny doklady…'}</span>
+          <ListRowsSkeleton rows={5} />
         </div>
       ) : displaySales.length === 0 ? (
         <div className="text-center py-12">
@@ -856,7 +854,7 @@ export const ReceiptsView: React.FC<ReceiptsViewProps> = ({ storeId }) => {
                     </div>
                   )}
                   <div className="text-sm text-gray-500 dark:text-gray-400">
-                    {sale.items.length} položek
+                    {pluralPolozka(sale.items.length)}
                   </div>
                   {sale.paymentMethod === 'card' && sale.sumUpData?.sumUpTxCode && (
                     <div className="text-xs text-gray-500 dark:text-gray-400 mt-1">
@@ -875,7 +873,7 @@ export const ReceiptsView: React.FC<ReceiptsViewProps> = ({ storeId }) => {
                     {generatingPdfForSaleId === sale.id ? (
                       <>
                         <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-blue-600 dark:border-blue-400 mr-2"></div>
-                        Generuji...
+                        Generuji…
                       </>
                     ) : (
                       <>Doklad</>
@@ -1019,6 +1017,9 @@ export const ReceiptsView: React.FC<ReceiptsViewProps> = ({ storeId }) => {
                             <div className="flex justify-between items-center text-sm">
                               <span className="text-gray-700 dark:text-gray-300">
                                 {item.productName} × {item.quantity}
+                                {typeof item.vatRate === 'number' && (
+                                  <span className="ml-1.5 text-xs text-gray-500 dark:text-gray-400">DPH {item.vatRate} %</span>
+                                )}
                               </span>
                               <span className="font-medium text-gray-900 dark:text-white">
                                 {item.price * item.quantity} Kč
@@ -1028,7 +1029,10 @@ export const ReceiptsView: React.FC<ReceiptsViewProps> = ({ storeId }) => {
                               <div className="mt-1 pl-3 border-l border-gray-300 dark:border-gray-600 space-y-1">
                                 {children.map((ch, cidx) => (
                                   <div key={cidx} className="flex justify-between items-center text-xs">
-                                    <span className="text-gray-600 dark:text-gray-400">+ {ch.productName} × {ch.quantity}</span>
+                                    <span className="text-gray-600 dark:text-gray-400">
+                                      + {ch.productName} × {ch.quantity}
+                                      {typeof ch.vatRate === 'number' && <span className="ml-1.5 text-gray-500">DPH {ch.vatRate} %</span>}
+                                    </span>
                                     <span className="text-gray-700 dark:text-gray-300">{ch.price * ch.quantity} Kč</span>
                                   </div>
                                 ))}
@@ -1065,6 +1069,7 @@ export const ReceiptsView: React.FC<ReceiptsViewProps> = ({ storeId }) => {
                       </span>
                     </div>
                   </div>
+                  {isVatSale(selectedSale) && <VatSummaryTable sale={selectedSale} />}
                   {eetEnabled && liveSelectedSale && (
                     <EetSaleDetail sale={liveSelectedSale} store={storeDoc} onResend={handleResendEet} />
                   )}
@@ -1078,7 +1083,7 @@ export const ReceiptsView: React.FC<ReceiptsViewProps> = ({ storeId }) => {
                         {generatingPdfForSaleId === selectedSale.id ? (
                           <>
                             <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-blue-600 dark:border-blue-400 mr-2"></div>
-                            Generuji...
+                            Generuji…
                           </>
                         ) : (
                           <>Doklad</>
@@ -1117,6 +1122,45 @@ export const ReceiptsView: React.FC<ReceiptsViewProps> = ({ storeId }) => {
           />
         )}
       </AnimatePresence>
+    </div>
+  );
+};
+
+/** Rekapitulace DPH daňového dokladu (plátce). Doklady bez sazeb ji nemají. */
+const VatSummaryTable: React.FC<{ sale: Sale }> = ({ sale }) => {
+  const vat = computeVatBreakdown(sale);
+  return (
+    <div className="border-t border-gray-200 dark:border-gray-700 pt-4">
+      <h4 className="font-medium text-gray-900 dark:text-white mb-2">Rekapitulace DPH</h4>
+      <table className="w-full text-sm tabular-nums">
+        <thead>
+          <tr className="text-xs text-gray-500 dark:text-gray-400">
+            <th className="text-left font-medium pb-1">Sazba</th>
+            <th className="text-right font-medium pb-1">Základ</th>
+            <th className="text-right font-medium pb-1">DPH</th>
+            <th className="text-right font-medium pb-1">Celkem</th>
+          </tr>
+        </thead>
+        <tbody className="text-gray-700 dark:text-gray-300">
+          {vat.rows.map((row) => (
+            <tr key={row.rate}>
+              <td>{row.rate} %</td>
+              <td className="text-right">{formatVatAmount(row.base)}</td>
+              <td className="text-right">{formatVatAmount(row.vat)}</td>
+              <td className="text-right">{formatVatAmount(row.gross)}</td>
+            </tr>
+          ))}
+          {vat.rows.length > 1 && (
+            <tr className="font-semibold text-gray-900 dark:text-white">
+              <td>Celkem</td>
+              <td className="text-right">{formatVatAmount(vat.base)}</td>
+              <td className="text-right">{formatVatAmount(vat.vat)}</td>
+              <td className="text-right">{formatVatAmount(vat.gross)}</td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+      <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Částky v Kč{sale.tipAmount ? ', bez spropitného' : ''}.</p>
     </div>
   );
 };
