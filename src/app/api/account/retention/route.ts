@@ -18,13 +18,14 @@ const MAX_DELETIONS = 20;
  * GET /api/account/retention – denní úklid podle zásad OÚ (Vercel Cron, `Bearer CRON_SECRET`):
  * 1. účty neaktivní 5 let: e-mail 30 dní předem, pak smazání (stav v accountRetention/{uid}, jen server),
  * 2. AI chaty bez zprávy 5 let,
- * 3. záznamy souhlasu 5 let po smazání účtu.
+ * 3. záznamy souhlasu 5 let po smazání účtu,
+ * 4. prošlé OAuth kódy a tokeny MCP konektorů a kódy pro připojení účtu.
  */
 export async function GET(request: Request) {
   try {
     verifyCronSecret(request);
     const now = new Date();
-    const stats = { scanned: 0, warned: 0, deleted: 0, cleared: 0, skippedNoEmail: 0, chatsDeleted: 0, consentsDeleted: 0, errors: 0 };
+    const stats = { scanned: 0, warned: 0, deleted: 0, cleared: 0, skippedNoEmail: 0, chatsDeleted: 0, consentsDeleted: 0, expiredAuthDeleted: 0, errors: 0 };
 
     let pageToken: string | undefined;
     do {
@@ -90,6 +91,17 @@ export async function GET(request: Request) {
       await batch.commit();
       stats.consentsDeleted = oldConsents.size;
     }
+
+    let expiredAuth = 0;
+    for (const col of ['oauthTokens', 'oauthCodes', 'mcpLinkCodes']) {
+      const expired = await adminDb.collection(col).where('expiresAt', '<', Timestamp.fromDate(now)).limit(400).get();
+      if (expired.empty) continue;
+      const batch = adminDb.batch();
+      expired.docs.forEach((d) => batch.delete(d.ref));
+      await batch.commit();
+      expiredAuth += expired.size;
+    }
+    stats.expiredAuthDeleted = expiredAuth;
 
     return reply(stats);
   } catch (e) {

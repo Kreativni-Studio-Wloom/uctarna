@@ -1,4 +1,4 @@
-import { handleMcpPost, mcpMethodNotAllowed } from '@/lib/mcp/server';
+import { handleMcpPost, mcpMethodNotAllowed, mcpOptions } from '@/lib/mcp/server';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -12,3 +12,4 @@ export async function POST(request: Request) {
 
 export const GET = mcpMethodNotAllowed;
 export const DELETE = mcpMethodNotAllowed;
+export const OPTIONS = mcpOptions;

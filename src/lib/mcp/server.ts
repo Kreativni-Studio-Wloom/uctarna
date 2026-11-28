@@ -1,11 +1,18 @@
 import 'server-only';
-import { resolveMcpKey } from '@/lib/mcp/keys';
+import { resolveMcpKey, resolveMcpKeyById } from '@/lib/mcp/keys';
+import {
+  CORS_HEADERS,
+  looksLikeAccessToken,
+  protectedResourceMetadataUrl,
+  publicOrigin,
+  resolveAccessToken,
+} from '@/lib/mcp/oauth';
 import { callTool, listToolsForMcp } from '@/lib/mcp/tools';
 
 /*
  * Bezstavový MCP server (Streamable HTTP, odpovědi jako application/json).
- * Autorizace: `Authorization: Bearer uct_mcp_…`, nebo klíč v URL /api/mcp/{klíč}
- * pro klienty, kteří neumí vlastní hlavičky (konektory v Claude.ai).
+ * Autorizace: OAuth přístupový token (`Bearer uct_at_…`, konektory Claude.ai / ChatGPT),
+ * MCP klíč (`Bearer uct_mcp_…`), nebo klíč v URL /api/mcp/{klíč}.
  */
 
 const SUPPORTED_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
@@ -20,7 +27,7 @@ type RpcRequest = { jsonrpc?: string; id?: string | number | null; method?: stri
 const json = (body: unknown, status = 200, extra: Record<string, string> = {}) =>
   new Response(body === null ? null : JSON.stringify(body), {
     status,
-    headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...extra },
+    headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...CORS_HEADERS, ...extra },
   });
 
 const rpcError = (id: RpcRequest['id'], code: number, message: string) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });
@@ -68,12 +75,28 @@ async function handleOne(msg: RpcRequest, uids: string[]): Promise<object | null
   }
 }
 
+async function resolveAccess(request: Request, keyFromPath?: string) {
+  if (keyFromPath !== undefined) return resolveMcpKey(keyFromPath);
+  const bearer = request.headers.get('authorization')?.match(/^Bearer (.+)$/i)?.[1]?.trim();
+  if (looksLikeAccessToken(bearer)) {
+    const keyId = await resolveAccessToken(bearer);
+    return keyId ? resolveMcpKeyById(keyId) : null;
+  }
+  return resolveMcpKey(bearer);
+}
+
 export async function handleMcpPost(request: Request, keyFromPath?: string): Promise<Response> {
-  const header = request.headers.get('authorization')?.match(/^Bearer (.+)$/i)?.[1];
-  const access = await resolveMcpKey(keyFromPath ?? header);
+  const access = await resolveAccess(request, keyFromPath);
   if (!access) {
-    return json(rpcError(null, -32001, 'Neplatný nebo zrušený MCP klíč. Vytvořte ho v Účtárně: Nastavení uživatele → MCP přístup.'), 401, {
-      'WWW-Authenticate': 'Bearer realm="uctarna-mcp"',
+    // Bez platného přístupu ukážeme klientovi cestu k OAuth (MCP authorization, RFC 9728).
+    // U varianty s klíčem v URL ne – tam je chyba v klíči, přihlášení by nepomohlo.
+    const challenge =
+      keyFromPath === undefined
+        ? `Bearer realm="uctarna-mcp", resource_metadata="${protectedResourceMetadataUrl(publicOrigin(request))}"`
+        : 'Bearer realm="uctarna-mcp", error="invalid_token"';
+    return json(rpcError(null, -32001, 'Neplatný nebo zrušený přístup. Připojte se znovu, nebo vytvořte MCP klíč v Účtárně: Nastavení uživatele → MCP přístup.'), 401, {
+      'WWW-Authenticate': challenge,
+      'Access-Control-Expose-Headers': 'WWW-Authenticate',
     });
   }
 
@@ -94,5 +117,9 @@ export async function handleMcpPost(request: Request, keyFromPath?: string): Pro
 
 /** Server neposílá zprávy sám od sebe (žádný SSE stream) a nedrží relace. */
 export function mcpMethodNotAllowed(): Response {
-  return new Response(null, { status: 405, headers: { Allow: 'POST' } });
+  return new Response(null, { status: 405, headers: { Allow: 'POST', ...CORS_HEADERS } });
+}
+
+export function mcpOptions(): Response {
+  return new Response(null, { status: 204, headers: CORS_HEADERS });
 }
