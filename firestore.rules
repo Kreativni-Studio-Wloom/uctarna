@@ -117,13 +117,14 @@ service cloud.firestore {
       }
     }
 
-    // Záznam souhlasu s podmínkami a DPA (zapisuje jen /api/account/consent přes Admin SDK).
-    // Uživatel ho smí jen číst (TermsGate); měnit nebo mazat ho nesmí nikdo z klienta.
-    // MCP klíče (hash klíče, účty s přístupem): jen server (Admin SDK).
+    // MCP klíče (hash klíče, účty s přístupem): jen server (Admin SDK, /api/mcp-keys).
+    // Klient je nečte ani nemění, ani vlastník – jinak by si mohl připsat cizí účet do `uids`.
     match /mcpKeys/{keyId} {
       allow read, write: if false;
     }
 
+    // Záznam souhlasu s podmínkami a DPA (zapisuje jen /api/account/consent přes Admin SDK).
+    // Uživatel ho smí jen číst (TermsGate); měnit nebo mazat ho nesmí nikdo z klienta.
     match /legalConsents/{userId} {
       allow read: if isOwner(userId);
       allow write: if false;
