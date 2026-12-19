@@ -242,12 +242,12 @@ export default function BarcodeScanner({
         )}
 
         {/* Oznámení o načtení */}
-        <div className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center px-4">
+        <div className="pointer-events-none absolute inset-x-0 bottom-10 flex justify-center px-4">
           <AnimatePresence mode="popLayout">
             {toast && (
               <motion.div
                 key={toast.id}
-                initial={{ opacity: 0, y: 16, scale: 0.96 }}
+                initial={{ opacity: 0, y: 8, scale: 0.96 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: -8, scale: 0.98 }}
                 transition={{ type: 'spring', stiffness: 500, damping: 32 }}
