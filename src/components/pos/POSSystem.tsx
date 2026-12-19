@@ -1236,8 +1236,8 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
   return (
     <div className="pos-system w-full">
       {/* Header */}
-      <div className="flex items-center justify-between mb-4 md:mb-6">
-        <h2 className="text-2xl font-bold text-gray-900 dark:text-white">
+      <div className="flex items-center justify-between mb-2 md:mb-3">
+        <h2 className="text-xl md:text-2xl font-bold text-gray-900 dark:text-white">
           Prodej
         </h2>
         <div className="flex items-center space-x-2 md:space-x-3">

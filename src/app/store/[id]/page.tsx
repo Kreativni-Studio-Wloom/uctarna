@@ -281,7 +281,7 @@ export default function StorePage() {
 
         <TestModeBanner />
 
-        <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <main className={`max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 ${currentView === 'pos' ? 'pt-3 pb-6 md:pt-4' : 'py-8'}`}>
           {/* Prodej zůstává připojený i na jiných záložkách – košík a rozpracovaný nákup se neztratí. */}
           {posMounted && (
             <div className={currentView === 'pos' ? undefined : 'hidden'} aria-hidden={currentView !== 'pos'}>
