@@ -1,18 +1,28 @@
 'use client';
 
 import React, { useState } from 'react';
+import dynamic from 'next/dynamic';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, Package } from 'lucide-react';
+import { X, Package, ScanBarcode } from 'lucide-react';
 import { VAT_RATES, VAT_RATE_LABELS, type VatRate } from '@/lib/vat';
+import { cleanBarcode, validateProductBarcode } from '@/lib/ean';
+import { loadBarcodeScanner } from './scanner/lazy';
+import { unlockScanAudio } from './scanner/feedback';
+
+const BarcodeScanner = dynamic(loadBarcodeScanner, { ssr: false });
 
 interface AddProductModalProps {
   onClose: () => void;
-  onAdd: (name: string, price: number, cost?: number, vatRate?: VatRate) => void;
+  onAdd: (name: string, price: number, cost?: number, vatRate?: VatRate, ean?: string) => void;
   title?: string;
   submitLabel?: string;
   costRequired?: boolean;
   /** Prodejna je plátce DPH: zobrazí výběr sazby (předvyplněná výchozí sazba prodejny). */
   defaultVatRate?: VatRate | null;
+  /** Zobrazí volitelné pole EAN (s načtením kamerou). */
+  showEan?: boolean;
+  /** Vrátí název produktu, který už kód používá, jinak null. */
+  eanOwner?: (ean: string) => string | null;
 }
 
 export const AddProductModal: React.FC<AddProductModalProps> = ({
@@ -22,6 +32,8 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
   submitLabel = 'Vytvořit produkt',
   costRequired = false,
   defaultVatRate = null,
+  showEan = false,
+  eanOwner,
 }) => {
   const showVat = defaultVatRate !== null;
   const [vatRate, setVatRate] = useState<VatRate>(defaultVatRate ?? 21);
@@ -29,6 +41,9 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
   const [price, setPrice] = useState('');
   const [cost, setCost] = useState('');
   const [loading, setLoading] = useState(false);
+  const [ean, setEan] = useState('');
+  const [eanError, setEanError] = useState<string | null>(null);
+  const [scanning, setScanning] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -42,9 +57,24 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
     const costNumber = cost.trim() ? parseFloat(cost) : 0;
     if (isNaN(costNumber) || costNumber < 0) return;
 
+    let eanValue = '';
+    if (showEan) {
+      const check = validateProductBarcode(ean);
+      if (!check.ok) {
+        setEanError(check.error);
+        return;
+      }
+      const owner = check.value ? eanOwner?.(check.value) : null;
+      if (owner) {
+        setEanError(`Tento kód už má produkt „${owner}“.`);
+        return;
+      }
+      eanValue = check.value;
+    }
+
     setLoading(true);
     try {
-      await onAdd(name.trim(), priceNumber, costNumber, showVat ? vatRate : undefined);
+      await onAdd(name.trim(), priceNumber, costNumber, showVat ? vatRate : undefined, eanValue || undefined);
     } finally {
       setLoading(false);
     }
@@ -53,6 +83,7 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
   return (
     <AnimatePresence>
       <motion.div
+        key="add-product"
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
@@ -168,6 +199,44 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
                 />
               </div>
 
+              {showEan && (
+                <div>
+                  <label htmlFor="productEan" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                    EAN / čárový kód <span className="text-gray-500 text-sm">(nepovinné)</span>
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      id="productEan"
+                      type="text"
+                      inputMode="numeric"
+                      value={ean}
+                      onChange={(e) => {
+                        setEan(e.target.value);
+                        setEanError(null);
+                      }}
+                      className={`min-w-0 flex-1 px-4 py-3 border rounded-lg font-mono focus:ring-2 focus:ring-brand-500 focus:border-transparent bg-white dark:bg-gray-700 text-gray-900 dark:text-white transition-all duration-200 ${
+                        eanError ? 'border-red-400 dark:border-red-500' : 'border-gray-300 dark:border-gray-600'
+                      }`}
+                      placeholder="např. 8594001021499"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        unlockScanAudio();
+                        setScanning(true);
+                      }}
+                      onPointerEnter={() => void loadBarcodeScanner()}
+                      className="px-3 rounded-lg border border-gray-300 dark:border-gray-600 text-brand-600 dark:text-brand-400 hover:bg-brand-50 dark:hover:bg-brand-900/20 transition-colors flex items-center gap-1.5 text-sm font-medium"
+                      title="Načíst kamerou"
+                    >
+                      <ScanBarcode className="h-5 w-5" />
+                      <span className="hidden sm:inline">Načíst</span>
+                    </button>
+                  </div>
+                  {eanError && <p className="mt-1.5 text-xs text-red-600 dark:text-red-400">{eanError}</p>}
+                </div>
+              )}
+
               <div className="flex space-x-3 pt-4">
                 <motion.button
                   whileHover={{ scale: 1.02 }}
@@ -199,6 +268,19 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
           </div>
         </motion.div>
       </motion.div>
+      {scanning && (
+        <BarcodeScanner
+          key="ean-scanner"
+          mode="single"
+          title="Načíst EAN produktu"
+          onClose={() => setScanning(false)}
+          onCode={(code) => {
+            setEan(cleanBarcode(code));
+            setEanError(null);
+            return { status: 'done' };
+          }}
+        />
+      )}
     </AnimatePresence>
   );
 };

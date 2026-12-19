@@ -13,6 +13,7 @@ import {
   updateDoc,
   deleteDoc,
   serverTimestamp,
+  deleteField,
   Timestamp,
 } from 'firebase/firestore';
 import { Product, CartItem } from '@/types';
@@ -31,8 +32,15 @@ import {
   Calendar,
   CalendarDays,
   CalendarRange,
+  ScanBarcode,
 } from 'lucide-react';
+import dynamic from 'next/dynamic';
 import { AddProductModal } from './AddProductModal';
+import { barcodeKey, cleanBarcode, validateProductBarcode } from '@/lib/ean';
+import { loadBarcodeScanner } from './scanner/lazy';
+import { unlockScanAudio } from './scanner/feedback';
+
+const BarcodeScanner = dynamic(loadBarcodeScanner, { ssr: false });
 import { useStore } from '@/contexts/StoreContext';
 import { testSalesUiEnabled } from '@/lib/testSales';
 import {
@@ -198,6 +206,9 @@ interface EditState {
   isTestProduct: boolean;
   /** Jen u plátce DPH. */
   vatRate: VatRate;
+  /** Volitelný EAN / čárový kód. */
+  ean: string;
+  eanError?: string;
 }
 
 interface CatalogTableProps {
@@ -211,6 +222,9 @@ interface CatalogTableProps {
   onSaveEdit: () => void;
   onEditChange: (patch: Partial<EditState>) => void;
   onDelete: (p: Product) => void;
+  /** Sloupec/pole pro EAN (u hlavních produktů). */
+  showEan?: boolean;
+  onScanEan?: () => void;
   emptyMessage: string;
   /** Prodejna je plátce DPH: sloupec sazby, marže ze základu bez DPH. */
   vatStore: { vatPayer?: boolean; defaultVatRate?: VatRate } | null;
@@ -227,6 +241,8 @@ function CatalogTable({
   onSaveEdit,
   onEditChange,
   onDelete,
+  showEan = false,
+  onScanEan,
   emptyMessage,
   vatStore,
 }: CatalogTableProps) {
@@ -298,6 +314,34 @@ function CatalogTable({
                             className={inputClass}
                             autoFocus
                           />
+                          {showEan && (
+                            <div className="mt-1.5">
+                              <div className="flex items-center gap-1.5">
+                                <input
+                                  value={editing.ean}
+                                  onChange={(e) => onEditChange({ ean: e.target.value, eanError: undefined })}
+                                  onKeyDown={handleKeyDown}
+                                  inputMode="numeric"
+                                  placeholder="EAN (nepovinné)"
+                                  aria-label="EAN"
+                                  className={`${inputClass} font-mono text-xs ${editing.eanError ? 'border-red-400 dark:border-red-500' : ''}`}
+                                />
+                                {onScanEan && (
+                                  <button
+                                    type="button"
+                                    onClick={onScanEan}
+                                    className="w-8 h-8 flex-shrink-0 flex items-center justify-center rounded-lg text-brand-600 dark:text-brand-400 hover:bg-brand-50 dark:hover:bg-brand-900/20 transition-colors"
+                                    title="Načíst EAN kamerou"
+                                  >
+                                    <ScanBarcode className="h-4 w-4" />
+                                  </button>
+                                )}
+                              </div>
+                              {editing.eanError && (
+                                <p className="mt-1 text-xs font-normal text-red-600 dark:text-red-400">{editing.eanError}</p>
+                              )}
+                            </div>
+                          )}
                           {(showTestToggle || product.isTestProduct) && (
                             <label className="mt-1.5 flex items-center gap-2 text-xs font-normal text-gray-600 dark:text-gray-300 cursor-pointer">
                               <input
@@ -316,6 +360,12 @@ function CatalogTable({
                           {product.isTestProduct && (
                             <span className="ml-2 inline-block px-1.5 py-0.5 rounded text-[10px] font-bold bg-orange-100 dark:bg-orange-900/40 text-orange-700 dark:text-orange-300 align-middle">
                               TEST
+                            </span>
+                          )}
+                          {showEan && product.ean && (
+                            <span className="mt-0.5 flex items-center gap-1 text-[11px] font-normal font-mono text-gray-500 dark:text-gray-400">
+                              <ScanBarcode className="h-3 w-3" />
+                              {product.ean}
                             </span>
                           )}
                         </>
@@ -495,6 +545,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
           isExtra: v.isExtra === true,
           isTestProduct: v.isTestProduct === true,
           ...(isValidVatRate(v.vatRate) ? { vatRate: v.vatRate } : {}),
+          ...(typeof v.ean === 'string' && v.ean ? { ean: v.ean } : {}),
         };
       });
       setAllProducts(data.sort((a, b) => a.name.localeCompare(b.name, 'cs')));
@@ -542,8 +593,9 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
 
   const filteredProducts = useMemo(() => {
     const term = productSearch.trim().toLowerCase();
+    const codeTerm = cleanBarcode(productSearch);
     return mainProducts.filter((p) => {
-      if (term && !p.name.toLowerCase().includes(term)) return false;
+      if (term && !p.name.toLowerCase().includes(term) && !(codeTerm && p.ean?.includes(codeTerm))) return false;
       if (categoryFilter && p.category !== categoryFilter) return false;
       return true;
     });
@@ -572,11 +624,32 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
       cost: typeof p.cost === 'number' ? String(p.cost) : '',
       isTestProduct: p.isTestProduct === true,
       vatRate: productVatRate(p, storeDoc),
+      ean: p.ean ?? '',
     });
   };
 
+  /** Název produktu, který už daný kód používá (kromě exceptId), jinak null. */
+  const eanOwner = (ean: string, exceptId?: string): string | null => {
+    const key = barcodeKey(ean);
+    if (!key) return null;
+    return allProducts.find((p) => p.id !== exceptId && barcodeKey(p.ean) === key)?.name ?? null;
+  };
+
+  const [scanTarget, setScanTarget] = useState<'edit' | null>(null);
+
   const saveEdit = async () => {
     if (!user || !storeId || !editing || !editing.name.trim()) return;
+    const eanCheck = validateProductBarcode(editing.ean);
+    if (!eanCheck.ok) {
+      setEditing({ ...editing, eanError: eanCheck.error });
+      return;
+    }
+    const owner = eanOwner(eanCheck.value, editing.id);
+    if (owner) {
+      setEditing({ ...editing, eanError: `Tento kód už má produkt „${owner}“.` });
+      return;
+    }
+    const previousEan = allProducts.find((p) => p.id === editing.id)?.ean ?? '';
     setSaving(true);
     try {
       const parsedCost = editing.cost.trim() === '' ? null : Number(editing.cost);
@@ -594,6 +667,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
           ...(vatPayer && editing.vatRate !== productVatRate(allProducts.find((p) => p.id === editing.id), storeDoc)
             ? { vatRate: editing.vatRate }
             : {}),
+          ...(eanCheck.value !== previousEan ? { ean: eanCheck.value || deleteField() } : {}),
           updatedAt: serverTimestamp(),
         }
       );
@@ -618,12 +692,13 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
     }
   };
 
-  const handleAdd = async (name: string, price: number, cost?: number, vatRate?: VatRate) => {
+  const handleAdd = async (name: string, price: number, cost?: number, vatRate?: VatRate, ean?: string) => {
     if (!user || !storeId || !addModal) return;
     try {
       await addDoc(collection(db, 'users', user.uid, 'stores', storeId, 'products'), {
         name,
         price,
+        ...(ean ? { ean } : {}),
         cost: typeof cost === 'number' ? cost : addModal === 'extra' ? null : 0,
         ...(addModal === 'extra' ? { isExtra: true } : {}),
         ...(vatPayer && isValidVatRate(vatRate) ? { vatRate } : {}),
@@ -764,6 +839,11 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
                           setEditing((prev) => (prev ? { ...prev, ...patch } : prev))
                         }
                         onDelete={setDeleteTarget}
+                        showEan
+                        onScanEan={() => {
+                          unlockScanAudio();
+                          setScanTarget('edit');
+                        }}
                         vatStore={vatStore}
                         emptyMessage={
                           mainProducts.length === 0
@@ -845,6 +925,8 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
             submitLabel={addModal === 'extra' ? 'Vytvořit extra' : 'Vytvořit produkt'}
             costRequired={addModal === 'product'}
             defaultVatRate={vatPayer ? storeDefaultVatRate(storeDoc) : null}
+            showEan={addModal === 'product'}
+            eanOwner={(ean) => eanOwner(ean)}
           />
         )}
       </AnimatePresence>
@@ -903,6 +985,20 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
               </div>
             </motion.div>
           </motion.div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {scanTarget === 'edit' && editing && (
+          <BarcodeScanner
+            mode="single"
+            title="Načíst EAN produktu"
+            onClose={() => setScanTarget(null)}
+            onCode={(code) => {
+              setEditing((prev) => (prev ? { ...prev, ean: cleanBarcode(code), eanError: undefined } : prev));
+              return { status: 'done' };
+            }}
+          />
         )}
       </AnimatePresence>
     </div>

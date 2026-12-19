@@ -167,6 +167,8 @@ export interface Product {
   isTestProduct?: boolean;
   /** Sazba DPH (jen u plátce). Cena je včetně DPH. Chybí = výchozí sazba prodejny. */
   vatRate?: 0 | 12 | 21;
+  /** Volitelný EAN / čárový kód (EAN-8/13, UPC-A nebo vlastní kód). */
+  ean?: string;
 }
 
 export interface CartItem {

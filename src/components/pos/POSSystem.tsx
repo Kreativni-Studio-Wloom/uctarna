@@ -10,7 +10,7 @@ import { db } from '@/lib/firebase';
 import { Product, CartItem, PendingPurchase, Sale } from '@/types';
 import { autoPrintOptions, autoPrintReceipt, printReceipt, PRINT_ERROR_EVENT } from '@/lib/receiptPrinter';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Search, ShoppingCart, CreditCard, DollarSign, AlertCircle, Package, Pin, PinOff, CheckCircle, X, Plus, ChevronUp, ChevronDown, Printer } from 'lucide-react';
+import { Search, ShoppingCart, CreditCard, DollarSign, AlertCircle, Package, Pin, PinOff, CheckCircle, X, Plus, ChevronUp, ChevronDown, Printer, ScanBarcode } from 'lucide-react';
 import { DiscountModal } from './DiscountModal';
 import { isEetEnabled } from '@/lib/eet/flags';
 import { eetAuthHeaders, retryMyEetQueue } from '@/lib/eetClient';
@@ -27,6 +27,11 @@ import { EetCertificateBanner } from '@/components/eet/EetCertificateBanner';
 import { EetResultHost, type EetResultSource } from '@/components/eet/EetResultHost';
 import { useEetQueue, useMinuteTick } from '@/components/eet/useEetQueue';
 import { PosSkeleton } from '@/components/ui/Skeleton';
+import { barcodeKey, buildBarcodeIndex, cleanBarcode } from '@/lib/ean';
+import { useHardwareScanner } from '@/hooks/useHardwareScanner';
+import { loadBarcodeScanner, prefetchBarcodeScanner } from './scanner/lazy';
+import { scanFeedback, unlockScanAudio } from './scanner/feedback';
+import type { ScanOutcome, ScannerCartLine } from './scanner/BarcodeScanner';
 
 const CheckoutModal = dynamic(
   () => import('./CheckoutModal').then((m) => ({ default: m.CheckoutModal })),
@@ -40,6 +45,7 @@ const SelectExtrasModal = dynamic(
   () => import('./SelectExtrasModal').then((m) => ({ default: m.SelectExtrasModal })),
   { ssr: false }
 );
+const BarcodeScanner = dynamic(loadBarcodeScanner, { ssr: false });
 
 const CART_SAVE_DEBOUNCE_MS = 400;
 /** Mezera mezi přidáními stejného produktu – po delší pauze začíná badge znovu od 1× */
@@ -111,6 +117,10 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
   const [showSelectExtras, setShowSelectExtras] = useState(false);
   const [extrasParentItemId, setExtrasParentItemId] = useState<string | null>(null);
   const [addedHighlight, setAddedHighlight] = useState<AddedProductHighlight | null>(null);
+  const [showScanner, setShowScanner] = useState(false);
+  /** Krátké oznámení po načtení kódu ruční čtečkou (mimo kamerovou čtečku). */
+  const [scanToast, setScanToast] = useState<{ id: number; ok: boolean; text: string } | null>(null);
+  const scanToastTimerRef = useRef<number | null>(null);
   /** Odpočet popupu úspěšné platby; null = popup skrytý */
   const [successPopupCountdown, setSuccessPopupCountdown] = useState<number | null>(null);
   const [failedPrint, setFailedPrint] = useState<{ sale: Sale; message: string } | null>(null);
@@ -831,6 +841,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
           updatedAt: data.updatedAt ? data.updatedAt.toDate() : new Date(),
           ...(data.isTestProduct === true ? { isTestProduct: true } : {}),
           ...(isValidVatRate(data.vatRate) ? { vatRate: data.vatRate } : {}),
+          ...(typeof data.ean === 'string' && data.ean ? { ean: data.ean } : {}),
         };
         
         productsData.push(product);
@@ -884,13 +895,26 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
     return unsubscribe;
   }, [user, storeId]);
 
-  const filteredProducts = useMemo(
-    () =>
-      products
-        .filter((product) => normalizeText(product.name).includes(normalizeText(searchTerm)))
-        .sort((a, b) => a.name.localeCompare(b.name, 'cs')),
-    [products, searchTerm]
-  );
+  const filteredProducts = useMemo(() => {
+    const term = normalizeText(searchTerm);
+    const codeTerm = cleanBarcode(searchTerm);
+    return products
+      .filter(
+        (product) =>
+          normalizeText(product.name).includes(term) ||
+          (codeTerm.length >= 3 && !!product.ean && product.ean.includes(codeTerm))
+      )
+      .sort((a, b) => a.name.localeCompare(b.name, 'cs'));
+  }, [products, searchTerm]);
+
+  const barcodeIndex = useMemo(() => buildBarcodeIndex(products), [products]);
+  const hasBarcodes = barcodeIndex.size > 0;
+
+  // Čtečka se stáhne až v nečinnosti po načtení pokladny (a jen když má katalog EAN).
+  useEffect(() => {
+    if (loading || !hasBarcodes) return;
+    return prefetchBarcodeScanner();
+  }, [loading, hasBarcodes]);
 
   const topSellingProducts = useMemo(
     () => [...products].sort((a, b) => (b.soldCount || 0) - (a.soldCount || 0)).slice(0, 20),
@@ -1031,6 +1055,52 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
       return nextCart;
     });
   };
+
+  /** Načtený kód → produkt do košíku. Sdílí ho kamerová i ruční (USB/Bluetooth) čtečka. */
+  const handleScannedCode = (code: string): ScanOutcome => {
+    const product = barcodeIndex.get(barcodeKey(code));
+    if (!product) return { status: 'unknown', code: cleanBarcode(code) };
+    addToCart(product);
+    return { status: 'added', productId: product.id, name: product.name, price: product.price };
+  };
+
+  const showScanToast = (ok: boolean, text: string) => {
+    setScanToast({ id: Date.now(), ok, text });
+    if (scanToastTimerRef.current !== null) window.clearTimeout(scanToastTimerRef.current);
+    scanToastTimerRef.current = window.setTimeout(() => setScanToast(null), ok ? 1500 : 2800);
+  };
+
+  useHardwareScanner((code) => {
+    const outcome = handleScannedCode(code);
+    const active = document.activeElement as HTMLElement | null;
+    if (active?.hasAttribute('data-scanner-input')) {
+      setSearchTerm('');
+      setShowAllProducts(false);
+      active.blur();
+    }
+    if (outcome.status === 'added') {
+      scanFeedback('ok');
+      showScanToast(true, `+1 ${outcome.name}`);
+    } else if (outcome.status === 'unknown') {
+      scanFeedback('unknown');
+      showScanToast(false, `Neznámý kód ${outcome.code}`);
+    }
+  }, !showScanner && !showCheckout);
+
+  const openScanner = () => {
+    unlockScanAudio();
+    setShowScanner(true);
+  };
+
+  const scannerLines: ScannerCartLine[] = cart
+    .filter((item) => !item.parentItemId && item.itemId)
+    .map((item) => ({
+      itemId: item.itemId!,
+      productId: item.productId,
+      name: item.productName,
+      price: item.price,
+      quantity: item.quantity,
+    }));
 
   const removeItemByItemId = (itemId: string) => {
     bumpCartRevision();
@@ -1261,9 +1331,21 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
         >
           {/* Cart Header */}
           <div className="flex items-center justify-between">
-            <h3 className="text-sm md:text-base lg:text-lg font-semibold text-gray-900 dark:text-white">
-              Košík ({cart.reduce((sum, item) => sum + Math.abs(item.quantity), 0)})
-            </h3>
+            <div className="flex items-center gap-2 min-w-0">
+              <h3 className="text-sm md:text-base lg:text-lg font-semibold text-gray-900 dark:text-white">
+                Košík ({cart.reduce((sum, item) => sum + Math.abs(item.quantity), 0)})
+              </h3>
+              <button
+                type="button"
+                onClick={openScanner}
+                onPointerEnter={() => void loadBarcodeScanner()}
+                className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs md:text-sm font-medium bg-brand-50 dark:bg-brand-900/20 text-brand-700 dark:text-brand-300 hover:bg-brand-100 dark:hover:bg-brand-900/40 ring-1 ring-inset ring-brand-200 dark:ring-brand-800 transition-colors"
+                title="Skenovat čárové kódy kamerou"
+              >
+                <ScanBarcode className="h-4 w-4" />
+                Skenovat
+              </button>
+            </div>
             {isReturnMode && (
               <div className="bg-red-100 dark:bg-red-900/20 text-red-700 dark:text-red-400 pl-2 md:pl-3 pr-1.5 py-1 rounded-lg text-xs md:text-sm font-medium flex items-center">
                 <svg className="h-3 w-3 md:h-4 md:w-4 mr-1 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -1456,6 +1538,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
             <input
               type="text"
               placeholder="Hledat produkty…"
+              data-scanner-input
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               onFocus={() => setShowAllProducts(true)}
@@ -1729,6 +1812,37 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
               </div>
             </div>
           </motion.div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {scanToast && (
+          <motion.div
+            key={scanToast.id}
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 8 }}
+            className="fixed inset-x-0 bottom-6 z-[75] flex justify-center px-4 pointer-events-none"
+          >
+            <div className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium text-white shadow-xl ${scanToast.ok ? 'bg-emerald-600' : 'bg-red-600'}`}>
+              <ScanBarcode className="h-4 w-4 flex-shrink-0" />
+              <span className="truncate">{scanToast.text}</span>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {showScanner && (
+          <BarcodeScanner
+            mode="cart"
+            title={isReturnMode ? 'Skenování – vratka' : 'Skenování do košíku'}
+            onClose={() => setShowScanner(false)}
+            onCode={handleScannedCode}
+            lines={scannerLines}
+            total={finalAmount}
+            onChangeQuantity={updateQuantity}
+          />
         )}
       </AnimatePresence>
 
