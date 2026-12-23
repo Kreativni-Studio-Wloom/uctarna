@@ -4,6 +4,8 @@ import { z } from 'zod';
 import { HttpError, ID_RE, allocateReceiptNo, compact, paths, ts, type Db } from './db';
 import { isEetEnabled, resolveEetSettings } from './flags';
 import { registerSale, type RegisterOptions, type RegisterOutcome } from './register';
+import { saleLoyaltySchema } from '@/lib/loyalty/config';
+import { loyaltyOutboxPath, outboxEntry } from '@/lib/loyalty/server/sale';
 import type { CartItem, SaleEet, Store } from '@/types';
 
 /*
@@ -61,6 +63,8 @@ export const saleDraftSchema = z.object({
     .nullable()
     .optional(),
   served: z.boolean(),
+  /** Věrnostní karta zákazníka (jen když je k účtence přiřazená). */
+  loyalty: saleLoyaltySchema.optional(),
 });
 
 export const finalizeInputSchema = z
@@ -184,6 +188,7 @@ export async function finalizeSale(db: Db, uid: string, input: FinalizeInput, op
     });
     prepared.commit();
     tx.set(saleRef, doc);
+    if (input.sale.loyalty && !input.isTest) tx.set(db.doc(loyaltyOutboxPath(uid, storeId, documentId)), outboxEntry('settle', documentId));
     return { duplicate: false, receiptNo: prepared.fields.receiptNo, eet: prepared.fields.eet };
   });
 

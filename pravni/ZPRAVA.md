@@ -120,7 +120,14 @@ Pozor na pořadí: `TermsGate` vyžaduje souhlas s `TERMS_VERSION` ihned po nasa
 
 - nový zpracovatel nebo služba (analytika, platební brána, jiný AI model) → subzpracovatelé, zásady čl. 5–6, u analytiky **cookie lišta**;
 - zpoplatnění → modul ceníku a předplatného v podmínkách, fakturace (neplátce DPH);
-- změna retence, nové funkce s osobními údaji (věrnostní program, e-maily zákazníkům prodejny);
+- změna retence, nové funkce s osobními údaji;
 - změny práva: AI Act (čl. 50 od 2. 8. 2026), EET 2.0, výklad předávání do USA (DPF).
 
 Dokumenty jsou připraveny podle aktuální legislativy a praxe velkých českých e-shopů a SaaS služeb; protože Účtárna zpracovává data o tržbách a napojuje se na EET, doporučuji před ostrým zpoplatněním krátkou revizi advokátem.
+
+## 8. Doplnění: věrnostní karty (23. 12. 2026)
+
+- Hlavní podmínky zůstaly ve verzi 1.0. Věrnostní karty mají **vlastní přílohu**, kterou podnik odsouhlasí při prvním publikování programu, takže není potřeba nový souhlas všech uživatelů ani 30denní oznámení.
+- Nové stránky: `/vernostni-karty-podminky` (podniky, zpracování údajů, marketing) a `/vernostni-karty-ucet` (zákazníci).
+- Podniky odpovídají za obsah svých zpráv; systém je pustí jen k zákazníkům se souhlasem.
+- Ručně: po vyhlášení zákona o digitální ekonomice ve Sbírce ověřit účinnost a odkaz na § 7 zák. 480/2004 Sb.

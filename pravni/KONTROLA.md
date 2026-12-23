@@ -57,3 +57,16 @@ s `TERMS_VERSION`, že interní odkazy v dokumentech a v patičce vedou na exist
 - **Uživatel–podnikatel ve sporu:** souhlas je doložitelný (serverový čas, verze, IČO, historie), znění verze je trvale v archivu a uživatel dostal potvrzení e-mailem.
 - **Zákazník prodejny (subjekt údajů):** zásady čl. 9 – žádost se předá uživateli jako správci; DPA upravuje součinnost.
 - **Zbývající riziko:** uložení hesla v localStorage při volbě „Zapamatovat…“ (S4). Je dobrovolné a popsané, ale lepší je ho do budoucna odstranit (PLAN 0.4).
+
+## 5. Věrnostní karty a marketingová sdělení (23. 12. 2026)
+
+| Kontrola | Výsledek | Důkaz |
+|---|---|---|
+| Podmínky pro podniky včetně zpracovatelské doložky (čl. 28 GDPR) | ✔ | `/vernostni-karty-podminky`, odsouhlasení při prvním publikování, uložená verze a čas |
+| Podmínky a zásady zákaznického účtu | ✔ | `/vernostni-karty-ucet` |
+| Podmínky a zásady každého programu | ✔ | skládají se z nastavení (`src/lib/loyalty/terms.ts`), stránky `/{obchod}/podminky` a `/{obchod}/ochrana-udaju` |
+| Souhlas s podmínkami oddělený od marketingu, nic předem zaškrtnuté | ✔ | registrace zákazníka |
+| Obchodní sdělení jen se souhlasem (§ 7 zák. 480/2004 Sb.) | ✔ | server jiným příjemcům neodešle, ani přes MCP |
+| Odhlášení v každé zprávě, odesílatel označen | ✔ | `server/notify.ts` |
+| Práva členů v aplikaci (přístup, oprava, export, výmaz) | ✔ | sekce Účet |
+| Zákon o digitální ekonomice (tisk 69) | sledovat | při poslední kontrole podepsán, účinnost se čeká v lednu 2027; rozesílka jen se souhlasem vyhoví oběma úpravám |

@@ -25,8 +25,9 @@ const OPTIONS: ReaderOptions = {
   tryInvert: false,
   maxNumberOfSymbols: 1,
 };
+const OPTIONS_QR: ReaderOptions = { ...OPTIONS, formats: [...(OPTIONS.formats as string[]), 'QRCode'] as ReaderOptions['formats'] };
 
-type FrameMessage = { type: 'frame'; id: number; width: number; height: number; buffer: ArrayBuffer };
+type FrameMessage = { type: 'frame'; id: number; width: number; height: number; buffer: ArrayBuffer; qr?: boolean };
 
 self.onmessage = async (event: MessageEvent<FrameMessage>) => {
   const msg = event.data;
@@ -34,7 +35,7 @@ self.onmessage = async (event: MessageEvent<FrameMessage>) => {
   let codes: string[] = [];
   try {
     const image = new ImageData(new Uint8ClampedArray(msg.buffer), msg.width, msg.height);
-    const results = await readBarcodes(image, OPTIONS);
+    const results = await readBarcodes(image, msg.qr ? OPTIONS_QR : OPTIONS);
     codes = results.filter((r) => r.isValid && r.text).map((r) => r.text);
   } catch {
     codes = [];

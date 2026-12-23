@@ -19,6 +19,14 @@ export const ACCESS_TOKEN_TTL_S = 60 * 60;
 export const REFRESH_TOKEN_TTL_S = 90 * 24 * 60 * 60;
 const CODE_TTL_S = 5 * 60;
 
+/** `mcp` = plný přístup; `loyalty:*` jen věrnostní program (čtení / i změny). */
+export const SCOPES = ['mcp', 'loyalty:read', 'loyalty:write'];
+/** Klient bez rozsahu (nebo s neznámým) dostane plný přístup jako dřív; užší rozsah platí, jen když si o něj výslovně řekne. */
+export function normalizeScope(raw: string | null | undefined): string {
+  const list = (raw ?? '').split(/\s+/).filter((s) => SCOPES.includes(s));
+  return !list.length || list.includes('mcp') ? 'mcp' : [...new Set(list)].join(' ');
+}
+
 const ACCESS_PREFIX = 'uct_at_';
 const REFRESH_PREFIX = 'uct_rt_';
 const CODE_PREFIX = 'uct_code_';
@@ -36,6 +44,7 @@ type CodeDoc = {
   redirectUri: string;
   codeChallenge: string;
   resource: string | null;
+  scope?: string;
   expiresAt: Timestamp;
 };
 
@@ -45,6 +54,7 @@ type TokenDoc = {
   keyId: string;
   uid: string;
   resource: string | null;
+  scope?: string;
   expiresAt: Timestamp;
   createdAt: Timestamp;
 };
@@ -87,7 +97,7 @@ export function authorizationServerMetadata(origin: string) {
     code_challenge_methods_supported: ['S256'],
     token_endpoint_auth_methods_supported: ['none'],
     revocation_endpoint_auth_methods_supported: ['none'],
-    scopes_supported: ['mcp'],
+    scopes_supported: SCOPES,
     service_documentation: `${origin}/`,
   };
 }
@@ -97,7 +107,7 @@ export function protectedResourceMetadata(origin: string) {
     resource: mcpResourceUrl(origin),
     authorization_servers: [origin],
     bearer_methods_supported: ['header'],
-    scopes_supported: ['mcp'],
+    scopes_supported: SCOPES,
     resource_name: 'Účtárna',
   };
 }
@@ -190,6 +200,7 @@ export type AuthorizeParams = {
   codeChallengeMethod: string;
   state?: string;
   resource?: string;
+  scope?: string;
 };
 
 /** Ověří parametry autorizace, vrací klienta. Chyby před ověřením redirect_uri se nesmí přesměrovat. */
@@ -219,6 +230,7 @@ export async function issueCode(p: AuthorizeParams & { keyId: string; uid: strin
     redirectUri: p.redirectUri,
     codeChallenge: p.codeChallenge,
     resource: p.resource ?? null,
+    scope: normalizeScope(p.scope),
     expiresAt: inSeconds(CODE_TTL_S),
   } satisfies CodeDoc);
   return code;
@@ -249,7 +261,7 @@ async function issueTokens(base: Omit<TokenDoc, 'type' | 'expiresAt' | 'createdA
     token_type: 'Bearer',
     expires_in: ACCESS_TOKEN_TTL_S,
     refresh_token: refresh,
-    scope: 'mcp',
+    scope: base.scope ?? 'mcp',
   };
 }
 
@@ -285,7 +297,7 @@ export async function exchangeToken(form: URLSearchParams) {
     if (data.redirectUri !== form.get('redirect_uri')) throw new OAuthError(400, 'invalid_grant', 'redirect_uri neodpovídá.');
     if (!pkceMatches(form.get('code_verifier') ?? '', data.codeChallenge)) throw new OAuthError(400, 'invalid_grant', 'Neplatný code_verifier.');
     if (!(await keyStillValid(data.keyId, data.uid))) throw new OAuthError(400, 'invalid_grant', 'MCP klíč byl mezitím zrušen.');
-    return issueTokens({ clientId, keyId: data.keyId, uid: data.uid, resource: data.resource });
+    return issueTokens({ clientId, keyId: data.keyId, uid: data.uid, resource: data.resource, scope: data.scope ?? 'mcp' });
   }
 
   if (grantType === 'refresh_token') {
@@ -304,7 +316,7 @@ export async function exchangeToken(form: URLSearchParams) {
     }
     if (data.clientId !== clientId) throw new OAuthError(400, 'invalid_grant', 'Token patří jinému klientovi.');
     if (!(await keyStillValid(data.keyId, data.uid))) throw new OAuthError(400, 'invalid_grant', 'MCP klíč byl zrušen.');
-    return issueTokens({ clientId, keyId: data.keyId, uid: data.uid, resource: data.resource });
+    return issueTokens({ clientId, keyId: data.keyId, uid: data.uid, resource: data.resource, scope: data.scope ?? 'mcp' });
   }
 
   throw new OAuthError(400, 'unsupported_grant_type', 'Podporujeme authorization_code a refresh_token.');
@@ -319,12 +331,12 @@ export function looksLikeAccessToken(value: string | null | undefined): value is
   return !!value && value.startsWith(ACCESS_PREFIX);
 }
 
-/** Ověří OAuth přístupový token a vrátí MCP klíč (id), na který je navázaný. */
-export async function resolveAccessToken(token: string): Promise<string | null> {
+/** Ověří OAuth přístupový token a vrátí MCP klíč (id), na který je navázaný, a jeho rozsahy. */
+export async function resolveAccessToken(token: string): Promise<{ keyId: string; scopes: string[] } | null> {
   const snap = await adminDb.collection(OAUTH_TOKENS).doc(sha256hex(token)).get();
   const data = snap.data() as TokenDoc | undefined;
   if (!data || data.type !== 'access' || data.expiresAt.toMillis() < Date.now()) return null;
-  return data.keyId;
+  return { keyId: data.keyId, scopes: (data.scope ?? 'mcp').split(' ') };
 }
 
 /** Při zrušení MCP klíče smaže i jeho OAuth tokeny. */

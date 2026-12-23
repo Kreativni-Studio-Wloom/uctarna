@@ -1,5 +1,6 @@
 'use client';
 
+import { loyaltyReceiptLines, saleDiscountRows } from '@/lib/saleDiscounts';
 import { Sale } from '@/types';
 import {
   computeVatBreakdown,
@@ -448,12 +449,15 @@ export const buildReceiptEscPos = (sale: Sale, store: ReceiptStoreData, paperWid
   });
   b.line(divider);
 
-  const discountAmount = sale.discountAmount ?? 0;
-  if (discountAmount > 0) {
+  const discountRows = saleDiscountRows(sale);
+  if (discountRows.length > 0) {
     const subtotal = sale.items.reduce((sum, item) => sum + item.price * item.quantity, 0);
-    const discountLabel = sale.discount?.type === 'percentage' ? `Sleva ${sale.discount.value}%` : 'Sleva';
     b.line(labelValue('Mezisoucet', formatCZK(subtotal)));
-    b.line(labelValue(discountLabel, `-${formatCZK(discountAmount)}`));
+    discountRows.forEach((d) => {
+      const value = `${d.amount > 0 ? '-' : '+'}${formatCZK(Math.abs(d.amount))}`;
+      // Dlouhý název slevy se zkrátí, ať částka zůstane na stejném řádku.
+      b.line(labelValue(toAscii(d.label).slice(0, Math.max(5, width - toAscii(value).length - 1)), value));
+    });
   }
 
   b.line(labelValue('Zpusob uhrady', paymentMethodLabel(sale.paymentMethod)));
@@ -492,6 +496,13 @@ export const buildReceiptEscPos = (sale: Sale, store: ReceiptStoreData, paperWid
       b.bold(true).line(row('Sum', formatVatAmount(vat.base), formatVatAmount(vat.vat), formatVatAmount(vat.gross))).bold(false);
     }
     if (tip > 0) b.line('Spropitne neni predmetem DPH.');
+  }
+
+  const loyaltyLines = loyaltyReceiptLines(sale);
+  if (loyaltyLines.length > 0) {
+    b.raw(LF).align('center');
+    loyaltyLines.forEach((l) => b.line(toAscii(l.replace('…', '...'))));
+    b.align('left');
   }
 
   b.raw(LF).align('center').bold(true).line('Dekujeme za vas nakup').bold(false);

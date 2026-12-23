@@ -99,3 +99,12 @@ describe('Duplikovat prodejnu: prodejna', () => {
     expect(duplicateStoreData({ name: 'B', eet: null })).toEqual({ name: 'B' });
   });
 });
+
+describe('Duplikovat prodejnu: věrnostní karty', () => {
+  it('kopie prodejny ani dokladu nenese vazbu na program a kartu', () => {
+    expect(duplicateStoreData({ name: 'A', loyalty: { programId: 'p' } })).toEqual({ name: 'A' });
+    const copy = duplicateSaleData({ items: [], discountAmount: 20, loyalty: { cardId: 'c' } }, ctx());
+    expect(copy).not.toHaveProperty('loyalty');
+    expect(copy.discountAmount).toBe(20);
+  });
+});

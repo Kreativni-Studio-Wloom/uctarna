@@ -1,5 +1,5 @@
 import 'server-only';
-import { z, type ZodTypeAny } from 'zod';
+import { z, ZodError } from 'zod';
 import { zodSchema } from 'ai';
 import { Timestamp } from 'firebase-admin/firestore';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
@@ -28,14 +28,16 @@ import {
   storeRef,
   toIsoDate,
 } from '@/lib/posTools';
+import { HttpError } from '@/lib/eet/db';
+import { confirmed, date, defineTool, resolveStore, storeId, ToolError, ToolOutput, type McpContext, type ResolvedStore, type ToolDef } from '@/lib/mcp/base';
+import { LOYALTY_TOOLS } from '@/lib/mcp/loyaltyTools';
+import { ConfigError } from '@/lib/loyalty/server/programs';
 
 /*
  * Nástroje MCP serveru Účtárny. Klíč může mít přístup k více účtům, proto každý
  * nástroj nad prodejnou bere `storeId` a účet (uid) dohledáme mezi účty klíče –
  * k prodejně mimo tyto účty se nástroj nedostane.
  */
-
-export type McpContext = { uids: string[] };
 
 type StoreInfo = {
   storeId: string;
@@ -48,8 +50,6 @@ type StoreInfo = {
   testMode: boolean;
   createdAt: string | null;
 };
-
-type ResolvedStore = { uid: string; storeId: string };
 
 const TZ = 'Europe/Prague';
 const MAX_SALES_SCAN = 50_000;
@@ -79,17 +79,6 @@ async function listStores(ctx: McpContext): Promise<Array<StoreInfo & { uid: str
     })
   );
   return perUser.flat();
-}
-
-class ToolError extends Error {}
-
-async function resolveStore(ctx: McpContext, storeId: string): Promise<ResolvedStore> {
-  if (!storeId || storeId.includes('/')) throw new ToolError('Neplatné storeId. Zjistěte ho nástrojem list_stores.');
-  for (const uid of ctx.uids) {
-    const snap = await storeRef(uid, storeId).get();
-    if (snap.exists) return { uid, storeId };
-  }
-  throw new ToolError(`Prodejna ${storeId} neexistuje nebo k ní tento klíč nemá přístup. Použijte list_stores.`);
 }
 
 async function resolveStores(ctx: McpContext, storeIds?: string[]): Promise<Array<StoreInfo & { uid: string }>> {
@@ -137,6 +126,7 @@ function mapSale(doc: FirebaseFirestore.QueryDocumentSnapshot) {
     isRefund: Boolean(d.isRefund),
     storno: d.storno ?? d.stornoOf ?? null,
     customerName: (d.customerName as string) ?? null,
+    loyalty: d.loyalty ? { card: (d.loyalty.label as string) ?? null, discountTotal: (d.loyalty.discountTotal as number) ?? 0, discounts: ((d.loyalty.discounts ?? []) as Array<{ name: string; amount: number }>).map((x) => ({ name: x.name, amount: x.amount })) } : null,
     eetStatus: (d.eet?.status as string) ?? null,
     sumUpTxCode,
     sumUpStatus,
@@ -301,31 +291,10 @@ function plain(value: unknown): unknown {
 
 // ---------------------------------------------------------------------------
 
-type ToolDef<S extends ZodTypeAny> = {
-  name: string;
-  title: string;
-  description: string;
-  schema: S;
-  readOnly?: boolean;
-  destructive?: boolean;
-  run: (ctx: McpContext, args: z.infer<S>) => Promise<unknown>;
-};
-
-function defineTool<S extends ZodTypeAny>(def: ToolDef<S>): ToolDef<S> {
-  return def;
-}
-
-const storeId = z.string().describe('ID prodejny z list_stores');
 const includeTest = z
   .boolean()
   .default(false)
   .describe('Zahrnout testovací prodeje (isTest). Výchozí false – nejsou to skutečné tržby.');
-const confirmed = z
-  .boolean()
-  .default(false)
-  .describe('false = jen náhled změny. true = provést; použijte až po výslovném souhlasu uživatele.');
-const date = (d: string) => z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe(d);
-
 export const TOOLS = [
   defineTool({
     name: 'list_stores',
@@ -594,8 +563,20 @@ export const TOOLS = [
   }),
 ];
 
-export function listToolsForMcp() {
-  return TOOLS.map((t) => {
+/* eslint-disable-next-line @typescript-eslint/no-explicit-any */
+const ALL_TOOLS: ToolDef<any>[] = [...TOOLS, ...LOYALTY_TOOLS];
+
+/** OAuth token s rozsahem jen `loyalty:*` se dostane k prodejnám a věrnostním nástrojům, k ničemu jinému. */
+export function toolAllowed(tool: { name: string; readOnly?: boolean }, scopes: string[] | null | undefined): boolean {
+  if (!scopes || scopes.includes('mcp')) return true;
+  const write = scopes.includes('loyalty:write');
+  if (!write && !scopes.includes('loyalty:read')) return false;
+  if (tool.name === 'list_stores' || tool.name === 'get_products') return true;
+  return tool.name.startsWith('loyalty_') && (write || tool.readOnly === true);
+}
+
+export function listToolsForMcp(scopes?: string[] | null) {
+  return ALL_TOOLS.filter((t) => toolAllowed(t, scopes)).map((t) => {
     const { $schema: _ignored, ...inputSchema } = zodSchema(t.schema).jsonSchema as Record<string, unknown>;
     return {
       name: t.name,
@@ -606,26 +587,33 @@ export function listToolsForMcp() {
         title: t.title,
         readOnlyHint: t.readOnly === true,
         destructiveHint: t.destructive === true,
-        openWorldHint: t.name === 'send_closure',
+        openWorldHint: t.name === 'send_closure' || t.openWorld === true,
       },
     };
   });
 }
 
-export async function callTool(ctx: McpContext, name: string, rawArgs: unknown) {
-  const def = TOOLS.find((t) => t.name === name);
+type ToolResult = { isError: boolean; result: unknown; images?: ToolOutput['images'] };
+
+export async function callTool(ctx: McpContext, name: string, rawArgs: unknown): Promise<ToolResult | { unknown: true }> {
+  const def = ALL_TOOLS.find((t) => t.name === name);
   if (!def) return { unknown: true as const };
+  if (!toolAllowed(def, ctx.scopes)) return { isError: true, result: { error: `Toto připojení nemá pro ${name} oprávnění. Připojte Účtárnu znovu s plným přístupem.` } };
   const parsed = def.schema.safeParse(rawArgs ?? {});
   if (!parsed.success) {
-    const msg = parsed.error.issues.map((i) => `${i.path.join('.') || 'args'}: ${i.message}`).join('; ');
+    const msg = (parsed.error as ZodError).issues.map((i) => `${i.path.join('.') || 'args'}: ${i.message}`).join('; ');
     return { isError: true, result: { error: `Neplatné parametry – ${msg}` } };
   }
   try {
-    const result = await (def.run as (c: McpContext, a: unknown) => Promise<unknown>)(ctx, parsed.data);
-    const isError = !!result && typeof result === 'object' && 'error' in result && !!(result as { error?: unknown }).error;
-    return { isError, result };
+    const out = await (def.run as (c: McpContext, a: unknown) => Promise<unknown>)(ctx, parsed.data);
+    if (out instanceof ToolOutput) return { isError: false, result: out.result, images: out.images };
+    const isError = !!out && typeof out === 'object' && 'error' in out && !!(out as { error?: unknown }).error;
+    return { isError, result: out };
   } catch (e) {
     if (e instanceof ToolError) return { isError: true, result: { error: e.message } };
+    if (e instanceof ConfigError) return { isError: true, result: { error: `Nastavení není platné – ${e.issues.slice(0, 8).map((i) => `${i.path}: ${i.message}`).join('; ')}`, issues: e.issues } };
+    if (e instanceof ZodError) return { isError: true, result: { error: `Neplatné parametry – ${e.issues.map((i) => `${i.path.join('.') || 'args'}: ${i.message}`).join('; ')}` } };
+    if (e instanceof HttpError && e.status < 500) return { isError: true, result: { error: e.message, code: e.code } };
     console.error(`MCP tool ${name}:`, e);
     return { isError: true, result: { error: 'Interní chyba nástroje' } };
   }

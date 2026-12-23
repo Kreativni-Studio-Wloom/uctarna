@@ -2,7 +2,8 @@ import { NextResponse } from 'next/server';
 import { FieldValue } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
 import { adminDb } from '@/lib/firebase-admin';
-import { hashProfitPin, matchesProfitPin, validProfitPin } from '@/lib/profit-pin';
+import { hashProfitPin, validProfitPin } from '@/lib/profit-pin';
+import { verifyStorePin } from '@/lib/profit-pin-server';
 
 export const runtime = 'nodejs';
 const reply = (body: object, status = 200) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -56,19 +57,7 @@ export async function POST(request: Request) {
         : { enabled: false, salt: FieldValue.delete(), hash: FieldValue.delete(), attempts: 0, lockedUntil: 0 }, { merge: true });
       return reply({ enabled: action === 'enable' });
     }
-    // Počítadlo je sdílené mezi zařízeními; transakce brání souběžnému hádání PINu.
-    const result = await adminDb.runTransaction(async transaction => {
-      const data = (await transaction.get(ref)).data();
-      if (!data?.enabled) return { ok: true };
-      if (data.lockedUntil > Date.now()) return { error: 'Příliš mnoho pokusů. Zkuste to za 5 minut.', status: 429 };
-      if (matchesProfitPin(pin, data.salt, data.hash)) {
-        transaction.update(ref, { attempts: 0, lockedUntil: 0 });
-        return { ok: true };
-      }
-      const attempts = (data.attempts || 0) + 1;
-      transaction.update(ref, { attempts: attempts >= 5 ? 0 : attempts, lockedUntil: attempts >= 5 ? Date.now() + 300_000 : 0 });
-      return { error: attempts >= 5 ? 'Příliš mnoho pokusů. Zkuste to za 5 minut.' : 'Nesprávný PIN.', status: attempts >= 5 ? 429 : 403 };
-    });
+    const result = await verifyStorePin(ref.id, pin);
     return reply(result, result.status ?? 200);
   } catch { return reply({ error: 'Ověření se nepodařilo. Zkuste to znovu.' }, 503); }
 }

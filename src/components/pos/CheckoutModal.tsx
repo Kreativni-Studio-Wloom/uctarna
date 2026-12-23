@@ -6,7 +6,7 @@ import { X, CreditCard, DollarSign, Euro, Calculator, QrCode } from 'lucide-reac
 import { CartItem } from '@/types';
 import { useAuth } from '@/contexts/AuthContext';
 import { useStore } from '@/contexts/StoreContext';
-import { addDoc, collection, serverTimestamp, doc, updateDoc, increment } from 'firebase/firestore';
+import { addDoc, collection, serverTimestamp, doc, updateDoc, increment, writeBatch } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { sumUpService, SumUpService, SumUpPaymentParams } from '@/lib/sumup';
 import QRCode from 'react-qr-code';
@@ -21,6 +21,8 @@ import { saveSaleWithEet, type EetSaveResult } from '@/lib/eetCheckout';
 import { defaultEvidenceChoice, resolveCheckoutEvidence, type EetEvidenceChoice } from '@/lib/eetUi';
 import { EetEvidenceRow } from '@/components/eet/EetEvidenceRow';
 import { applySaleVat, type VatRate } from '@/lib/vat';
+import { formatBalance } from '@/lib/loyalty/units';
+import { settleSale } from '@/components/loyalty/pos/api';
 
 interface CheckoutModalProps {
   onClose: () => void;
@@ -32,6 +34,8 @@ interface CheckoutModalProps {
   discount?: { type: 'percentage' | 'amount'; value: number } | null;
   discountAmount?: number;
   finalAmount?: number;
+  /** Věrnostní karta zákazníka a uplatněné slevy (jsou součástí `discountAmount`) */
+  loyalty?: Sale['loyalty'];
   /** ID testovacích produktů; doklad jen s nimi má přepínač „Testovací prodej“ zapnutý. */
   testProductIds?: string[];
   /** Sazby DPH produktů z katalogu (doplní chybějící sazbu položky, když je prodejna plátce DPH). */
@@ -50,6 +54,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   discount,
   discountAmount,
   finalAmount,
+  loyalty,
   testProductIds,
   productVatRates,
   onEetResult
@@ -125,8 +130,9 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     ? resolveCheckoutEvidence({ store: storeDoc, choice: eetChoice, viaSumUpRedirect: paymentMethod === 'card' && sumUpAvailable && redirectToSumUp })
     : null;
   const isTestSale = eetEvidence ? eetEvidence.isTest : showTestSaleToggle && resolveIsTestSale(storeDoc, testSaleToggle);
+  // Nákup zdarma díky kartě nemá co strhnout, SumUp by nulu odmítl.
   // Testovací prodej kartou neprochází SumUp terminálem, uloží se jen doklad.
-  const requiresSumUpRedirect = paymentMethod === 'card' && sumUpAvailable && redirectToSumUp && !isTestSale;
+  const requiresSumUpRedirect = paymentMethod === 'card' && sumUpAvailable && redirectToSumUp && !isTestSale && !(loyalty && actualTotalAmount <= 0);
   const canProceedWithCard = !requiresSumUpRedirect || sumUpAffiliateKeyConfigured;
   const hasIban = Boolean(iban && iban.trim().length > 0);
   const canUseQr = !isRefund && displayCurrency === 'CZK' && paymentMethod !== 'card' ? hasIban : hasIban && !isRefund; // guard; UI also checks
@@ -168,7 +174,9 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
   useEffect(() => {
     if (!collectCustomerName) setCustomerName('');
-  }, [collectCustomerName]);
+    // Zákazníka s kartou už pokladna zná, jméno na objednávku se nemusí psát.
+    else if (loyalty?.cardId && loyalty.label !== 'Bez jména') setCustomerName((v) => v || loyalty.label.split(' ')[0]);
+  }, [collectCustomerName, loyalty?.cardId, loyalty?.label]);
 
   useEffect(() => {
     setTipInput('');
@@ -288,13 +296,27 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     discount,
     discountAmount,
     tipParsed,
+    ...(loyalty ? { loyalty } : {}),
   });
 
   // Bez zapnutého EET (decideSaleSavePath → 'legacy') přesně jako dřív: addDoc + soldCount z klienta.
   // Se zapnutým EET: /api/sales/finalize (číslo dokladu a EET na serveru), offline záloha z klienta.
   const saveSale = async (userId: string, draft: SaleDraftObject) => {
     const legacySave = async () => {
-      const saleRef = await addDoc(collection(db, 'users', userId, 'stores', storeId, 'sales'), withTestFlag({ ...draft, createdAt: serverTimestamp() }, isTestSale));
+      const salesRef = collection(db, 'users', userId, 'stores', storeId, 'sales');
+      const saleData = withTestFlag({ ...draft, createdAt: serverTimestamp() }, isTestSale);
+      let saleRef;
+      if (draft.loyalty && !isTestSale) {
+        // Doklad i pokyn k připsání bodů se uloží najednou, takže se nic neztratí ani při výpadku.
+        saleRef = doc(salesRef);
+        const batch = writeBatch(db);
+        batch.set(saleRef, saleData);
+        batch.set(doc(db, 'users', userId, 'stores', storeId, 'state', 'loyalty', 'loyaltyOutbox', saleRef.id), { op: 'settle', saleId: saleRef.id, at: serverTimestamp() });
+        await batch.commit();
+        void settleSale(storeId, saleRef.id);
+      } else {
+        saleRef = await addDoc(salesRef, saleData);
+      }
       // Tisk běží na pozadí – pokladna nečeká na tiskárnu.
       autoPrintReceipt({ ...draft, id: saleRef.id, createdAt: new Date() } as unknown as Sale, storeDoc);
 
@@ -369,7 +391,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
           discount,
           discountAmount,
           tipAmountKc: tipAmountKč,
-          customerName: collectCustomerName ? (customerName || null) : null
+          customerName: collectCustomerName ? (customerName || null) : null,
+          ...(loyalty ? { loyalty } : {})
         }, isEetEnabled(storeDoc))));
         
         // Jistota zápisu: rozpracovaná platba i do Firestore. Kdyby se návrat ze SumUp
@@ -483,6 +506,21 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   </div>
                 ))}
               </div>
+
+              {loyalty && (loyalty.discounts.length > 0 || loyalty.earned !== 0 || !loyalty.cardId) && (
+                <div className="mt-2 space-y-1 border-t border-dashed border-gray-300 dark:border-gray-600 pt-2 text-sm">
+                  {loyalty.discounts.map((d) => (
+                    <div key={`${d.kind}-${d.refId}`} className="flex justify-between gap-3 text-green-700 dark:text-green-400">
+                      <span className="truncate">{d.name}</span>
+                      <span className="font-medium whitespace-nowrap">-{d.amount.toFixed(2)} Kč</span>
+                    </div>
+                  ))}
+                  <div className="flex justify-between gap-3 text-xs text-gray-600 dark:text-gray-300">
+                    <span className="truncate">{loyalty.label}</span>
+                    {loyalty.earned !== 0 && <span className="whitespace-nowrap">{loyalty.earned > 0 ? '+' : '−'}{formatBalance(Math.abs(loyalty.earned), loyalty.unit)}</span>}
+                  </div>
+                </div>
+              )}
 
               {/* Jméno zákazníka (bistro) + spropitné vedle sebe */}
               {(collectCustomerName || (tipsEnabled && !isRefund)) && (

@@ -8,7 +8,7 @@ import { withOfflineEet } from '@/lib/checkoutSale';
 /** Objekt prodeje z payment dat v localStorage (stejný tvar jako před EET). */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function buildFallbackSale(paymentData: any, foreignTxId: string, txCode: string | null) {
-  const { storeId, userId, cartItems, totalAmount, documentId, discount, discountAmount, finalAmount, customerName, tipAmount: rawTip } = paymentData;
+  const { storeId, userId, cartItems, totalAmount, documentId, discount, discountAmount, finalAmount, customerName, tipAmount: rawTip, loyalty } = paymentData;
   const tipAmountFallback = typeof rawTip === 'number' && rawTip > 0 ? rawTip : null;
   return {
     items: cartItems,
@@ -32,7 +32,8 @@ export function buildFallbackSale(paymentData: any, foreignTxId: string, txCode:
       status: 'success',
       callbackReceived: true,
       callbackTimestamp: new Date()
-    }
+    },
+    ...(loyalty ? { loyalty } : {})
   };
 }
 
@@ -53,6 +54,7 @@ export async function saveEetFallbackSale(paymentData: any, foreignTxId: string,
     const existing = await tx.get(saleRef);
     if (existing.exists()) return 'exists' as const;
     tx.set(saleRef, data);
+    if (paymentData.loyalty) tx.set(doc(db, 'users', userId, 'stores', storeId, 'state', 'loyalty', 'loyaltyOutbox', saleRef.id), { op: 'settle', saleId: saleRef.id, at: serverTimestamp() });
     return 'created' as const;
   });
 }

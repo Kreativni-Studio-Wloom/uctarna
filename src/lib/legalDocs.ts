@@ -13,6 +13,8 @@ export const LEGAL_DOC_SLUGS = [
   'zpracovatelska-smlouva',
   'subzpracovatele',
   'provozovatel',
+  'vernostni-karty-podminky',
+  'vernostni-karty-ucet',
 ] as const;
 
 export type LegalDocSlug = (typeof LEGAL_DOC_SLUGS)[number];

@@ -1,0 +1,96 @@
+import { z } from 'zod';
+import { reply, requireUser } from '@/lib/eet/http';
+import { ID_RE } from '@/lib/eet/db';
+import { verifyStorePin } from '@/lib/profit-pin-server';
+import { createAtTill } from '@/lib/loyalty/server/actions';
+import * as C from '@/lib/loyalty/server/cards';
+import { HttpError, rateLimitLocal, storeDoc, type Actor, type CardDoc, type ProgramDoc } from '@/lib/loyalty/server/core';
+import { dispatch, loyaltyError } from '@/lib/loyalty/server/http';
+import { isRunning, requireProgramForStore } from '@/lib/loyalty/server/programs';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+export const preferredRegion = 'fra1';
+export const maxDuration = 30;
+
+const id = z.string().regex(ID_RE);
+const card = z.string().regex(/^[A-Za-z0-9]{10,40}$/);
+const session = z.string().min(6).max(60);
+const pin = z.string().regex(/^\d{4}$/).optional();
+const schema = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('scan'), storeId: id, code: z.string().min(3).max(300), session }),
+  z.object({ action: z.literal('attach'), storeId: id, cardId: card, session, force: z.boolean().default(false) }),
+  z.object({ action: z.literal('release'), storeId: id, cardId: card, session }),
+  z.object({ action: z.literal('pin'), storeId: id, pin }),
+  z.object({ action: z.literal('search'), storeId: id, q: z.string().max(100) }),
+  z.object({ action: z.literal('create'), storeId: id, name: z.string().trim().min(1, 'Vyplňte jméno').max(80), email: z.union([z.literal(''), z.string().trim().email('Neplatný e-mail')]).default(''), phone: z.string().trim().max(30).default(''), initialBalance: z.number().int().min(0).max(100_000).default(0), number: z.string().max(20).optional(), pin, session }),
+  z.object({ action: z.literal('pair'), storeId: id, cardId: card, number: z.string().max(20) }),
+  z.object({ action: z.literal('settle'), storeId: id, saleId: id }),
+  z.object({ action: z.literal('reverse'), storeId: id, saleId: id, reason: z.string().max(200).default('Doklad smazán') }),
+  z.object({ action: z.literal('flush'), storeId: id }),
+  z.object({ action: z.literal('late'), storeId: id, saleId: id, cardId: card, pin }),
+  z.object({ action: z.literal('adjust'), storeId: id, cardId: card, delta: z.number().int(), reason: z.string().trim().min(3, 'Napište důvod').max(300), pin }),
+]);
+
+/** Zásah, který smí jen vedoucí. Prodejna bez nastaveného PINu ho nevyžaduje. */
+async function manager(uid: string, storeId: string, value: string | undefined) {
+  const r = await verifyStorePin(`${uid}_${storeId}`, value ?? '');
+  if (!r.ok) throw new HttpError(value ? r.status ?? 403 : 403, value ? 'bad_pin' : 'pin_required', value ? r.error ?? 'Nesprávný PIN.' : 'Potvrďte PINem vedoucího.');
+}
+
+/** POST /api/loyalty/pos – operace pokladny s kartou zákazníka. */
+export async function POST(request: Request) {
+  try {
+    const uid = await requireUser(request);
+    const b = schema.parse(await request.json().catch(() => null));
+    rateLimitLocal(`pos:${uid}:${b.storeId}`, 150, 60);
+    const actor: Actor = { uid, source: 'pos' };
+    if (b.action === 'settle') { const r = await C.settleSale(uid, b.storeId, b.saleId); dispatch(r.eventIds); return reply(r); }
+    if (b.action === 'reverse') { const r = await C.reverseSale(uid, b.storeId, b.saleId, b.reason); dispatch(r.eventIds); return reply(r); }
+    if (b.action === 'flush') { const r = await C.flushOutbox(uid, b.storeId); dispatch(r.eventIds); return reply(r); }
+
+    const p = await requireProgramForStore(uid, b.storeId, false);
+    if (b.action === 'release') { await C.releaseCard(p.id, b.cardId, b.session); return reply({ ok: true }); }
+    if (!isRunning(p)) throw new HttpError(409, 'program_off', 'Věrnostní program je vypnutý.');
+    switch (b.action) {
+      case 'scan': {
+        const r = await C.resolveCode(p, b.code);
+        if ('unassigned' in r) return reply({ unassigned: r.unassigned });
+        return reply({ card: await attach(p, r.card.id, b.session, b.storeId, uid) });
+      }
+      case 'attach':
+        return reply({ card: await attach(p, b.cardId, b.session, b.storeId, uid, b.force) });
+      case 'pin':
+        await manager(uid, b.storeId, b.pin);
+        return reply({ ok: true });
+      case 'search': {
+        rateLimitLocal(`search:${uid}:${b.storeId}`, 40, 60);
+        return reply({ results: (await C.searchCards(p.id, b.q)).map(brief) });
+      }
+      case 'create': {
+        if (b.initialBalance > 0) await manager(uid, b.storeId, b.pin);
+        const ctx = { uid, actor, program: p, storeId: b.storeId, events: [] as string[] };
+        const r = await createAtTill(ctx, { ...b, send: true });
+        dispatch(ctx.events);
+        return reply({ card: await attach(p, r.customer.id, b.session, b.storeId, uid), inviteUrl: r.inviteUrl, sent: r.sent });
+      }
+      case 'pair': { const r = await C.reissueCard(p, b.cardId, actor, b.number.replace(/\D/g, '')); dispatch([r.eventId]); return reply({ ok: true }); }
+      case 'late': { await manager(uid, b.storeId, b.pin); const r = await C.attachLate(p, b.storeId, b.saleId, b.cardId, actor); dispatch(r.eventIds); return reply(r); }
+      case 'adjust': {
+        if (Math.abs(b.delta) > (p.published ?? p.draft).adjustPinLimit) await manager(uid, b.storeId, b.pin);
+        const r = await C.adjustCard(p, b.cardId, b.delta, b.reason, actor);
+        dispatch([r.eventId]);
+        return reply({ card: C.posCard(p, r.card) });
+      }
+    }
+  } catch (e) {
+    return loyaltyError(e, 'pos');
+  }
+}
+
+const brief = (c: CardDoc) => ({ cardId: c.id, name: c.name || 'Bez jména', contact: C.maskContact(c), number: c.number, status: c.status, balance: Math.max(0, c.state.balance), unit: c.state.unit });
+async function attach(p: ProgramDoc, cardId: string, session: string, storeId: string, uid: string, force = false) {
+  const r = await C.holdCard(p, cardId, session, storeId, force);
+  const other = r.heldBy ? ((await storeDoc(uid, r.heldBy).get()).data()?.name as string) ?? 'jiná pokladna' : null;
+  return C.posCard(p, r.card, other);
+}

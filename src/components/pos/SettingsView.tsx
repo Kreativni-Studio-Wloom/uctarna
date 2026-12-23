@@ -20,6 +20,7 @@ import {
   SlidersHorizontal,
   Wallet,
   Percent,
+  WalletCards,
 } from 'lucide-react';
 import { db } from '@/lib/firebase';
 import { doc, updateDoc, serverTimestamp } from 'firebase/firestore';
@@ -36,6 +37,7 @@ import type { Store } from '@/types';
 
 interface SettingsViewProps {
   storeId: string;
+  onOpenLoyalty?: () => void;
 }
 
 type TabId = 'prodejna' | 'platby' | 'tisk' | 'eet' | 'pokrocile';
@@ -152,7 +154,7 @@ function ToggleRow({
   );
 }
 
-export const SettingsView: React.FC<SettingsViewProps> = ({ storeId }) => {
+export const SettingsView: React.FC<SettingsViewProps> = ({ storeId, onOpenLoyalty }) => {
   const { user } = useAuth();
   const storeDoc = useStore();
   const savedForm = useMemo(() => formFromStore(storeDoc), [storeDoc]);
@@ -288,6 +290,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ storeId }) => {
             {label}
           </button>
         ))}
+        {onOpenLoyalty && (
+          <button
+            type="button"
+            onClick={onOpenLoyalty}
+            className="flex-1 min-w-fit flex items-center justify-center gap-2 px-3 sm:px-4 py-2 rounded-lg text-sm font-medium whitespace-nowrap text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white transition-colors"
+          >
+            <WalletCards className="h-4 w-4" aria-hidden="true" />
+            Věrnostní karty
+          </button>
+        )}
       </div>
 
       <div role="tabpanel" className="space-y-6">

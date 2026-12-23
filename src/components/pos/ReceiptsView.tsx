@@ -5,7 +5,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Receipt, Calendar, Eye, DollarSign, CreditCard, QrCode, Trash2, AlertTriangle, ChevronLeft, ChevronRight, Loader2, Download, X, RotateCcw } from 'lucide-react';
 import { Sale } from '@/types';
 import { useAuth } from '@/contexts/AuthContext';
-import { collection, query, orderBy, limit, startAfter, onSnapshot, getDocs, doc, deleteDoc, updateDoc, increment, where, Timestamp, QueryDocumentSnapshot, DocumentData } from 'firebase/firestore';
+import { collection, query, orderBy, limit, startAfter, onSnapshot, getDocs, doc, deleteDoc, updateDoc, increment, where, Timestamp, QueryDocumentSnapshot, DocumentData, writeBatch, serverTimestamp } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { generateReceiptPdfBlob, generateDailySalesReportPdfBlob } from '@/lib/pdfGenerator';
 import { useStore } from '@/contexts/StoreContext';
@@ -23,6 +23,9 @@ import { cs } from 'date-fns/locale';
 import { computeVatBreakdown, formatVatAmount, isVatSale } from '@/lib/vat';
 import { ListSkeleton, ListRowsSkeleton } from '@/components/ui/Skeleton';
 import { pluralPolozka } from '@/lib/eetUi';
+import { SaleLoyaltyDetail } from '@/components/loyalty/pos/SaleLoyaltyDetail';
+import { reverseSale } from '@/components/loyalty/pos/api';
+import { saleDiscountRows } from '@/lib/saleDiscounts';
 
 interface ReceiptsViewProps {
   storeId: string;
@@ -493,7 +496,16 @@ export const ReceiptsView: React.FC<ReceiptsViewProps> = ({ storeId }) => {
 
     try {
       const saleRef = doc(db, 'users', user.uid, 'stores', storeId, 'sales', sale.id);
-      await deleteDoc(saleRef);
+      if (sale.loyalty) {
+        // Smazání a pokyn k vrácení bodů v jednom zápisu; vrácení pak doběhne na serveru.
+        const batch = writeBatch(db);
+        batch.delete(saleRef);
+        batch.set(doc(db, 'users', user.uid, 'stores', storeId, 'state', 'loyalty', 'loyaltyOutbox', sale.id), { op: 'reverse', saleId: sale.id, reason: 'Doklad smazán', at: serverTimestamp() });
+        await batch.commit();
+        void reverseSale(storeId, sale.id);
+      } else {
+        await deleteDoc(saleRef);
+      }
 
       for (const item of sale.items) {
         const productRef = doc(db, 'users', user.uid, 'stores', storeId, 'products', item.productId);
@@ -855,6 +867,7 @@ export const ReceiptsView: React.FC<ReceiptsViewProps> = ({ storeId }) => {
                   )}
                   <div className="text-sm text-gray-500 dark:text-gray-400">
                     {pluralPolozka(sale.items.length)}
+                    {sale.loyalty && ` · karta: ${sale.loyalty.label}`}
                   </div>
                   {sale.paymentMethod === 'card' && sale.sumUpData?.sumUpTxCode && (
                     <div className="text-xs text-gray-500 dark:text-gray-400 mt-1">
@@ -961,7 +974,7 @@ export const ReceiptsView: React.FC<ReceiptsViewProps> = ({ storeId }) => {
               initial={{ opacity: 0, scale: 0.9, y: 20 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.9, y: 20 }}
-              className="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl w-full max-w-md overflow-hidden select-text"
+              className="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto select-text"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="bg-gradient-to-r from-brand-500 to-brand-700 px-6 py-4">
@@ -1044,6 +1057,12 @@ export const ReceiptsView: React.FC<ReceiptsViewProps> = ({ storeId }) => {
                     </div>
                   </div>
                   <div className="border-t border-gray-200 dark:border-gray-700 pt-4 space-y-2">
+                    {saleDiscountRows(selectedSale).map((d, i) => (
+                      <div key={i} className="flex justify-between items-center gap-3 text-sm text-green-700 dark:text-green-400">
+                        <span>{d.label}:</span>
+                        <span className="whitespace-nowrap">{d.amount > 0 ? '-' : '+'}{Math.abs(d.amount).toFixed(2)} Kč</span>
+                      </div>
+                    ))}
                     {typeof selectedSale.tipAmount === 'number' && selectedSale.tipAmount > 0 && (
                       <div className="flex justify-between items-center text-sm text-amber-700 dark:text-amber-300">
                         <span>Spropitné:</span>
@@ -1069,6 +1088,7 @@ export const ReceiptsView: React.FC<ReceiptsViewProps> = ({ storeId }) => {
                       </span>
                     </div>
                   </div>
+                  <SaleLoyaltyDetail storeId={storeId} link={storeDoc?.loyalty} sale={liveSelectedSale ?? selectedSale} />
                   {isVatSale(selectedSale) && <VatSummaryTable sale={selectedSale} />}
                   {eetEnabled && liveSelectedSale && (
                     <EetSaleDetail sale={liveSelectedSale} store={storeDoc} onResend={handleResendEet} />

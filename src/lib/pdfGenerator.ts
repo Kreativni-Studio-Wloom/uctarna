@@ -1,3 +1,4 @@
+import { loyaltyReceiptLines, saleDiscountRows } from '@/lib/saleDiscounts';
 import { Sale, StoreEetSettings } from '@/types';
 import { filterSales, isTestSale, saleAmountCzk, TEST_RECEIPT_WATERMARK } from '@/lib/testSales';
 import { receiptEetInfo } from '@/lib/eetUi';
@@ -197,10 +198,12 @@ export const generateReceiptPdfBlob = async (
 
   estimatedHeight += DIVIDER_PADDING * 2;
   estimatedHeight += LINE_HEIGHT + SECTION_SPACING;
-  const discountAmount = sale.discountAmount ?? 0;
-  if (discountAmount > 0) {
-    estimatedHeight += LINE_HEIGHT * 2;
+  const discountRows = saleDiscountRows(sale);
+  if (discountRows.length > 0) {
+    estimatedHeight += LINE_HEIGHT * (1 + discountRows.length);
   }
+  const loyaltyLines = loyaltyReceiptLines(sale);
+  if (loyaltyLines.length > 0) estimatedHeight += LINE_HEIGHT * loyaltyLines.length + 2;
   if (sale.currency === 'EUR' && sale.eurRate) {
     estimatedHeight += LINE_HEIGHT * 3;
   }
@@ -308,12 +311,13 @@ export const generateReceiptPdfBlob = async (
   drawDivider();
   y += 1;
 
-  if (discountAmount > 0) {
+  if (discountRows.length > 0) {
     const subtotal = sale.items.reduce((sum, item) => sum + item.price * item.quantity, 0);
-    const discountLabel =
-      sale.discount?.type === 'percentage' ? `Sleva ${sale.discount.value}%` : 'Sleva';
     drawLabelValue('Mezisoucet', formatCZKAmount(subtotal));
-    drawLabelValue(discountLabel, `-${formatCZKAmount(discountAmount)}`);
+    discountRows.forEach((d) => {
+      const label = d.label.length > 26 ? `${d.label.slice(0, 25)}.` : d.label;
+      drawLabelValue(removeDiacritics(label), `${d.amount > 0 ? '-' : '+'}${formatCZKAmount(Math.abs(d.amount))}`);
+    });
   }
 
   drawLabelValue('Zpusob uhrady', normalizePaymentMethod(sale.paymentMethod));
@@ -354,6 +358,16 @@ export const generateReceiptPdfBlob = async (
         doc.text(line, CENTER_X, y, { align: 'center' });
         y += LINE_HEIGHT;
       });
+    });
+  }
+
+  if (loyaltyLines.length > 0) {
+    y += 2;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    loyaltyLines.forEach((l) => {
+      doc.text(removeDiacritics(l).replace('…', '...'), CENTER_X, y, { align: 'center' });
+      y += LINE_HEIGHT;
     });
   }
 
@@ -511,6 +525,7 @@ export const generateDailySalesReportPdfBlob = async (
   let qrCzk = 0;
   let tipTotalCzk = 0;
   let discountTotalCzk = 0;
+  let loyaltyTotalCzk = 0;
   let refundCount = 0;
 
   sorted.forEach((sale) => {
@@ -524,6 +539,7 @@ export const generateDailySalesReportPdfBlob = async (
       tipTotalCzk += sale.currency === 'EUR' ? sale.tipAmount * (sale.eurRate ?? 0) : sale.tipAmount;
     }
     if (typeof sale.discountAmount === 'number') discountTotalCzk += sale.discountAmount;
+    loyaltyTotalCzk += sale.loyalty?.discountTotal ?? 0;
     if (sale.isRefund) refundCount += 1;
   });
 
@@ -546,6 +562,7 @@ export const generateDailySalesReportPdfBlob = async (
   summaryRow('Karta', formatCZKAmount(cardCzk));
   summaryRow('QR platba', formatCZKAmount(qrCzk));
   if (discountTotalCzk > 0) summaryRow('Slevy celkem', `-${formatCZKAmount(discountTotalCzk)}`);
+  if (loyaltyTotalCzk > 0) summaryRow('z toho vernostni slevy', `-${formatCZKAmount(loyaltyTotalCzk)}`);
   if (tipTotalCzk > 0) summaryRow('Spropitne celkem', formatCZKAmount(tipTotalCzk));
   if (eurTotal !== 0) summaryRow('Trzby v EUR', `${eurTotal.toFixed(2)} EUR`);
   summaryRow('Trzba celkem', formatCZKAmount(czkTotal), true);
@@ -696,13 +713,11 @@ export const generateDailySalesReportPdfBlob = async (
 
     // Sleva / spropitné / celkem
     y += 1;
-    if (typeof sale.discountAmount === 'number' && sale.discountAmount > 0) {
-      const discountLabel =
-        sale.discount?.type === 'percentage' ? `Sleva ${sale.discount.value}%` : 'Sleva';
+    for (const d of saleDiscountRows(sale)) {
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8.6);
-      doc.text(removeDiacritics(discountLabel), leftX, y);
-      doc.text(`-${removeDiacritics(formatCZKAmount(sale.discountAmount))}`, rightX, y, {
+      doc.text(removeDiacritics(d.label), leftX, y);
+      doc.text(`${d.amount > 0 ? '-' : '+'}${removeDiacritics(formatCZKAmount(Math.abs(d.amount)))}`, rightX, y, {
         align: 'right',
       });
       y += 4.2;

@@ -120,6 +120,8 @@ const vatFromGrossHal = (grossHal: number, rate: number) =>
 type VatSaleLike = {
   items?: Pick<CartItem, 'price' | 'quantity' | 'vatRate'>[];
   discountAmount?: number | null;
+  /** Věrnostní slevy mají rozpis na řádky dokladu, takže patří přesně k sazbě své položky. */
+  loyalty?: { discounts?: { lines: { index: number; amount: number }[] }[] } | null;
 };
 
 /**
@@ -135,12 +137,23 @@ export function computeVatBreakdown(sale: VatSaleLike): VatBreakdown {
   }
 
   const rates = Array.from(groups.keys()).sort((a, b) => b - a);
-  const subtotal = rates.reduce((sum, r) => sum + groups.get(r)!, 0);
-  const discount = toHal(Math.max(0, Number(sale.discountAmount) || 0));
+  const sum = () => rates.reduce((s, r) => s + groups.get(r)!, 0);
+  // U storna je sleva záporná stejně jako položky; zůstává tak zrcadlem původního dokladu.
+  let discount = toHal(Number(sale.discountAmount) || 0);
+  for (const d of sale.loyalty?.discounts ?? []) {
+    for (const l of d.lines) {
+      const item = sale.items?.[l.index];
+      if (!item) continue;
+      const rate = isValidVatRate(item.vatRate) ? item.vatRate : DEFAULT_VAT_RATE;
+      groups.set(rate, (groups.get(rate) ?? 0) - toHal(l.amount));
+      discount -= toHal(l.amount);
+    }
+  }
 
   // Poměrné rozpočítání slevy; zbytek po zaokrouhlení dostane skupina s největší částkou.
   const after = new Map<number, number>();
-  if (discount > 0 && subtotal !== 0) {
+  const subtotal = sum();
+  if (discount !== 0 && subtotal !== 0) {
     let allocated = 0;
     let largest = rates[0];
     for (const r of rates) {

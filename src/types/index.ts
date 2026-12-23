@@ -1,3 +1,4 @@
+import type { SaleLoyalty } from '@/lib/loyalty/config';
 export interface User {
   uid: string;
   email: string;
@@ -53,6 +54,8 @@ export interface Store {
   defaultVatRate?: 0 | 12 | 21;
   /** EET 2.0. Chybí nebo `enabled !== true` = EET vypnuto, aplikace se chová jako dřív. */
   eet?: StoreEetSettings;
+  /** Věrnostní karty: údaj zapisuje server (`src/lib/loyalty/server/programs.ts`). Chybí = program není založený. */
+  loyalty?: { programId: string; enabled: boolean; name: string; lateAttachHours: number } | null;
 }
 
 export type EetEnvironmentId = 'playground' | 'production';
@@ -196,6 +199,8 @@ export interface PendingPurchase {
   storeId: string;
   userId: string;
   note?: string; // Volitelná poznámka k odloženému nákupu
+  /** Věrnostní karta přiřazená k nákupu; po obnovení se načte znovu */
+  loyalty?: { cardId: string; name: string; rewardIds: string[]; removed: { ruleId: string; name: string; reason: string }[] };
 }
 
 export interface Sale {
@@ -246,6 +251,8 @@ export interface Sale {
   storno?: { by: string; at: FirestoreTime; saleId: string };
   /** Kopie dokladu z „Duplikovat prodejnu“: odkud pochází (kopie nemá receiptNo ani eet). */
   copiedFrom?: { storeId: string; saleId: string; receiptNo?: string };
+  /** Věrnostní karta zákazníka: uplatněné slevy a body. Chybí u nákupů bez karty. */
+  loyalty?: SaleLoyalty & { settledAt?: string; reversedAt?: string };
 }
 
 export interface SumUpTransactionData {

@@ -2,7 +2,7 @@
 // se ukládá přesně tentýž dokument jako dřív (tests/checkoutSale.test.ts).
 // Pole i hodnoty jsou 1:1 převzaté z původního `handlePayment`; `createdAt` doplní volající.
 
-import type { CartItem } from '@/types';
+import type { CartItem, Sale } from '@/types';
 
 type Discount = { type: 'percentage' | 'amount'; value: number } | null | undefined;
 
@@ -22,6 +22,8 @@ export interface CommonSaleParams {
   discountAmount: number | undefined;
   /** Spropitné v měně dokladu */
   tipParsed: number;
+  /** Věrnostní karta zákazníka; bez ní je doklad přesně jako dřív */
+  loyalty?: Sale['loyalty'];
 }
 
 export function buildQrSaleDraft(p: CommonSaleParams & { documentId: string; variableSymbol: string }) {
@@ -48,6 +50,7 @@ export function buildQrSaleDraft(p: CommonSaleParams & { documentId: string; var
     finalAmount: p.actualTotalAmount,
     tipAmount: p.tipParsed > 0 ? p.tipParsed : null,
     served: false,
+    ...(p.loyalty ? { loyalty: p.loyalty } : {}),
   };
 }
 
@@ -99,6 +102,7 @@ export function buildCashCardSaleDraft(p: CashCardSaleParams) {
           }
         : null,
     served: false,
+    ...(p.loyalty ? { loyalty: p.loyalty } : {}),
   };
 }
 
@@ -117,6 +121,7 @@ export function buildSumUpPaymentData(
     discountAmount: number | undefined;
     tipAmountKc: number;
     customerName: string | null;
+    loyalty?: Sale['loyalty'];
   },
   eetEnabled: boolean
 ) {
@@ -134,6 +139,7 @@ export function buildSumUpPaymentData(
     finalAmount: p.actualTotalAmount,
     tipAmount: p.tipAmountKc > 0 ? p.tipAmountKc : 0,
     customerName: p.customerName,
+    ...(p.loyalty ? { loyalty: p.loyalty } : {}),
     ...(eetEnabled ? { eet: true as const } : {}),
   };
 }

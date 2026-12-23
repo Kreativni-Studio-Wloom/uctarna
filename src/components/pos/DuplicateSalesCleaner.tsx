@@ -5,7 +5,8 @@ import { useAuth } from '@/contexts/AuthContext';
 import { motion } from 'framer-motion';
 import { Copy, AlertTriangle, Check, Trash2, Search, ClipboardCopy } from 'lucide-react';
 import { db } from '@/lib/firebase';
-import { collection, getDocs, deleteDoc, doc } from 'firebase/firestore';
+import { collection, getDocs, doc, writeBatch, serverTimestamp } from 'firebase/firestore';
+import { reverseSale } from '@/components/loyalty/pos/api';
 import { useStore } from '@/contexts/StoreContext';
 import { canDeleteSale } from '@/lib/eetUi';
 
@@ -26,6 +27,7 @@ type SaleRecord = {
   receiptNo?: string;
   eet?: { status?: string } | null;
   stornoOf?: string;
+  loyalty?: boolean;
   storno?: { saleId?: string } | null;
 };
 
@@ -154,6 +156,7 @@ export const DuplicateSalesCleaner: React.FC<DuplicateSalesCleanerProps> = ({ st
           eet: data.eet && typeof data.eet === 'object' ? { status: (data.eet as { status?: string }).status } : null,
           stornoOf: typeof data.stornoOf === 'string' ? data.stornoOf : undefined,
           storno: (data.storno as SaleRecord['storno']) ?? null,
+          loyalty: !!data.loyalty,
         };
       });
 
@@ -261,7 +264,11 @@ export const DuplicateSalesCleaner: React.FC<DuplicateSalesCleanerProps> = ({ st
       for (const group of groups) {
         for (const rec of group.remove) {
           if (!canDeleteSale(storeDoc, rec)) continue;
-          await deleteDoc(doc(db, 'users', user.uid, 'stores', storeId, 'sales', rec.id));
+          const batch = writeBatch(db);
+          batch.delete(doc(db, 'users', user.uid, 'stores', storeId, 'sales', rec.id));
+          if (rec.loyalty) batch.set(doc(db, 'users', user.uid, 'stores', storeId, 'state', 'loyalty', 'loyaltyOutbox', rec.id), { op: 'reverse', saleId: rec.id, reason: 'Duplicitní doklad smazán', at: serverTimestamp() });
+          await batch.commit();
+          if (rec.loyalty) void reverseSale(storeId, rec.id, 'Duplicitní doklad smazán');
           removed += 1;
         }
       }

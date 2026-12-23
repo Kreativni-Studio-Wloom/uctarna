@@ -9,6 +9,8 @@ import { scanFeedback } from './feedback';
 export type ScanOutcome =
   | { status: 'added'; productId: string; name: string; price: number }
   | { status: 'unknown'; code: string }
+  /** Věrnostní karta: výsledek přijde ze serveru */
+  | { status: 'card'; message: Promise<{ ok: boolean; title: string; detail?: string }> }
   | { status: 'done' };
 
 export interface ScannerCartLine {
@@ -28,6 +30,10 @@ export interface BarcodeScannerProps {
   lines?: ScannerCartLine[];
   total?: number;
   onChangeQuantity?: (itemId: string, quantity: number) => void;
+  /** Číst i QR kódy věrnostních karet */
+  cards?: boolean;
+  /** Zákazník přiřazený k nákupu */
+  customer?: string | null;
 }
 
 type Toast = { id: number; kind: 'ok' | 'unknown'; title: string; detail?: string };
@@ -43,6 +49,8 @@ export default function BarcodeScanner({
   lines = [],
   total = 0,
   onChangeQuantity,
+  cards = false,
+  customer = null,
 }: BarcodeScannerProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
@@ -56,10 +64,24 @@ export default function BarcodeScanner({
   const toastId = useRef(0);
   const doneRef = useRef(false);
 
+  const notify = useCallback((kind: Toast['kind'], title: string, detail: string | undefined, ms: number) => {
+    scanFeedback(kind);
+    setFlash(kind);
+    if (flashTimer.current) window.clearTimeout(flashTimer.current);
+    flashTimer.current = window.setTimeout(() => setFlash(null), 350);
+    setToast({ id: ++toastId.current, kind, title, detail });
+    if (toastTimer.current) window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(null), ms);
+  }, []);
+
   const handleCode = useCallback(
     (code: string) => {
       if (doneRef.current) return;
       const outcome = onCode(code);
+      if (outcome.status === 'card') {
+        void outcome.message.then((m) => notify(m.ok ? 'ok' : 'unknown', m.title, m.detail, 2600));
+        return;
+      }
       if (outcome.status === 'done') {
         doneRef.current = true;
         scanFeedback('ok');
@@ -67,21 +89,15 @@ export default function BarcodeScanner({
         return;
       }
       const kind = outcome.status === 'added' ? 'ok' : 'unknown';
-      scanFeedback(kind);
-      setFlash(kind);
-      if (flashTimer.current) window.clearTimeout(flashTimer.current);
-      flashTimer.current = window.setTimeout(() => setFlash(null), 350);
-      setToast({
-        id: ++toastId.current,
+      notify(
         kind,
-        title: outcome.status === 'added' ? `+1 ${outcome.name}` : 'Neznámý kód',
-        detail: outcome.status === 'added' ? formatKc(outcome.price) : `${outcome.code} – žádný produkt s tímto EAN`,
-      });
+        outcome.status === 'added' ? `+1 ${outcome.name}` : 'Neznámý kód',
+        outcome.status === 'added' ? formatKc(outcome.price) : `${outcome.code} – žádný produkt s tímto EAN`,
+        outcome.status === 'added' ? 1400 : 2600
+      );
       if (outcome.status === 'added') setLastProductId(outcome.productId);
-      if (toastTimer.current) window.clearTimeout(toastTimer.current);
-      toastTimer.current = window.setTimeout(() => setToast(null), outcome.status === 'added' ? 1400 : 2600);
     },
-    [onCode, onClose]
+    [onCode, onClose, notify]
   );
 
   const { status, torchSupported, torchOn, toggleTorch } = useScannerCamera({
@@ -89,6 +105,7 @@ export default function BarcodeScanner({
     frameRef,
     onCode: handleCode,
     paused: manualOpen,
+    qr: cards,
   });
 
   useEffect(() => {
@@ -195,7 +212,7 @@ export default function BarcodeScanner({
             <p className="text-sm font-semibold truncate">{title ?? 'Skenování'}</p>
             <p className="text-[11px] text-white/70">
               {status === 'starting' && 'Spouštím kameru…'}
-              {status === 'running' && (mode === 'cart' ? 'Namiřte na čárový kód – můžete skenovat dál' : 'Namiřte na čárový kód')}
+              {status === 'running' && (mode === 'cart' ? (cards ? 'Namiřte na zboží nebo na kartu zákazníka' : 'Namiřte na čárový kód – můžete skenovat dál') : 'Namiřte na čárový kód')}
             </p>
           </div>
           {torchSupported ? (
@@ -300,6 +317,7 @@ export default function BarcodeScanner({
             <div className="flex items-baseline justify-between px-4 pt-3">
               <p className="text-sm font-semibold">
                 V košíku <span className="text-gray-500 dark:text-gray-400">({itemCount})</span>
+                {customer && <span className="ml-2 font-medium text-brand-700 dark:text-brand-300">{customer}</span>}
               </p>
               <p className="text-base font-bold">{formatKc(total)}</p>
             </div>

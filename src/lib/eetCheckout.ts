@@ -36,6 +36,10 @@ export async function saveSaleWithEet(p: {
       console.warn('EET: offline záloha odmítnuta (doklad je nejspíš už uložený na serveru):', (e as { code?: string })?.code ?? e);
     });
     // Offline se promise vyřeší až po spojení; zápis je ale už v lokální frontě Firestore.
+    if (p.draft.loyalty && !p.isTest) {
+      // Připsání bodů provede server, až se doklad dostane do databáze.
+      void setDoc(doc(db, 'users', p.uid, 'stores', p.storeId, 'state', 'loyalty', 'loyaltyOutbox', p.draft.documentId), { op: 'settle', saleId: p.draft.documentId, at: serverTimestamp() }).catch(() => undefined);
+    }
     await Promise.race([write, new Promise((r) => setTimeout(r, OFFLINE_WRITE_WAIT_MS))]);
     // soldCount u offline zálohy NEPŘIČÍTAT: přičte ho server právě jednou, až doklad očísluje
     // (register.ts, prepareOfflineSoldCount). Kdyby server prodej už uložil (ztracená odpověď),

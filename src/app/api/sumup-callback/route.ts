@@ -213,6 +213,7 @@ export async function POST(request: NextRequest) {
         finalAmount: typeof finalAmount === 'number' ? finalAmount : undefined,
         customerName: customerName || null,
         appTipAmount,
+        loyalty: body.loyalty,
         authUid,
       });
       console.log('✅ SumUp platba zpracována:', result.saleId, { duplicate: 'duplicate' in result });

@@ -8,6 +8,8 @@
 // - prodejna: `eet.enabled = false`, bez `eet.certificate` (tajná data v `private/eet` se nekopírují,
 //   metadata by lhala) a bez `eet.unitId` (každá prodejna = vlastní evidenční jednotka, se stejnou
 //   jednotkou a novou řadou by vznikla duplicitní pořadová čísla).
+// Věrnostní program: kopie prodejny do něj nepatří (`store.loyalty` přiděluje jen server) a kopie dokladu
+// nenese vazbu na kartu, jinak by jeho smazání odečetlo zákazníkovi body za původní nákup.
 // Podkolekce `counters` a `private` dashboard nekopíruje vůbec (kopíruje jen products a sales).
 // Kopie tedy nikdy nevstoupí do fronty EET (ta hledá `eet.status` pending/queued).
 
@@ -33,8 +35,9 @@ export function duplicateStoreEet(eet: unknown): Data | undefined {
 
 /** Data nové prodejny z dat původní (bez jména/časů, ty doplní dashboard). */
 export function duplicateStoreData(storeData: Data): Data {
-  if (!('eet' in storeData)) return { ...storeData };
   const copy: Data = { ...storeData };
+  delete copy.loyalty;
+  if (!('eet' in storeData)) return copy;
   const eet = duplicateStoreEet(storeData.eet);
   if (eet) copy.eet = eet;
   else delete copy.eet;
@@ -60,6 +63,8 @@ export function duplicateSaleData(saleData: Data, ctx: DuplicateSaleContext): Da
     : saleData.items;
 
   const copy: Data = { ...saleData, items, storeId: ctx.newStoreId, userId: ctx.userId };
+
+  delete copy.loyalty;
 
   const hadEetFields = SALE_EET_IDENTITY_FIELDS.some((f) => f in saleData);
   if (!hadEetFields && !('stornoOf' in saleData) && !('storno' in saleData)) return copy;

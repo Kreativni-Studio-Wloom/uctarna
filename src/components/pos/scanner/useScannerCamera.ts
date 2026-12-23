@@ -38,9 +38,11 @@ interface Options {
   frameRef: RefObject<HTMLElement>;
   onCode: (code: string) => void;
   paused?: boolean;
+  /** Číst kromě čárových kódů i QR (věrnostní karty) */
+  qr?: boolean;
 }
 
-export function useScannerCamera({ videoRef, frameRef, onCode, paused = false }: Options) {
+export function useScannerCamera({ videoRef, frameRef, onCode, paused = false, qr = false }: Options) {
   const [status, setStatus] = useState<CameraStatus>('starting');
   const [torchSupported, setTorchSupported] = useState(false);
   const [torchOn, setTorchOn] = useState(false);
@@ -71,7 +73,7 @@ export function useScannerCamera({ videoRef, frameRef, onCode, paused = false }:
         return;
       }
       // Kamera a dekodér startují souběžně – na iPhonu se mezitím stahuje WASM.
-      const decoderPromise = createBarcodeDecoder();
+      const decoderPromise = createBarcodeDecoder(qr);
       try {
         stream = await navigator.mediaDevices.getUserMedia({
           audio: false,
@@ -150,7 +152,7 @@ export function useScannerCamera({ videoRef, frameRef, onCode, paused = false }:
     })();
 
     return stop;
-  }, [videoRef, frameRef]);
+  }, [videoRef, frameRef, qr]);
 
   const toggleTorch = useCallback(async () => {
     const track = trackRef.current;

@@ -282,3 +282,38 @@ describe('mcpKeys', () => {
     await assertFails(setDoc(doc(bob(), `mcpKeys/${'b'.repeat(64)}`), { ...key(), ownerUid: 'bob', uids: ['bob', UID] }));
   });
 });
+
+describe('věrnostní karty', () => {
+  const link = { programId: 'p1', enabled: true, name: 'Karta', lateAttachHours: 24 };
+
+  it('kolekce programu, zákazníků a kódů klient nečte ani nezapisuje, ani majitel', async () => {
+    for (const p of ['loyaltyPrograms/p1', 'loyaltyPrograms/p1/loyaltyCards/c1', 'loyaltyPrograms/p1/loyaltyTx/t1', 'loyaltySlugs/kavarna', 'loyaltyCodes/x', 'loyaltyCustomers/z1', 'loyaltyEmails/e', 'loyaltySessions/s', 'loyaltyConsents/k', 'loyaltyOtps/o', 'loyaltyClaims/l', 'loyaltyAssets/a', 'loyaltyConfig/keys']) {
+      await seed(p, { ownerUid: UID });
+      for (const db of [alice(), bob(), anon()]) {
+        await assertFails(getDoc(doc(db, p)));
+        await assertFails(setDoc(doc(db, p), { ownerUid: UID }));
+      }
+    }
+  });
+
+  it('vazbu prodejny na program klient nezaloží, nezmění ani nesmaže; ostatní nastavení ano', async () => {
+    await seed(STORE_PATH, { name: 'A', loyalty: link });
+    await assertSucceeds(updateDoc(doc(alice(), STORE_PATH), { name: 'B' }));
+    await assertFails(updateDoc(doc(alice(), STORE_PATH), { 'loyalty.programId': 'cizi' }));
+    await assertFails(updateDoc(doc(alice(), STORE_PATH), { loyalty: deleteField() }));
+    await assertFails(setDoc(doc(alice(), `users/${UID}/stores/n1`), { name: 'N', loyalty: link }));
+    await assertSucceeds(setDoc(doc(alice(), `users/${UID}/stores/n2`), duplicateStoreData({ name: 'N', loyalty: link })));
+  });
+
+  it('pokladna zapíše prodej s kartou i frontu v jedné dávce, cizí účet ne', async () => {
+    await seed(STORE_PATH, { name: 'A', loyalty: link });
+    const write = (db: Firestore) => {
+      const b = writeBatch(db);
+      b.set(doc(db, salePath('v1')), { items: [], totalAmount: 0, loyalty: { programId: 'p1', cardId: 'c1' } });
+      b.set(doc(db, `${STORE_PATH}/state/loyalty/loyaltyOutbox/v1`), { op: 'settle', saleId: 'v1' });
+      return b.commit();
+    };
+    await assertFails(write(bob()));
+    await assertSucceeds(write(alice()));
+  });
+});

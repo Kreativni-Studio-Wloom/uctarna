@@ -3,6 +3,7 @@ import { adminDb } from '@/lib/firebase-admin';
 import { HttpError, ID_RE, serializeEet } from '@/lib/eet/db';
 import { errorReply, parseJson, reply, requireUser } from '@/lib/eet/http';
 import { stornoSale } from '@/lib/eet/storno';
+import { reverseLater } from '@/lib/loyalty/server/sale';
 
 export const runtime = 'nodejs';
 // EET (SPCSS, CZ): z výchozího regionu Vercelu (iad1, USA) spojení nenavázalo (UND_ERR_CONNECT_TIMEOUT), běžet v EU.
@@ -23,6 +24,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ sal
     if (!ID_RE.test(saleId)) throw new HttpError(400, 'invalid_sale_id', 'Neplatné ID dokladu');
     const { storeId } = await parseJson(request, schema);
     const r = await stornoSale(adminDb, uid, storeId, saleId);
+    if (r.loyalty) reverseLater(uid, storeId, saleId, 'Doklad stornován');
     return reply({ saleId: r.saleId, receiptNo: r.receiptNo, duplicate: r.duplicate, eet: serializeEet(r.eet) });
   } catch (e) {
     return errorReply(e, 'sales/storno');

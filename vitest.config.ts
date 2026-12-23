@@ -9,6 +9,8 @@ export default defineConfig({
       'server-only': path.resolve(__dirname, 'tests/stubs/server-only.ts'),
     },
   },
+  // Next.js používá automatický JSX runtime (React se neimportuje).
+  esbuild: { jsx: 'automatic' },
   test: {
     environment: 'node',
     include: ['tests/**/*.test.ts'],

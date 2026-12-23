@@ -32,6 +32,8 @@ export const LEGAL_LINKS = {
   subprocessors: '/subzpracovatele',
   operator: '/provozovatel',
   archive: '/pravni/archiv',
+  loyalty: '/vernostni-karty-podminky',
+  loyaltyAccount: '/vernostni-karty-ucet',
 } as const;
 
 /** Odkazy do patiček (pořadí = pořadí zobrazení). */
@@ -40,6 +42,7 @@ export const LEGAL_FOOTER_LINKS: { href: string; label: string }[] = [
   { href: LEGAL_LINKS.privacy, label: 'Ochrana osobních údajů' },
   { href: LEGAL_LINKS.dpa, label: 'Zpracovatelská smlouva' },
   { href: LEGAL_LINKS.subprocessors, label: 'Subzpracovatelé' },
+  { href: LEGAL_LINKS.loyalty, label: 'Věrnostní karty' },
   { href: LEGAL_LINKS.operator, label: 'Provozovatel' },
 ];
 

@@ -26,13 +26,14 @@ type NativeDetectorCtor = new (opts: { formats: string[] }) => {
   detect(source: CanvasImageSource): Promise<Array<{ rawValue: string }>>;
 };
 
-async function createNativeDecoder(): Promise<BarcodeDecoder | null> {
+async function createNativeDecoder(qr: boolean): Promise<BarcodeDecoder | null> {
   const Ctor = (globalThis as unknown as { BarcodeDetector?: NativeDetectorCtor & { getSupportedFormats?: () => Promise<string[]> } })
     .BarcodeDetector;
   if (!Ctor || typeof Ctor.getSupportedFormats !== 'function') return null;
   try {
     const supported = await Ctor.getSupportedFormats();
-    const formats = NATIVE_FORMATS.filter((f) => supported.includes(f));
+    const formats = [...NATIVE_FORMATS, ...(qr ? ['qr_code'] : [])].filter((f) => supported.includes(f));
+    if (qr && !formats.includes('qr_code')) return null;
     if (!formats.includes('ean_13')) return null;
     const detector = new Ctor({ formats });
     const canvas = document.createElement('canvas');
@@ -59,7 +60,7 @@ async function createNativeDecoder(): Promise<BarcodeDecoder | null> {
   }
 }
 
-function createZxingDecoder(): BarcodeDecoder {
+function createZxingDecoder(qr: boolean): BarcodeDecoder {
   const worker = new Worker(new URL('./zxing.worker.ts', import.meta.url), { type: 'module' });
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
@@ -98,7 +99,7 @@ function createZxingDecoder(): BarcodeDecoder {
       const id = nextId++;
       return new Promise<string[]>((resolve) => {
         pending.set(id, resolve);
-        worker.postMessage({ type: 'frame', id, width: w, height: h, buffer }, [buffer]);
+        worker.postMessage({ type: 'frame', id, width: w, height: h, buffer, qr }, [buffer]);
       });
     },
     dispose() {
@@ -111,6 +112,7 @@ function createZxingDecoder(): BarcodeDecoder {
   };
 }
 
-export async function createBarcodeDecoder(): Promise<BarcodeDecoder> {
-  return (await createNativeDecoder()) ?? createZxingDecoder();
+/** `qr` zapíná čtení QR kódů; bez věrnostního programu se hledají jen čárové kódy a čtení je rychlejší. */
+export async function createBarcodeDecoder(qr = false): Promise<BarcodeDecoder> {
+  return (await createNativeDecoder(qr)) ?? createZxingDecoder(qr);
 }

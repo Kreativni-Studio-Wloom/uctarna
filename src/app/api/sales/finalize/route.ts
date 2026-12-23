@@ -1,6 +1,7 @@
 import { adminDb } from '@/lib/firebase-admin';
 import { serializeEet } from '@/lib/eet/db';
 import { finalizeInputSchema, finalizeSale } from '@/lib/eet/finalize';
+import { settleLater } from '@/lib/loyalty/server/sale';
 import { errorReply, parseJson, reply, requireUser } from '@/lib/eet/http';
 
 export const runtime = 'nodejs';
@@ -19,6 +20,7 @@ export async function POST(request: Request) {
     const uid = await requireUser(request);
     const input = await parseJson(request, finalizeInputSchema);
     const r = await finalizeSale(adminDb, uid, input);
+    if (input.sale.loyalty && !input.isTest) settleLater(uid, input.storeId, r.saleId);
     return reply({ saleId: r.saleId, receiptNo: r.receiptNo, duplicate: r.duplicate, eet: serializeEet(r.eet) });
   } catch (e) {
     return errorReply(e, 'sales/finalize');

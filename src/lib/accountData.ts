@@ -8,16 +8,21 @@ import {
   type Firestore,
 } from 'firebase-admin/firestore';
 import { TERMS_VERSION } from '@/lib/legal';
+import { eraseProgramsOf } from '@/lib/loyalty/server/erase';
 
 /*
  * Export a smazání dat účtu (GDPR čl. 15, 17, 20; Podmínky čl. 3.5 a 13).
  * - users/{uid} rekurzivně, BEZ podkolekcí `private` (šifrovaný EET certifikát a heslo),
  * - chats (userId == uid),
+ * - věrnostní programy (loyaltyPrograms, ownerUid == uid) i s kartami zákazníků,
  * - legalConsents/{uid} se při smazání účtu ponechává (doklad o smlouvě, 5 let).
  */
 
 /** Podkolekce, které se nikdy neexportují (tajné údaje EET). */
 export const EXPORT_SKIP_COLLECTIONS = new Set(['private']);
+
+/** Tajné klíče karet a webhooků (kdo je zná, může kartu použít). */
+const EXPORT_SKIP_FIELDS = ['token', 'authToken', 'webhookSecret'];
 
 /** Firestore hodnoty → JSON (Timestamp jako ISO řetězec). */
 export function toJsonValue(value: unknown): unknown {
@@ -39,7 +44,8 @@ export function toJsonValue(value: unknown): unknown {
 const PAGE = 300;
 
 /** Dokument a jeho podkolekce jako JSON, po částech (kvůli paměti u velkých účtů). */
-async function* docJson(ref: DocumentReference, data: Record<string, unknown> | undefined): AsyncGenerator<string> {
+async function* docJson(ref: DocumentReference, raw: Record<string, unknown> | undefined, skip: string[] = []): AsyncGenerator<string> {
+  const data = raw && skip.length ? Object.fromEntries(Object.entries(raw).filter(([k]) => !skip.includes(k))) : raw;
   yield `{"id":${JSON.stringify(ref.id)},"fields":${JSON.stringify(toJsonValue(data ?? null))},"collections":{`;
   const cols = (await ref.listCollections()).filter((c) => !EXPORT_SKIP_COLLECTIONS.has(c.id));
   for (let ci = 0; ci < cols.length; ci++) {
@@ -55,7 +61,7 @@ async function* docJson(ref: DocumentReference, data: Record<string, unknown> | 
         seen.add(d.id);
         if (!first) yield ',';
         first = false;
-        yield* docJson(d.ref, d.data());
+        yield* docJson(d.ref, d.data(), skip);
       }
       if (snap.size < PAGE) break;
       last = snap.docs[snap.docs.length - 1].id;
@@ -67,7 +73,7 @@ async function* docJson(ref: DocumentReference, data: Record<string, unknown> | 
       if ((await ref2.listCollections()).length === 0) continue;
       if (!first) yield ',';
       first = false;
-      yield* docJson(ref2, undefined);
+      yield* docJson(ref2, undefined, skip);
     }
     yield ']';
   }
@@ -91,6 +97,12 @@ export async function* exportAccountJson(
   yield `,"chats":[`;
   const chats = await db.collection('chats').where('userId', '==', uid).get();
   yield chats.docs.map((d) => JSON.stringify({ id: d.id, ...(toJsonValue(d.data()) as object) })).join(',');
+  yield '],"loyaltyPrograms":[';
+  const programs = await db.collection('loyaltyPrograms').where('ownerUid', '==', uid).get();
+  for (const [i, p] of programs.docs.entries()) {
+    if (i) yield ',';
+    yield* docJson(p.ref, p.data(), EXPORT_SKIP_FIELDS);
+  }
   yield ']}';
 }
 
@@ -123,6 +135,7 @@ export function deleteChatsOlderThan(db: Firestore, cutoff: Date, maxDocs = 2000
  * s označením smazání účtu (doklad o smlouvě, uchování 5 let).
  */
 export async function deleteAccountData(db: Firestore, uid: string, reason: 'user' | 'inactivity'): Promise<void> {
+  await eraseProgramsOf(uid);
   await db.recursiveDelete(db.collection('users').doc(uid));
   await deleteUserChats(db, uid);
 

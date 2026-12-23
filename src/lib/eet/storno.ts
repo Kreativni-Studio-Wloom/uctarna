@@ -3,6 +3,7 @@ import { HttpError, compact, newDocumentId, paths, ts, type Db } from './db';
 import { incrementSoldCounts, prepareNewSaleEet } from './finalize';
 import { hasEetIdentity, isEetEnabled } from './flags';
 import { registerSale, type RegisterOptions, type RegisterOutcome } from './register';
+import { loyaltyOutboxPath, outboxEntry } from '@/lib/loyalty/server/sale';
 import type { CartItem, Sale, SaleEet, Store } from '@/types';
 
 /*
@@ -16,6 +17,16 @@ import type { CartItem, Sale, SaleEet, Store } from '@/types';
 export const PRE_EET_STORNO_REASON = 'Původní doklad byl vystaven před zapnutím EET';
 
 const neg = (v: unknown) => (typeof v === 'number' && v !== 0 ? -v : v);
+
+/** Věrnostní slevy v záporu, aby storno mělo stejný rozpis i DPH jako původní doklad. Body vrací server podle původního dokladu. */
+function negLoyalty(l: NonNullable<Sale['loyalty']>) {
+  const n = (v: number) => (v ? -v : 0);
+  return {
+    programId: l.programId, cardId: l.cardId, label: l.label, ...(l.number ? { number: l.number } : {}), unit: l.unit,
+    discounts: l.discounts.map((d) => ({ ...d, amount: n(d.amount), lines: d.lines.map((x) => ({ ...x, amount: n(x.amount) })) })),
+    discountTotal: n(l.discountTotal), earned: n(l.earned), spent: n(l.spent), balanceAfter: null,
+  };
+}
 
 /** Záporný doklad k `original` (čistá funkce, bez createdAt/receiptNo/eet). */
 export function buildStornoSale(original: Partial<Sale>, originalId: string, documentId: string, uid: string, storeId: string) {
@@ -45,6 +56,7 @@ export function buildStornoSale(original: Partial<Sale>, originalId: string, doc
     tipAmount: typeof original.tipAmount === 'number' ? -original.tipAmount : null,
     served: true,
     stornoOf: originalId,
+    ...(original.loyalty ? { loyalty: negLoyalty(original.loyalty) } : {}),
   });
 }
 
@@ -54,6 +66,8 @@ export interface StornoResult {
   duplicate: boolean;
   eet?: SaleEet;
   registration?: RegisterOutcome;
+  /** Původní doklad měl věrnostní kartu: body se mají vrátit */
+  loyalty?: boolean;
 }
 
 export async function stornoSale(
@@ -103,7 +117,8 @@ export async function stornoSale(
     prepared.commit();
     tx.set(stornoRef, doc);
     tx.update(originalRef, { storno: { by: uid, at: ts(now), saleId: stornoId } });
-    return { duplicate: false, saleId: stornoId, receiptNo: prepared.fields.receiptNo, eet: prepared.fields.eet, items: original.items ?? [] };
+    if (original.loyalty) tx.set(db.doc(loyaltyOutboxPath(uid, storeId, originalId)), outboxEntry('reverse', originalId, 'Doklad stornován'));
+    return { duplicate: false, saleId: stornoId, receiptNo: prepared.fields.receiptNo, eet: prepared.fields.eet, items: original.items ?? [], loyalty: !!original.loyalty };
   });
 
   if (!written.duplicate && 'items' in written) await incrementSoldCounts(db, uid, storeId, written.items as CartItem[], -1);
@@ -114,5 +129,5 @@ export async function stornoSale(
     registration = await registerSale(db, uid, storeId, written.saleId, { mode: 'auto', ...opts.registerOptions });
     if (registration.eet) eet = registration.eet;
   }
-  return { saleId: written.saleId, receiptNo: registration?.receiptNo ?? written.receiptNo, duplicate: written.duplicate, eet, registration };
+  return { saleId: written.saleId, receiptNo: registration?.receiptNo ?? written.receiptNo, duplicate: written.duplicate, eet, registration, ...('loyalty' in written && written.loyalty ? { loyalty: true } : {}) };
 }

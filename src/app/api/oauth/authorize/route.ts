@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { errorReply, parseJson, reply, requireUser } from '@/lib/eet/http';
 import { HttpError } from '@/lib/eet/db';
 import { createKeyForUser, listKeysForUser } from '@/lib/mcp/keys';
-import { OAuthError, issueCode, redirectWith, validateAuthorize } from '@/lib/mcp/oauth';
+import { OAuthError, issueCode, normalizeScope, redirectWith, validateAuthorize } from '@/lib/mcp/oauth';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -32,6 +32,7 @@ function toParams(b: z.infer<typeof Params>) {
     codeChallengeMethod: b.code_challenge_method ?? 'plain',
     state: b.state,
     resource: b.resource,
+    scope: b.scope,
   };
 }
 
@@ -55,7 +56,7 @@ export async function POST(request: Request) {
     }
 
     if (body.infoOnly) {
-      return reply({ clientName: client.clientName, redirectHost: new URL(params.redirectUri).host, keys: await listKeysForUser(uid) });
+      return reply({ clientName: client.clientName, scope: normalizeScope(params.scope), redirectHost: new URL(params.redirectUri).host, keys: await listKeysForUser(uid) });
     }
 
     if (body.decision === 'deny') {

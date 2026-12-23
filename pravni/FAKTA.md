@@ -93,3 +93,16 @@ Stav ke dni 19. 11. 2026. Z těchto faktů se píšou všechny právní dokument
 | Retence | neaktivní účty, AI chaty a záznamy souhlasu 5 let (cron `/api/account/retention`) |
 | Anonymizované statistiky | ano (podmínky čl. 4.2, zásady čl. 2.7) |
 | Verze a účinnost | 1.0, od 20. 11. 2026 |
+
+## 7. Věrnostní karty (doplněno 23. 12. 2026)
+
+| Fakt | Hodnota | Kde |
+|---|---|---|
+| Role | podnik je správce údajů svých členů, provozovatel Účtárny zpracovatel; u zákaznického účtu (přihlášení, seznam karet) je správcem provozovatel | `pravni/dokumenty/vernostni-karty-podminky.md` čl. 4, `vernostni-karty-ucet.md` |
+| Údaje člena | jméno, e-mail a/nebo telefon, volitelně den a měsíc narození, číslo karty, body, nákupy s kartou | `src/lib/loyalty/server/core.ts` (`CardDoc`) |
+| Souhlas s podmínkami programu | nezaškrtnuté políčko, verze a čas, 5 let po konci členství | `loyaltyConsents` |
+| Marketingový souhlas | samostatné nepovinné políčko, posílá se jen se souhlasem a ověřeným e-mailem; odhlášení odkazem i hlavičkou List-Unsubscribe | `server/campaigns.ts`, `api/loyalty/unsubscribe` |
+| Retence | 12–120 měsíců neaktivity (výchozí 36), upozornění 30 dní předem, pak anonymizace | `server/cron.ts` |
+| Cookie | jen `uct_karta` (přihlášení zákazníka), nezbytná | `server/customers.ts` |
+| Zpracovatelé | beze změny: Google (Firestore), Vercel, SMTP provozovatele; upozornění v telefonu doručuje služba výrobce prohlížeče | `server/notify.ts` |
+| Smazání účtu podniku | smaže program i údaje členů, členovi zůstane jeho účet a karty jiných obchodů | `server/erase.ts` |

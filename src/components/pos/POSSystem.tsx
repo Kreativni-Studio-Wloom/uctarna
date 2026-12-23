@@ -10,7 +10,7 @@ import { db } from '@/lib/firebase';
 import { Product, CartItem, PendingPurchase, Sale } from '@/types';
 import { autoPrintOptions, autoPrintReceipt, printReceipt, PRINT_ERROR_EVENT } from '@/lib/receiptPrinter';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Search, ShoppingCart, CreditCard, DollarSign, AlertCircle, Package, Pin, PinOff, CheckCircle, X, Plus, ChevronUp, ChevronDown, Printer, ScanBarcode } from 'lucide-react';
+import { Search, ShoppingCart, CreditCard, DollarSign, AlertCircle, Package, Pin, PinOff, CheckCircle, X, Plus, ChevronUp, ChevronDown, Printer, ScanBarcode, UserRound } from 'lucide-react';
 import { DiscountModal } from './DiscountModal';
 import { isEetEnabled } from '@/lib/eet/flags';
 import { eetAuthHeaders, retryMyEetQueue } from '@/lib/eetClient';
@@ -32,6 +32,7 @@ import { useHardwareScanner } from '@/hooks/useHardwareScanner';
 import { loadBarcodeScanner, prefetchBarcodeScanner } from './scanner/lazy';
 import { scanFeedback, unlockScanAudio } from './scanner/feedback';
 import type { ScanOutcome, ScannerCartLine } from './scanner/BarcodeScanner';
+import { usePosLoyalty } from '@/components/loyalty/pos/usePosLoyalty';
 
 const CheckoutModal = dynamic(
   () => import('./CheckoutModal').then((m) => ({ default: m.CheckoutModal })),
@@ -127,6 +128,9 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
   const [retryingPrint, setRetryingPrint] = useState(false);
   const storeDocRef = useRef(storeDoc);
   storeDocRef.current = storeDoc;
+  // Věrnostní karty: bez zapnutého programu se nic nenačítá ani nepočítá.
+  const loyalty = usePosLoyalty({ storeId, link: storeDoc?.loyalty, cart, products, discount, ready: !loading });
+  const clearLoyalty = loyalty.clear;
   /** EET 2.0: okno s výsledkem evidence (jen při zapnutém EET). */
   const [eetResultSource, setEetResultSource] = useState<EetResultSource | null>(null);
   /** Čas posledního zpracovaného PAYMENT_SUCCESS – deduplikace zpráv z více kanálů */
@@ -167,7 +171,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
     if (scrollRoot.scrollTop <= 0) return;
 
     scrollRoot.scrollTop += delta;
-  }, [cart, discount, isReturnMode]);
+  }, [cart, discount, isReturnMode, loyalty.customer, loyalty.conflict, loyalty.result]);
 
   // Funkce pro normalizaci diakritiky
   const normalizeText = (text: string): string => {
@@ -301,7 +305,8 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
         finalAmount,
         customerName,
         tipAmount: storedTip,
-        eet: eetMode
+        eet: eetMode,
+        loyalty: paymentLoyalty
       } = parsed;
 
       if (!paymentStoreId || !userId || !Array.isArray(cartItems) || cartItems.length === 0) {
@@ -337,7 +342,8 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
           discountAmount: discountAmount || 0,
           finalAmount: finalAmount || totalAmount,
           customerName: customerName || null,
-          tipAmount: appTip
+          tipAmount: appTip,
+          ...(paymentLoyalty ? { loyalty: paymentLoyalty } : {})
         }),
       });
 
@@ -358,6 +364,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
             createdAt: new Date(),
             storeId: paymentStoreId,
             userId,
+            ...(paymentLoyalty ? { loyalty: paymentLoyalty } : {}),
           },
           storeDocRef.current
         );
@@ -471,6 +478,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
       void clearCartState();
       setShowCheckout(false);
       setDiscount(null);
+      clearLoyalty();
       // EET 2.0: jedno okno „Platba ✓ + stav EET“ místo prostého potvrzení platby.
       if (eetEnabledRef.current && saleId) setEetResultSource({ kind: 'sumup', saleId });
       else setSuccessPopupCountdown(3);
@@ -526,7 +534,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
         /* ignore */
       }
     };
-  }, [clearCartState, finishSumUpCheckout]);
+  }, [clearCartState, finishSumUpCheckout, clearLoyalty]);
 
   // Bluefy: po platbě se SumUp vrací do STEJNÉHO okna (jen přepne aplikaci), nebo do
   // nové záložky, která přejde sem. Výsledek platby proto neověřujeme z callback URL,
@@ -553,6 +561,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
           createdAt: new Date(),
           storeId: p.storeId,
           userId: p.userId,
+          ...(p.loyalty ? { loyalty: p.loyalty } : {}),
         },
         storeDocRef.current
       );
@@ -672,12 +681,14 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
         createdAt: new Date(),
         storeId,
         userId: user.uid,
+        ...(loyalty.ref ? { loyalty: loyalty.ref } : {}),
       };
 
       await addDoc(collection(db, 'users', user.uid, 'stores', storeId, 'pendingPurchases'), pendingPurchase);
       
       await clearCartState();
       setDiscount(null);
+      clearLoyalty();
       setShowMenu(false);
       
       console.log('✅ Nákup odložen:', pendingPurchase);
@@ -705,6 +716,11 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
     const revisionAtRestore = cartRevisionRef.current;
     setCart(items);
     setDiscount(pendingPurchase.discount || null);
+    clearLoyalty();
+    const { loyalty: savedCustomer } = pendingPurchase;
+    if (savedCustomer && loyalty.on) {
+      loyalty.attach(savedCustomer.cardId, { keep: savedCustomer }).catch((e) => showScanToast(false, `${savedCustomer.name}: ${(e as Error).message}`));
+    }
 
     try {
       await persistCartToFirestore(items);
@@ -884,6 +900,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
           storeId: data.storeId,
           userId: data.userId,
           note: data.note,
+          ...(data.loyalty ? { loyalty: data.loyalty } : {}),
         });
       });
 
@@ -912,9 +929,9 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
 
   // Čtečka se stáhne až v nečinnosti po načtení pokladny (a jen když má katalog EAN).
   useEffect(() => {
-    if (loading || !hasBarcodes) return;
+    if (loading || !(hasBarcodes || loyalty.on)) return;
     return prefetchBarcodeScanner();
-  }, [loading, hasBarcodes]);
+  }, [loading, hasBarcodes, loyalty.on]);
 
   const topSellingProducts = useMemo(
     () => [...products].sort((a, b) => (b.soldCount || 0) - (a.soldCount || 0)).slice(0, 20),
@@ -1059,6 +1076,9 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
   /** Načtený kód → produkt do košíku. Sdílí ho kamerová i ruční (USB/Bluetooth) čtečka. */
   const handleScannedCode = (code: string): ScanOutcome => {
     const product = barcodeIndex.get(barcodeKey(code));
+    // Zboží má přednost; teprve neznámý kód může být věrnostní karta.
+    const card = product ? null : loyalty.scan(code);
+    if (card) return { status: 'card', message: card };
     if (!product) return { status: 'unknown', code: cleanBarcode(code) };
     addToCart(product);
     return { status: 'added', productId: product.id, name: product.name, price: product.price };
@@ -1084,6 +1104,11 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
     } else if (outcome.status === 'unknown') {
       scanFeedback('unknown');
       showScanToast(false, `Neznámý kód ${outcome.code}`);
+    } else if (outcome.status === 'card') {
+      void outcome.message.then((m) => {
+        scanFeedback(m.ok ? 'ok' : 'unknown');
+        showScanToast(m.ok, m.detail ? `${m.title} · ${m.detail}` : m.title);
+      });
     }
   }, !showScanner && !showCheckout);
 
@@ -1207,12 +1232,14 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
 
   const totalAmount = cart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
   
-  // Výpočet slevy
-  const discountAmount = discount ? 
+  // Výpočet slevy. Se zákazníkem se nejdřív odečtou věrnostní slevy a ruční sleva až ze zbytku.
+  const loyaltyResult = totalAmount >= 0 ? loyalty.result : null;
+  const manualDiscountAmount = loyaltyResult ? loyaltyResult.manualAmount : discount ? 
     (discount.type === 'percentage' ? (totalAmount * discount.value / 100) : discount.value) : 0;
+  const discountAmount = loyaltyResult ? Math.round((loyaltyResult.discountTotal + manualDiscountAmount) * 100) / 100 : manualDiscountAmount;
   
   // Finální částka po slevě
-  const finalAmount = totalAmount - discountAmount;
+  const finalAmount = loyaltyResult ? Math.round((totalAmount - discountAmount) * 100) / 100 : totalAmount - discountAmount;
 
   const testProductIds = products.filter((p) => p.isTestProduct).map((p) => p.id);
   // Sazby DPH z katalogu pro položky košíku, které sazbu nemají (např. odložený nákup z doby neplátce).
@@ -1345,6 +1372,19 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
                 <ScanBarcode className="h-4 w-4" />
                 Skenovat
               </button>
+              {loyalty.on && !loyalty.customer && !loyalty.conflict && (
+                <button
+                  type="button"
+                  onClick={() => loyalty.open({ view: 'search' })}
+                  disabled={loyalty.busy}
+                  className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 ring-1 ring-inset ring-gray-300 dark:ring-gray-600 transition-colors flex-shrink-0 disabled:opacity-60"
+                  title="Přiřadit zákazníka s věrnostní kartou"
+                  aria-label="Zákazník s věrnostní kartou"
+                >
+                  <UserRound className="h-4 w-4" />
+                  <span className={isReturnMode ? 'hidden sm:inline' : ''}>{loyalty.busy ? 'Načítám…' : 'Zákazník'}</span>
+                </button>
+              )}
             </div>
             {isReturnMode && (
               <div className="bg-red-100 dark:bg-red-900/20 text-red-700 dark:text-red-400 pl-2 md:pl-3 pr-1.5 py-1 rounded-lg text-xs md:text-sm font-medium flex items-center">
@@ -1362,6 +1402,18 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
               </div>
             )}
           </div>
+
+          {loyalty.mod && (loyalty.customer || loyalty.conflict) && (
+            <loyalty.mod.CustomerPanel
+              l={loyalty}
+              addProduct={(productId, name) => {
+                // Stejný produkt má v každé prodejně jiné ID, proto se hledá i podle názvu.
+                const gift = products.find((x) => x.id === productId) ?? products.find((x) => x.name.trim().toLowerCase() === name.trim().toLowerCase());
+                if (gift) addToCart(gift);
+                return !!gift;
+              }}
+            />
+          )}
 
           {/* Cart Items */}
           <div className="bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700 p-2 md:p-3 lg:p-4 max-h-64 md:max-h-80 lg:max-h-96 overflow-y-auto text-gray-900 dark:text-gray-100">
@@ -1463,6 +1515,8 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
                   );
                 })}
                 
+                {loyalty.mod && loyaltyResult && <loyalty.mod.DiscountRows l={loyalty} />}
+
                 {/* Sleva */}
                 {discount && (
                   <div className="flex items-center justify-between p-2 md:p-3 bg-green-50 dark:bg-green-900/20 rounded-lg border border-green-200 dark:border-green-700">
@@ -1476,7 +1530,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
                     </div>
                     <div className="flex items-center space-x-2 md:space-x-3 flex-shrink-0">
                       <span className="text-xs md:text-sm font-semibold text-green-600 dark:text-green-400">
-                        -{discountAmount.toFixed(2)} Kč
+                        -{manualDiscountAmount.toFixed(2)} Kč
                       </span>
                       <button
                         onClick={() => setDiscount(null)}
@@ -1501,7 +1555,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
                 <span>Mezisoučet:</span>
                 <span>{totalAmount} Kč</span>
               </div>
-              {discount && (
+              {(discount || !!loyaltyResult?.discountTotal) && (
                 <div className="flex justify-between text-xs md:text-sm text-green-600 dark:text-green-400">
                   <span>Sleva:</span>
                   <span>-{discountAmount.toFixed(2)} Kč</span>
@@ -1539,6 +1593,16 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
               type="text"
               placeholder="Hledat produkty…"
               data-scanner-input
+              onKeyDown={(e) => {
+                // Číslo karty napsané ručně do hledání
+                if (e.key !== 'Enter' || e.defaultPrevented || !searchTerm.trim()) return;
+                const outcome = barcodeIndex.has(barcodeKey(searchTerm)) ? null : loyalty.scan(searchTerm);
+                if (!outcome) return;
+                setSearchTerm('');
+                setShowAllProducts(false);
+                e.currentTarget.blur();
+                void outcome.then((m) => showScanToast(m.ok, m.detail ? `${m.title} · ${m.detail}` : m.title));
+              }}
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               onFocus={() => setShowAllProducts(true)}
@@ -1686,6 +1750,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
                       </div>
                     </div>
                     
+                    {pending.loyalty && <p className="mb-2 truncate text-sm font-medium text-gray-900 dark:text-white">{pending.loyalty.name}</p>}
                     <div className="space-y-2 mb-3">
                       {pending.items.map((item, index) => (
                         <div key={index} className="flex justify-between text-sm">
@@ -1837,6 +1902,8 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
           <BarcodeScanner
             mode="cart"
             title={isReturnMode ? 'Skenování – vratka' : 'Skenování do košíku'}
+            cards={loyalty.on}
+            customer={loyalty.customer ? (loyalty.customer.card?.name ?? 'Karta bez internetu') : null}
             onClose={() => setShowScanner(false)}
             onCode={handleScannedCode}
             lines={scannerLines}
@@ -1845,6 +1912,19 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
           />
         )}
       </AnimatePresence>
+
+      {loyalty.sheet && loyalty.mod && (
+        <loyalty.mod.CustomerSheet
+          key={loyalty.sheet.number ?? 'zakaznik'}
+          storeId={storeId}
+          view={loyalty.sheet.view}
+          number={loyalty.sheet.number}
+          onPick={(cardId) => loyalty.attach(cardId)}
+          onCreated={(card) => loyalty.accept(card)}
+          onScan={() => { loyalty.open(null); openScanner(); }}
+          onClose={() => loyalty.open(null)}
+        />
+      )}
 
       {/* Modals */}
       <AnimatePresence>
@@ -1858,6 +1938,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
             discount={discount}
             discountAmount={discountAmount}
             finalAmount={finalAmount}
+            loyalty={loyalty.sale}
             testProductIds={testProductIds}
             productVatRates={productVatRates}
             onEetResult={(result, sale) => {
@@ -1868,6 +1949,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
               void clearCartState();
               setShowCheckout(false);
               setDiscount(null); // Reset slevy po úspěšném prodeji
+              clearLoyalty();
             }}
           />
         )}

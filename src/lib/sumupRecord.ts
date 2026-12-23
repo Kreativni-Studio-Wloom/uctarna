@@ -5,6 +5,7 @@ import { fetchSumUpPaymentState, fetchSumUpTerminalTip } from '@/lib/sumup-serve
 import { serializeEet } from '@/lib/eet/db';
 import { registerSale, type RegisterOutcome } from '@/lib/eet/register';
 import { saveSumUpSale } from '@/lib/eet/sumupSale';
+import { parseSaleLoyalty, settleLater } from '@/lib/loyalty/server/sale';
 
 // ----------------------------------------------------------------------------
 // Jistota zápisu kartové platby ze SumUp.
@@ -36,6 +37,8 @@ export interface RecordSumUpInput {
   finalAmount?: number;
   customerName?: string | null;
   appTipAmount: number;
+  /** Věrnostní karta z dat platby. Bez přihlášení se bere jen z rozpracované platby ve Firestore. */
+  loyalty?: unknown;
   /** uid z ověřeného ID tokenu; u cronu = userId z rozpracované platby (zapsat ji smí jen vlastník). */
   authUid: string | null;
 }
@@ -57,6 +60,13 @@ export async function recordSumUpPayment(input: RecordSumUpInput) {
   const saleTotalAmount = (Number.isFinite(sentToSumUp) ? sentToSumUp : 0) + terminalTip;
   const baseFinal = typeof input.finalAmount === 'number' ? input.finalAmount : sentToSumUp;
   const saleFinalAmount = baseFinal + terminalTip;
+
+  // Adresu callbacku může zavolat kdokoli, body se proto připíšou jen podle toho, co zapsala přihlášená pokladna.
+  const loyalty = !input.loyalty
+    ? undefined
+    : parseSaleLoyalty(
+        input.authUid === userId ? input.loyalty : (await adminDb.doc(pendingPath(userId, storeId, documentId)).get()).data()?.loyalty
+      );
 
   const sale = {
     items: cartItems,
@@ -86,6 +96,7 @@ export async function recordSumUpPayment(input: RecordSumUpInput) {
       terminalTipDebug: terminalLookup.debugError ?? null,
       sumUpAuthSource: terminalLookup.authSource ?? null,
     },
+    ...(loyalty ? { loyalty } : {}),
   };
 
   const saved = await saveSumUpSale(adminDb, { userId, storeId, saleDocId: documentId, sale, authUid: input.authUid });
@@ -94,6 +105,8 @@ export async function recordSumUpPayment(input: RecordSumUpInput) {
   await adminDb.doc(pendingPath(userId, storeId, documentId)).delete().catch((e) => {
     console.warn('⚠️ Rozpracovanou SumUp platbu se nepodařilo smazat:', documentId, e);
   });
+
+  if (loyalty) settleLater(userId, storeId, documentId);
 
   if (saved.alreadyExists) {
     return {
@@ -190,6 +203,7 @@ export async function reconcilePendingPayment(
       finalAmount: typeof p.finalAmount === 'number' ? p.finalAmount : amount,
       customerName: typeof p.customerName === 'string' ? p.customerName : null,
       appTipAmount: Number.isFinite(tipRaw) && tipRaw > 0 ? tipRaw : 0,
+      loyalty: p.loyalty,
       authUid,
     });
     return { state: 'saved', result };

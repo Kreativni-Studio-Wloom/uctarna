@@ -1,5 +1,9 @@
 import type { NextConfig } from 'next'
 
+/** Zákaznické stránky věrnostních karet běží na vlastní doméně, soubory mají pod /vernostni. */
+const CARDS_HOST = 'vernostni.uctarna.eu'
+const LOYALTY_FONTS = ['./public/fonts/loyalty/*.woff']
+
 const nextConfig: NextConfig = {
   // Volitelně vlastní výstupní složka – dva dev servery ve stejné složce si jinak přepisují .next.
   ...(process.env.NEXT_DIST_DIR ? { distDir: process.env.NEXT_DIST_DIR } : {}),
@@ -15,9 +19,43 @@ const nextConfig: NextConfig = {
     unoptimized: true, // Sníží náklady na optimalizaci a stabilizuje build na Vercelu
   },
   
+  // Obrázky karet a plakáty se kreslí na serveru, písma proto musí být součástí funkcí.
+  outputFileTracingIncludes: {
+    '/api/loyalty/**': LOYALTY_FONTS,
+    '/api/mcp': LOYALTY_FONTS,
+    '/api/mcp/**': LOYALTY_FONTS,
+  },
+  serverExternalPackages: ['sharp', 'web-push'],
+
+  async rewrites() {
+    const has = [{ type: 'host' as const, value: CARDS_HOST }]
+    return {
+      beforeFiles: [
+        // Vše kromě API, souborů Next.js a statických souborů. /vernostni/… na této doméně neexistuje.
+        { source: '/:path((?!api/|_next/|fonts/|karta-sw\\.js).+)', has, destination: '/vernostni/:path' },
+        // Až druhé: přepisy na sebe navazují a výsledek „/vernostni“ by první pravidlo přepsalo znovu.
+        { source: '/', has, destination: '/vernostni' },
+      ],
+      afterFiles: [],
+      fallback: [],
+    }
+  },
+
   // PWA podpora
   async headers() {
     return [
+      { source: '/karta-sw.js', headers: [{ key: 'Cache-Control', value: 'public, max-age=0, must-revalidate' }] },
+      { source: '/fonts/loyalty/:file*', headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }] },
+      {
+        // Přihlášená karta nesmí jít vložit do cizí stránky; náhled v editoru je ze stejné adresy.
+        source: '/:path*',
+        has: [{ type: 'host', value: CARDS_HOST }],
+        headers: [
+          { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+        ],
+      },
       {
         source: '/sw.js',
         headers: [

@@ -256,6 +256,13 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess }) => {
           </button>
         </div>
       </div>
+      {/* Zákazníci obchodů sem občas zabloudí; věrnostní karta má vlastní přihlášení. */}
+      <p className="mt-5 text-center text-sm text-gray-600 dark:text-gray-400">
+        Tady se přihlašují obchodníci. Hledáte svou věrnostní kartu?{' '}
+        <a href={process.env.NODE_ENV === 'production' ? 'https://vernostni.uctarna.eu/prihlaseni' : '/vernostni/prihlaseni'} className="font-medium text-brand-600 dark:text-brand-400 underline underline-offset-2">
+          Přihlášení zákazníků
+        </a>
+      </p>
     </motion.div>
   );
 };

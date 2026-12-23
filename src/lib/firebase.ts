@@ -1,7 +1,8 @@
 import { initializeApp, getApps } from 'firebase/app';
-import { getAuth } from 'firebase/auth';
+import { connectAuthEmulator, getAuth } from 'firebase/auth';
 import {
   Firestore,
+  connectFirestoreEmulator,
   getFirestore,
   initializeFirestore,
   persistentLocalCache,
@@ -38,5 +39,15 @@ function initDb(): Firestore {
 }
 
 export const db = initDb();
+
+// Místní vývoj proti emulátorům; v produkčním sestavení se tahle větev vynechá.
+if (process.env.NEXT_PUBLIC_FIREBASE_EMULATORS === '1') {
+  try {
+    connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+    connectFirestoreEmulator(db, '127.0.0.1', 8099);
+  } catch {
+    // Opakovaný import po HMR.
+  }
+}
 
 export default app;

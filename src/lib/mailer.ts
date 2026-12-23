@@ -35,3 +35,23 @@ export async function sendServiceEmail(msg: { to: string; subject: string; html:
     ...withLegalEmailFooter({ html: msg.html, text: msg.text }),
   });
 }
+
+/**
+ * E-mail zákazníkovi věrnostního programu: odesílatelem je obchod „přes Účtárnu“, odpověď míří do obchodu.
+ * Patičku (kdo píše, odhlášení) si skládá volající, proto se nepřidává patička provozovatele.
+ */
+export async function sendCustomerEmail(msg: { to: string; subject: string; html: string; text: string; fromName: string; replyTo?: string; unsubscribeUrl?: string }) {
+  const smtp = getSmtpConfig();
+  const address = /<([^>]+)>/.exec(smtp.from)?.[1] ?? smtp.from;
+  // Jméno obchodu píše podnik; odstranit znaky, které by rozbily hlavičku.
+  const name = msg.fromName.replace(/[\r\n"<>\\]/g, ' ').trim().slice(0, 60);
+  await getTransporter().sendMail({
+    from: { name, address },
+    to: msg.to,
+    ...(msg.replyTo ? { replyTo: msg.replyTo } : {}),
+    subject: msg.subject.replace(/[\r\n]/g, ' ').slice(0, 200),
+    html: msg.html,
+    text: msg.text,
+    ...(msg.unsubscribeUrl ? { headers: { 'List-Unsubscribe': `<${msg.unsubscribeUrl}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } } : {}),
+  });
+}

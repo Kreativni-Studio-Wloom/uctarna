@@ -1,3 +1,4 @@
+import { loyaltyOutboxPath, outboxEntry, reverseLater } from '@/lib/loyalty/server/sale';
 import 'server-only';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { endOfDay, format, isValid, parseISO, startOfDay } from 'date-fns';
@@ -1363,6 +1364,7 @@ export async function executeDeleteInvoice(userId: string, storeId: string, para
   const batch = adminDb.batch();
 
   batch.delete(saleDoc.ref);
+  if (data.loyalty) batch.set(adminDb.doc(loyaltyOutboxPath(userId, storeId, saleDoc.id)), outboxEntry('reverse', saleDoc.id, 'Doklad smazán'));
 
   for (const item of items) {
     if (!item.productId || typeof item.quantity !== 'number' || item.quantity === 0) continue;
@@ -1374,6 +1376,7 @@ export async function executeDeleteInvoice(userId: string, storeId: string, para
   }
 
   await batch.commit();
+  if (data.loyalty) reverseLater(userId, storeId, saleDoc.id, 'Doklad smazán');
 
   return {
     deleted: true,
@@ -1752,7 +1755,7 @@ export function computeClosureTotals(
   }
 
   const salesWithDiscount = sales.filter(
-    (sale) => sale.discount && (sale.discountAmount as number) > 0
+    (sale) => (sale.discount || sale.loyalty) && (sale.discountAmount as number) > 0
   ).length;
 
   return {

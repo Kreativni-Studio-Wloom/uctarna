@@ -49,6 +49,11 @@ service cloud.firestore {
       return d.get('eet', null) is map ? d.eet.get('certificate', null) : null;
     }
 
+    // Vazba prodejny na věrnostní program (zapisuje jen /api/loyalty/admin).
+    function loyaltyLink(d) {
+      return d.get('loyalty', null);
+    }
+
     // Uživatelé mohou číst a zapisovat pouze své vlastní dokumenty
     match /users/{userId} {
       allow read, write: if isOwner(userId);
@@ -57,9 +62,11 @@ service cloud.firestore {
       match /stores/{storeId} {
         allow read, delete: if isOwner(userId);
         // eet.certificate klient nezakládá ani nemění (Duplikovat prodejnu ho vynechává).
-        allow create: if isOwner(userId) && eetCertificate(request.resource.data) == null;
+        allow create: if isOwner(userId) && eetCertificate(request.resource.data) == null
+          && loyaltyLink(request.resource.data) == null;
         allow update: if isOwner(userId)
-          && eetCertificate(request.resource.data) == eetCertificate(resource.data);
+          && eetCertificate(request.resource.data) == eetCertificate(resource.data)
+          && loyaltyLink(request.resource.data) == loyaltyLink(resource.data);
 
         // Číselná řada dokladů a šifrovaný certifikát: jen server (Admin SDK).
         match /counters/{docId} {
@@ -142,6 +149,11 @@ service cloud.firestore {
       allow read: if isOwner(userId);
       allow write: if false;
     }
+
+    // Věrnostní karty (loyaltyPrograms, loyaltySlugs, loyaltyCodes, loyaltyCustomers, loyaltySessions,
+    // loyaltyConsents …) nemají žádné pravidlo, takže jsou pro klienty celé zavřené: čte a zapisuje je jen
+    // server přes /api/loyalty/*. Pokladna klientem zapisuje jen svou frontu v stores/{id}/state/loyalty.
+    // Obsah fronty server nebere za pravdu, slevy a body přepočítá z dokladu.
 
     // Globální kolekce (pokud budou potřeba)
     match /global/{document=**} {

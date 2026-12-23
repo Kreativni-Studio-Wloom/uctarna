@@ -2,6 +2,7 @@ import 'server-only';
 import { HttpError, paths, type Db } from './db';
 import { prepareNewSaleEet } from './finalize';
 import { isEetEnabled } from './flags';
+import { loyaltyOutboxPath, outboxEntry } from '@/lib/loyalty/server/sale';
 import type { SaleEet, Store } from '@/types';
 
 /*
@@ -45,7 +46,10 @@ export async function saveSumUpSale(db: Db, input: SaveSumUpSaleInput): Promise<
     }
     const storeSnap = await tx.get(storeRef);
     const store = (storeSnap.exists ? storeSnap.data() : undefined) as Pick<Store, 'eet'> | undefined;
+    // Doklad s věrnostní kartou se ve stejné transakci zařadí k připsání bodů.
+    const queue = () => { if (input.sale.loyalty) tx.set(db.doc(loyaltyOutboxPath(input.userId, input.storeId, input.saleDocId)), outboxEntry('settle', input.saleDocId)); };
     if (!store || !isEetEnabled(store)) {
+      queue();
       tx.set(saleRef, input.sale);
       return;
     }
@@ -55,6 +59,7 @@ export async function saveSumUpSale(db: Db, input: SaveSumUpSaleInput): Promise<
     }
     const prepared = await prepareNewSaleEet(tx, db, input.userId, input.storeId, store, { now: input.now ?? new Date() });
     prepared.commit();
+    queue();
     tx.set(saleRef, { ...input.sale, ...prepared.fields });
     out.receiptNo = prepared.fields.receiptNo;
     out.eet = prepared.fields.eet;

@@ -335,7 +335,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ storeId }) => {
     }, 0);
 
     // Počet prodejů se slevou
-    const salesWithDiscount = filteredSales.filter(sale => sale.discount && sale.discountAmount && sale.discountAmount > 0).length;
+    const salesWithDiscount = filteredSales.filter(sale => (sale.discount || sale.loyalty) && sale.discountAmount && sale.discountAmount > 0).length;
+    // Z toho slevy z věrnostních karet
+    const loyaltyDiscounts = filteredSales.reduce((sum, sale) => sum + (sale.loyalty?.discountTotal ?? 0), 0);
 
     const totalTips = filteredSales.reduce((sum, sale) => sum + saleTipInCzk(sale), 0);
 
@@ -351,6 +353,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ storeId }) => {
       totalProfit, // Celkový zisk
       totalDiscounts, // Celkové slevy
       salesWithDiscount, // Počet prodejů se slevou
+      loyaltyDiscounts, // Z toho věrnostní slevy
       totalTips,
       totalItemsSold,
       vatBreakdown,
@@ -1023,7 +1026,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ storeId }) => {
                 {reportData.totalDiscounts.toLocaleString('cs-CZ')} Kč
               </p>
               <p className="text-xs text-gray-500 dark:text-gray-400 truncate">
-                {reportData.salesWithDiscount} prodejů
+                {reportData.salesWithDiscount} prodejů{reportData.loyaltyDiscounts > 0 ? ` · z toho karty ${reportData.loyaltyDiscounts.toLocaleString('cs-CZ')} Kč` : ''}
               </p>
             </div>
           </div>

@@ -47,6 +47,8 @@ export function useHardwareScanner(onScan: (code: string) => void, enabled = tru
         return;
       }
       if (e.key.length === 1 && /[0-9A-Za-z]/.test(e.key)) buffer += e.key;
+      // Na české klávesnici pošle čtečka místo číslic horní řady „+ěščřžýáí“; rozhoduje fyzická klávesa.
+      else if (!e.shiftKey && /^Digit\d$/.test(e.code)) buffer += e.code.slice(5);
     };
 
     window.addEventListener('keydown', onKeyDown, true);

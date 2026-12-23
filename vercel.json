@@ -18,6 +18,10 @@
     {
       "path": "/api/account/retention",
       "schedule": "45 4 * * *"
+    },
+    {
+      "path": "/api/loyalty/cron",
+      "schedule": "0 8 * * *"
     }
   ]
 }
