@@ -153,23 +153,37 @@ const background = z.object({
 
 export const STATUS_TEXT_DEFAULT = 'Aktuální stav bodů a odměn:';
 
+/** Rozbor loga z nahrání: podle něj se pozná, jestli je logo na dané barvě vidět. */
+export const logoInfoSchema = z.object({
+  /** Barvy a jejich podíl plochy (0–1), od největší */
+  colors: z.array(z.object({ c: color, n: z.number().min(0).max(1) })).max(8),
+  /** Logo má vlastní neprůhledné pozadí */
+  opaque: z.boolean().default(false),
+  /** Barva pozadí: u neprůhledného současná, u vyříznutého ta odstraněná */
+  bg: color.nullable().default(null),
+  w: z.number().int().min(0).default(0),
+  h: z.number().int().min(0).default(0),
+});
+export type LogoInfo = z.infer<typeof logoInfoSchema>;
+
 export const designSchema = z.object({
   template: z.string().max(40).default('kavarna'),
   logo: assetId,
+  logoInfo: logoInfoSchema.nullable().default(null),
   /** Čtvercová ikona (PWA, Wallet) */
   icon: assetId,
   cover: assetId,
   /** Široký pruh pro Wallet */
   strip: assetId,
-  colors: z.object({ primary: color.default('#2242B8'), background: color.default('#E9EDF8'), text: color.default('#121A3A'), surface: color.default('#FFFFFF') }).default({}),
-  font: z.enum(FONTS).default('corben'),
+  colors: z.object({ primary: color.default('#2242B8'), background: color.default('#F6F7F9'), text: color.default('#14161A'), surface: color.default('#FFFFFF') }).default({}),
+  font: z.enum(FONTS).default('hanken'),
   card: z
     .object({
       bg: background.default({}),
       text: color.default('#FFFFFF'),
       accent: color.default('#FFD34E'),
       /** Tiskový vzor v pozadí karty */
-      pattern: z.enum(PATTERNS).default('check'),
+      pattern: z.enum(PATTERNS).default('none'),
       showName: z.boolean().default(true),
       showBalance: z.boolean().default(true),
       showTier: z.boolean().default(true),

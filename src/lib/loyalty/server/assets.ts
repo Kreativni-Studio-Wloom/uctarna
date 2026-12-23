@@ -2,6 +2,8 @@ import 'server-only';
 import sharp from 'sharp';
 import { audit, col, compact, HttpError, nowIso, rid, type Actor } from './core';
 import { assertPublicUrl } from './notify';
+import { contentBox, cutBackground, logoColors, plainBackground } from '../logo';
+import type { LogoInfo } from '../config';
 
 /*
  * Obrázky podniku. Nahraný soubor se vždy překreslí (sharp) na PNG/JPEG + WebP, takže se nikdy
@@ -31,6 +33,8 @@ export interface AssetMeta {
   srcWidth: number;
   srcHeight: number;
   palette: string[];
+  /** Rozbor barev, jen u loga */
+  logo?: LogoInfo;
   url: string;
 }
 
@@ -62,35 +66,36 @@ export async function paletteOf(input: Buffer): Promise<string[]> {
   return out.map(([r, g, b]) => hex(r, g, b));
 }
 
-/** Odstraní jednobarevné pozadí loga: rozlévá se od okrajů, vnitřní plochy stejné barvy nechá. */
-async function removeBackground(input: Buffer): Promise<Buffer> {
-  const { data, info } = await sharp(input).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
-  const { width: w, height: h } = info;
-  const corner = [0, (w - 1) * 4, (h - 1) * w * 4, (h * w - 1) * 4];
-  if (corner.some((c) => data[c + 3] < 250)) return input; // už průhledné
-  const bg = [data[0], data[1], data[2]];
-  const dist = (i: number) => Math.hypot(data[i] - bg[0], data[i + 1] - bg[1], data[i + 2] - bg[2]);
-  if (corner.some((c) => dist(c) > 24)) throw new HttpError(400, 'bg_not_plain', 'Pozadí loga není jednobarevné, odstranit ho automaticky nejde. Nahrajte PNG s průhledným pozadím.');
-  const seen = new Uint8Array(w * h);
-  const stack: number[] = [];
-  for (let x = 0; x < w; x++) stack.push(x, (h - 1) * w + x);
-  for (let y = 0; y < h; y++) stack.push(y * w, y * w + w - 1);
-  while (stack.length) {
-    const p = stack.pop()!;
-    if (seen[p]) continue;
-    seen[p] = 1;
-    const d = dist(p * 4);
-    if (d > 70) continue;
-    // Okraj tvaru zůstane vyhlazený: průhlednost klesá se vzdáleností od barvy pozadí.
-    data[p * 4 + 3] = d < 30 ? 0 : Math.round(((d - 30) / 40) * 255);
-    if (d >= 30) continue;
-    const x = p % w;
-    if (x > 0) stack.push(p - 1);
-    if (x < w - 1) stack.push(p + 1);
-    if (p >= w) stack.push(p - w);
-    if (p < w * (h - 1)) stack.push(p + w);
+const raw = (b: Buffer) => sharp(b).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+
+/** Vyřízne jednobarevné pozadí loga (i uvnitř písmen) a vrátí jeho barvu. */
+async function removeBackground(input: Buffer): Promise<{ buf: Buffer; bg: string | null }> {
+  const { data, info } = await raw(input);
+  const bg = plainBackground(data, info.width, info.height);
+  if (!bg) {
+    if (data.some((v, i) => i % 4 === 3 && v < 128)) return { buf: input, bg: null }; // už průhledné
+    throw new HttpError(400, 'bg_not_plain', 'Pozadí loga není jednobarevné, odstranit ho automaticky nejde. Nahrajte PNG s průhledným pozadím.');
   }
-  return sharp(data, { raw: { width: w, height: h, channels: 4 } }).trim().png().toBuffer();
+  cutBackground(data, info.width, info.height, bg);
+  if (!contentBox(data, info.width, info.height)) throw new HttpError(400, 'bg_empty', 'Po odstranění pozadí by z obrázku nic nezbylo.');
+  return { buf: await sharp(data, { raw: { width: info.width, height: info.height, channels: 4 } }).png().toBuffer(), bg: hex(...bg) };
+}
+/** Ořízne prázdné okraje, ať logo na kartě není zbytečně malé. */
+async function trimEmpty(input: Buffer): Promise<Buffer> {
+  const { data, info } = await raw(input);
+  const b = contentBox(data, info.width, info.height);
+  if (!b || (b.w === info.width && b.h === info.height)) return input;
+  return sharp(input).extract({ left: b.x, top: b.y, width: b.w, height: b.h }).png().toBuffer();
+}
+async function logoInfoOf(buf: Buffer, removed: string | null = null): Promise<LogoInfo> {
+  const { data, info } = await raw(await sharp(buf).resize(400, 400, { fit: 'inside', withoutEnlargement: true }).png().toBuffer());
+  const { width: w, height: h } = info;
+  let clear = 0;
+  for (let i = 3; i < data.length; i += 4) if (data[i] < 128) clear++;
+  const own = plainBackground(data, w, h);
+  const opaque = clear < w * h * 0.02;
+  const m = await sharp(buf).metadata();
+  return { colors: logoColors(data), opaque, bg: removed ?? (opaque && own ? hex(...own) : null), w: m.width ?? w, h: m.height ?? h };
 }
 
 export interface UploadOptions {
@@ -126,7 +131,9 @@ export async function saveAsset(programId: string, input: Buffer, o: UploadOptio
     if (e instanceof HttpError) throw e;
     throw new HttpError(400, 'bad_image', 'Soubor není obrázek, který umíme přečíst. Použijte PNG, JPG, WebP nebo SVG.');
   }
-  if (o.removeBackground && lim.alpha) buf = await removeBackground(buf);
+  let removed: string | null = null;
+  if (o.removeBackground && lim.alpha) ({ buf, bg: removed } = await removeBackground(buf));
+  if (o.kind === 'logo') buf = await trimEmpty(buf);
 
   // Zmenšuje kvalitu a pak rozměr, dokud se obě podoby nevejdou do jednoho dokumentu.
   let scale = 1;
@@ -145,9 +152,10 @@ export async function saveAsset(programId: string, input: Buffer, o: UploadOptio
   const total = main.length + webp.length + small.length;
   const id = rid(20);
   const palette = await paletteOf(buf);
-  await col.assets().doc(id).set(compact({ id, programId, kind: o.kind, mime: lim.alpha ? 'image/png' : 'image/jpeg', data: main, webp, small: total < 1_000_000 ? small : undefined, width: info.width, height: info.height, srcWidth: src.width, srcHeight: src.height, palette, bytes: total, createdAt: nowIso() }));
+  const logo = o.kind === 'logo' ? await logoInfoOf(buf, removed) : undefined;
+  await col.assets().doc(id).set(compact({ id, programId, kind: o.kind, mime: lim.alpha ? 'image/png' : 'image/jpeg', data: main, webp, small: total < 1_000_000 ? small : undefined, width: info.width, height: info.height, srcWidth: src.width, srcHeight: src.height, palette, logo, bytes: total, createdAt: nowIso() }));
   await audit(null, programId, actor, 'asset.upload', `Nahrán obrázek (${o.kind}, ${info.width} × ${info.height} px)`);
-  return { id, kind: o.kind, width: info.width, height: info.height, srcWidth: src.width, srcHeight: src.height, palette, url: `/api/loyalty/asset/${id}` };
+  return { id, kind: o.kind, width: info.width, height: info.height, srcWidth: src.width, srcHeight: src.height, palette, ...(logo ? { logo } : {}), url: `/api/loyalty/asset/${id}` };
 }
 
 /** Stáhne obrázek z veřejné adresy (MCP). Hlídá cíl, přesměrování i velikost. */
@@ -182,7 +190,8 @@ export async function readAsset(id: string, variant: 'main' | 'webp' | 'small' =
 export async function assetInfo(id: string | null): Promise<AssetMeta | null> {
   if (!id) return null;
   const d = (await col.assets().doc(id).get()).data();
-  return d ? { id, kind: d.kind, width: d.width, height: d.height, srcWidth: d.srcWidth, srcHeight: d.srcHeight, palette: d.palette, url: `/api/loyalty/asset/${id}` } : null;
+  // Loga nahraná dřív rozbor nemají, dopočítá se z obrázku.
+  return d ? { id, kind: d.kind, width: d.width, height: d.height, srcWidth: d.srcWidth, srcHeight: d.srcHeight, palette: d.palette, ...(d.kind === 'logo' ? { logo: (d.logo as LogoInfo | undefined) ?? (await logoInfoOf(toBuffer(d.data)!)) } : {}), url: `/api/loyalty/asset/${id}` } : null;
 }
 /** Obrázek smí použít jen program, který ho nahrál. */
 export async function assertAssets(programId: string, ids: (string | null | undefined)[]) {

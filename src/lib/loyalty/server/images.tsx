@@ -9,7 +9,8 @@ import { formatBalance, unitLabel, type Background, type Design, type FontId, ty
 import { formatCardNumber, staticQr } from '../codes';
 import { contrast, mix, readableOn } from '../colors';
 import { activeRewards, cardProgress, describeAuto, describeEffect, rewardProgress, tierFor } from '../engine';
-import { patternUri, stampTurn, type Pattern } from '../pattern';
+import { cardBase, logoBox, logoOn, stampCols, stampInk } from '../logo';
+import { CHECK, patternUri, type Pattern } from '../pattern';
 import { eanSvg, qrSvg, svgUri } from '../qr';
 import { sha256, type CardDoc, type ProgramDoc } from './core';
 import { readAsset } from './assets';
@@ -90,24 +91,35 @@ function Backdrop({ look, w, h, text }: { look: Look; w: number; h: number; text
     </div>
   );
 }
-function Logo({ src, name, height, maxWidth, color, font }: { src: string | null; name: string; height: number; maxWidth: number; color: string; font: FontId }) {
-  if (!src) return <div style={{ display: 'flex', fontFamily: family(font), fontWeight: 700, fontSize: height * 0.52, color, maxWidth, lineHeight: 1.1 }}>{name}</div>;
-  // eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text
-  return <img src={src} style={{ height, maxWidth, objectFit: 'contain' }} />;
-}
-/** Logo s rozměry (satori je potřebuje znát předem). */
-async function fitLogo(id: string | null, maxW: number, maxH: number): Promise<{ src: string; w: number; h: number } | null> {
-  if (!id) return null;
-  const a = await readAsset(id);
+interface Fitted { src: string; w: number; h: number; plate?: { color: string; pad: number } }
+/** Logo s rozměry (satori je potřebuje znát předem), upravené tak, aby na podkladu `on` bylo vidět. */
+async function fitLogo(d: Design, on: string, ink: string, area: number, maxW: number, maxH: number): Promise<Fitted | null> {
+  const a = d.logo ? await readAsset(d.logo) : null;
   if (!a) return null;
-  const k = Math.min(maxW / a.width, maxH / a.height);
-  return { src: `data:${a.mime};base64,${a.data.toString('base64')}`, w: Math.round(a.width * k), h: Math.round(a.height * k) };
+  const box = logoBox(a.width / a.height, area, maxW, maxH);
+  const look = logoOn(d.logoInfo, on, ink);
+  let { data, mime } = a;
+  if (look.as === 'mono') {
+    const px = await sharp(a.data).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(look.ink.slice(i, i + 2), 16));
+    for (let i = 0; i < px.data.length; i += 4) { px.data[i] = r; px.data[i + 1] = g; px.data[i + 2] = b; }
+    data = await sharp(px.data, { raw: { width: px.info.width, height: px.info.height, channels: 4 } }).png().toBuffer();
+    mime = 'image/png';
+  }
+  const pad = Math.round(box.h * 0.2);
+  return { src: `data:${mime};base64,${data.toString('base64')}`, w: Math.round(box.w), h: Math.round(box.h), ...(look.as === 'plate' ? { plate: { color: look.plate, pad } } : {}) };
 }
-function Mark({ logo, name, size, maxWidth, color, font }: { logo: { src: string; w: number; h: number } | null; name: string; size: number; maxWidth: number; color: string; font: FontId }) {
+function Mark({ logo, name, size, maxWidth, color, font }: { logo: Fitted | null; name: string; size: number; maxWidth: number; color: string; font: FontId }) {
+  if (!logo) return <div style={{ display: 'flex', fontFamily: family(font), fontWeight: 700, fontSize: size * 0.52, color, maxWidth, lineHeight: 1.1, letterSpacing: '-0.025em' }}>{name}</div>;
   // eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text
-  if (logo) return <img src={logo.src} width={logo.w} height={logo.h} />;
-  return <Logo src={null} name={name} height={size} maxWidth={maxWidth} color={color} font={font} />;
+  const img = <img src={logo.src} width={logo.w} height={logo.h} />;
+  return logo.plate ? <div style={{ display: 'flex', backgroundColor: logo.plate.color, padding: `${logo.plate.pad}px ${Math.round(logo.plate.pad * 1.25)}px`, borderRadius: logo.plate.pad * 1.1 }}>{img}</div> : img;
 }
+/** Logo na kartě ve stejné velikosti jako na webu; `w` = šířka karty. */
+const cardLogoFor = (c: ProgramConfig, look: Look, w: number) => {
+  const k = w / 100, z = c.design.card.logoSize, grid = c.mode === 'stamps' && c.stamps.goal <= 20;
+  return fitLogo(c.design, cardBase(look.bg, look.text), look.text, (grid ? 210 : 300) * z ** 2 * k * k, Math.min(66, 44 * z) * k, (grid ? 11.5 : 17) * Math.min(1.4, z) * k);
+};
 
 /** Kód karty: vždy černá na bílém poli s ochranným okrajem. */
 function Code({ kind, face, module }: { kind: 'ean' | 'qr'; face: CardFace; module: number }) {
@@ -162,7 +174,7 @@ export async function galleryImage(p: Pick<ProgramDoc, 'slug' | 'id'>, c: Progra
   const title = { display: 'flex', fontFamily: family(c.design.font), fontWeight: 700, color: g.text } as const;
 
   if (format === 'card') {
-    const logo = await fitLogo(c.design.logo, 560 * g.logoSize, 130 * g.logoSize);
+    const logo = await fitLogo(c.design, cardBase(look.bg, g.text), g.text, 42000 * g.logoSize ** 2, 600 * g.logoSize, 150 * g.logoSize);
     return render(
       <div style={{ width: W, height: H, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', padding: '56px 64px 48px', color: g.text, fontFamily: 'hanken, hanken-ext', position: 'relative', ...bgStyle(look.bg) }}>
         <Backdrop look={look} w={W} h={H} text={g.text} />
@@ -186,7 +198,7 @@ export async function galleryImage(p: Pick<ProgramDoc, 'slug' | 'id'>, c: Progra
       </div>, W, H, c.design.font);
   }
   // Na výšku: horní třetina zůstává volná pro hodiny na zamykací obrazovce, spodek pro svítilnu.
-  const logo = await fitLogo(c.design.logo, 760 * g.logoSize, 190 * g.logoSize);
+  const logo = await fitLogo(c.design, cardBase(look.bg, g.text), g.text, 62000 * g.logoSize ** 2, Math.min(930, 720 * g.logoSize), 200 * g.logoSize);
   return render(
     <div style={{ width: W, height: H, display: 'flex', flexDirection: 'column', alignItems: 'center', color: g.text, fontFamily: 'hanken, hanken-ext', position: 'relative', padding: '610px 72px 0', ...bgStyle(look.bg) }}>
       <Backdrop look={look} w={W} h={H} text={g.text} />
@@ -210,7 +222,7 @@ export async function galleryImage(p: Pick<ProgramDoc, 'slug' | 'id'>, c: Progra
 
 /* ————— Karta na webu, stránka, Wallet ————— */
 
-function CardFaceView({ c, look, logo, face, w }: { c: ProgramConfig; look: Look; logo: { src: string; w: number; h: number } | null; face: CardFace; w: number }) {
+function CardFaceView({ c, look, logo, face, w }: { c: ProgramConfig; look: Look; logo: Fitted | null; face: CardFace; w: number }) {
   const k = w / 700;
   const h = Math.round(w / 1.586);
   const tier = tierFor(c, face.lifetime);
@@ -219,27 +231,44 @@ function CardFaceView({ c, look, logo, face, w }: { c: ProgramConfig; look: Look
   const next = slot ?? (goalNext ? { name: goalNext.name, remaining: goalNext.cost - face.balance } : null);
   const labels = slotLabels(c);
   const d = c.design.card;
-  const dots = c.mode === 'stamps' ? c.stamps.goal : 0;
+  const dots = c.mode === 'stamps' && c.stamps.goal <= 20 ? c.stamps.goal : 0;
+  const cols = stampCols(dots || 1);
+  const u = w / 100;
+  const size = Math.min(11.8, (88 - (cols - 1) * 2) / cols) * u;
+  const rows = Array.from({ length: Math.ceil(dots / cols) }, (_, y) => Array.from({ length: Math.min(cols, dots - y * cols) }, (_, x) => y * cols + x));
   return (
-    <div style={{ width: w, height: h, borderRadius: 34 * k, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', padding: 40 * k, position: 'relative', overflow: 'hidden', color: look.text, ...bgStyle(look.bg) }}>
+    <div style={{ width: w, height: h, borderRadius: 36 * k, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', padding: 42 * k, position: 'relative', overflow: 'hidden', color: look.text, ...bgStyle(look.bg) }}>
       <Backdrop look={look} w={w} h={h} text={look.text} />
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-        <Mark logo={logo} name={c.name} size={72 * k} maxWidth={420 * k} color={look.text} font={c.design.font} />
-        {d.showTier && tier ? <div style={{ display: 'flex', fontSize: 28 * k, fontWeight: 700, color: look.accent }}>{tier.name}</div> : null}
+        <Mark logo={logo} name={c.name} size={86 * k} maxWidth={420 * k} color={look.text} font={c.design.font} />
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }}>
+          {dots && d.showBalance ? <div style={{ display: 'flex', fontFamily: family(c.design.font), fontWeight: 700, fontSize: 38 * k, lineHeight: 1.15 }}>{String(face.balance)}<div style={{ display: 'flex', fontWeight: 400, opacity: 0.72, marginLeft: 8 * k }}>{`/ ${dots}`}</div></div> : null}
+          {d.showTier && tier ? <div style={{ display: 'flex', fontSize: 25 * k, fontWeight: 700, color: look.accent }}>{tier.name}</div> : null}
+        </div>
       </div>
-      {dots > 0 && dots <= 20 ? (
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 * k, width: Math.ceil(dots / 2) * 62 * k + 10 }}>
-          {Array.from({ length: dots }, (_, i) => (i < face.balance ? (
-            <div key={i} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 50 * k, height: 50 * k, borderRadius: 99, backgroundColor: look.accent, color: readableOn(look.accent), fontFamily: family(c.design.font), fontWeight: 700, fontSize: 28 * k, transform: `rotate(${stampTurn(i)}deg)` }}>{c.name.trim().charAt(0).toUpperCase()}</div>
-          ) : (
-            <div key={i} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 50 * k, height: 50 * k, borderRadius: 99, border: `${2 * k}px solid ${look.text}`, fontSize: labels.some((x) => x.at === i + 1) ? 14 * k : 20 * k, fontWeight: labels.some((x) => x.at === i + 1) ? 700 : 400, opacity: labels.some((x) => x.at === i + 1) ? 1 : 0.6, ...(labels.some((x) => x.at === i + 1) ? { color: look.accent, borderColor: look.accent } : {}) }}>{labels.find((x) => x.at === i + 1)?.label ?? String(i + 1)}</div>
-          )))}
+      {dots ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 2.6 * u }}>
+          {rows.map((row, y) => (
+            <div key={y} style={{ display: 'flex', width: 88 * u, gap: cols > 1 ? (88 * u - cols * size) / (cols - 1) : 0 }}>
+              {row.map((n) => {
+                const label = labels.find((x) => x.at === n + 1)?.label;
+                const base = { display: 'flex', alignItems: 'center', justifyContent: 'center', width: size, height: size, borderRadius: size } as const;
+                if (n < face.balance) return (
+                  // eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text
+                  <div key={n} style={{ ...base, backgroundColor: look.accent }}><img width={size * 0.52} height={size * 0.52} src={`data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="${CHECK}" fill="none" stroke="${stampInk(look.accent, cardBase(look.bg, look.text))}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>`)}`} /></div>
+                );
+                return label
+                  ? <div key={n} style={{ ...base, border: `${0.45 * u}px solid ${look.accent}`, color: look.accent, fontWeight: 700, fontSize: size * 0.215 }}>{label}</div>
+                  : <div key={n} style={{ ...base, backgroundColor: mix(cardBase(look.bg, look.text), look.text, 0.11), color: mix(cardBase(look.bg, look.text), look.text, 0.78), fontSize: size * 0.29 }}>{String(n + 1)}</div>;
+              })}
+            </div>
+          ))}
         </div>
       ) : null}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end' }}>
         <div style={{ display: 'flex', flexDirection: 'column' }}>
-          {d.showBalance ? <div style={{ display: 'flex', alignItems: 'baseline', fontFamily: family(c.design.font), fontWeight: 700, fontSize: 76 * k, lineHeight: 1 }}>{String(face.balance)}<div style={{ display: 'flex', fontSize: 28 * k, marginLeft: 12 * k }}>{unitLabel(face.balance, c.mode)}</div></div> : null}
-          {d.showName ? <div style={{ display: 'flex', fontSize: 28 * k, marginTop: 14 * k }}>{face.name}</div> : null}
+          {d.showBalance && !dots ? <div style={{ display: 'flex', alignItems: 'baseline', fontFamily: family(c.design.font), fontWeight: 700, fontSize: 105 * k, lineHeight: 1, letterSpacing: '-0.03em' }}>{String(face.balance)}<div style={{ display: 'flex', fontSize: 31 * k, marginLeft: 12 * k, fontWeight: 400, letterSpacing: 0 }}>{unitLabel(face.balance, c.mode)}</div></div> : null}
+          {d.showName ? <div style={{ display: 'flex', fontSize: 26 * k, marginTop: (dots ? 0 : 13) * k }}>{face.name}</div> : null}
         </div>
         {d.showProgress && next ? <div style={{ display: 'flex', fontSize: 24 * k, maxWidth: 300 * k, textAlign: 'right' }}>{`Ještě ${formatBalance(next.remaining, c.mode)}: ${next.name}`}</div> : null}
       </div>
@@ -249,8 +278,7 @@ function CardFaceView({ c, look, logo, face, w }: { c: ProgramConfig; look: Look
 
 export async function cardImage(c: ProgramConfig, face = sampleFor(c), width = 1000): Promise<Buffer> {
   const look = await cardLook(c, face.lifetime);
-  const k = width / 700;
-  const logo = await fitLogo(c.design.logo, 360 * k * c.design.card.logoSize, 84 * k * c.design.card.logoSize);
+  const logo = await cardLogoFor(c, look, width);
   return render(<div style={{ display: 'flex', width, height: Math.round(width / 1.586), fontFamily: 'hanken, hanken-ext' }}><CardFaceView c={c} look={look} logo={logo} face={face} w={width} /></div>, width, Math.round(width / 1.586), c.design.font);
 }
 
@@ -262,8 +290,8 @@ export async function pageImage(p: Pick<ProgramDoc, 'slug' | 'id'>, c: ProgramCo
   const m = device === 'mobile';
   const face = sampleFor(c);
   const cardW = m ? 660 : 560;
-  const k = cardW / 700;
-  const [look, cover, logo, cardLogo] = await Promise.all([cardLook(c, face.lifetime), assetUri(d.cover), fitLogo(d.logo, 300, 90), fitLogo(d.logo, 360 * k * d.card.logoSize, 84 * k * d.card.logoSize)]);
+  const look = await cardLook(c, face.lifetime);
+  const [cover, logo, cardLogo] = await Promise.all([assetUri(d.cover), fitLogo(d, d.colors.background, d.colors.text, 13600, 300, 96), cardLogoFor(c, look, cardW)]);
   const t = pageTexts(c);
   const items = [...describeAuto(c).map((r) => ({ a: r.name, b: r.text === r.name ? '' : r.text })), ...activeRewards(c).map((r) => ({ a: r.name, b: `${formatBalance(r.cost, c.mode)} · ${describeEffect(r.effect)}` }))].slice(0, m ? 4 : 4);
   const soft = mix(d.colors.text, d.colors.background, 0.3);
@@ -274,7 +302,7 @@ export async function pageImage(p: Pick<ProgramDoc, 'slug' | 'id'>, c: ProgramCo
       <div style={{ display: 'flex', padding: m ? '40px 60px 0' : '40px 100px 0' }}><Mark logo={logo} name={c.name} size={70} maxWidth={500} color={d.colors.text} font={d.font} /></div>
       <div style={{ display: 'flex', flexDirection: m ? 'column' : 'row', alignItems: m ? 'flex-start' : 'center', justifyContent: 'space-between', padding: m ? '44px 60px' : '40px 100px', gap: 50 }}>
         <div style={{ display: 'flex', flexDirection: 'column', maxWidth: m ? 660 : 620 }}>
-          <div style={{ display: 'flex', fontFamily: family(d.font), fontWeight: 700, fontSize: m ? 62 : 64, lineHeight: 1.08 }}>{t.headline}</div>
+          <div style={{ display: 'flex', fontFamily: family(d.font), fontWeight: 700, fontSize: m ? 78 : 70, lineHeight: 1.03, letterSpacing: '-0.035em' }}>{t.headline}</div>
           <div style={{ display: 'flex', fontSize: 30, lineHeight: 1.45, marginTop: 24, color: soft }}>{t.welcome}</div>
           <div style={{ display: 'flex', marginTop: 34 }}><div style={{ display: 'flex', backgroundColor: d.colors.primary, color: readableOn(d.colors.primary), fontWeight: 700, fontSize: 30, padding: '24px 44px', borderRadius: 20 }}>{t.cta}</div></div>
         </div>
@@ -296,7 +324,7 @@ export async function walletImage(p: Pick<ProgramDoc, 'slug' | 'id'>, c: Program
   const w = c.design.wallet;
   const face = sampleFor(c);
   const strip = (await assetUri(c.design.strip)) ?? (await assetUri(c.design.cover));
-  const logo = await fitLogo(c.design.logo, 320, 90);
+  const logo = await fitLogo(c.design, w.background, w.foreground, 15000, 320, 90);
   const field = (label: string, value: string) => (
     <div style={{ display: 'flex', flexDirection: 'column' }}>
       <div style={{ display: 'flex', fontSize: 20, color: w.label, fontWeight: 700 }}>{label.toUpperCase()}</div>
@@ -331,19 +359,18 @@ export async function walletImage(p: Pick<ProgramDoc, 'slug' | 'id'>, c: Program
 /** Náhled odkazu ve WhatsAppu a na sítích. */
 export async function ogImage(c: ProgramConfig | null): Promise<Buffer> {
   if (!c) return render(
-    <div style={{ width: 1200, height: 630, display: 'flex', flexDirection: 'column', justifyContent: 'center', padding: 90, backgroundColor: '#2242B8', color: '#fff', fontFamily: 'hanken, hanken-ext' }}>
-      <div style={{ display: 'flex', fontFamily: family('corben'), fontWeight: 700, fontSize: 84, lineHeight: 1.05 }}>Věrnostní karty v telefonu</div>
+    <div style={{ width: 1200, height: 630, display: 'flex', flexDirection: 'column', justifyContent: 'center', padding: 90, backgroundColor: '#17191C', color: '#fff', fontFamily: 'hanken, hanken-ext' }}>
+      <div style={{ display: 'flex', fontFamily: family('hanken'), fontWeight: 700, fontSize: 84, lineHeight: 1.05 }}>Věrnostní karty v telefonu</div>
       <div style={{ display: 'flex', fontSize: 34, marginTop: 28 }}>Jeden účet pro všechny vaše obchody. Účtárna.</div>
-    </div>, 1200, 630, 'corben');
+    </div>, 1200, 630, 'hanken');
   const d = c.design;
   const look = await cardLook(c, 0);
-  const k = 540 / 700;
-  const [logo, cardLogo] = await Promise.all([fitLogo(d.logo, 360, 110), fitLogo(d.logo, 360 * k, 84 * k)]);
+  const [logo, cardLogo] = await Promise.all([fitLogo(d, d.colors.background, d.colors.text, 22000, 360, 110), cardLogoFor(c, look, 540)]);
   return render(
     <div style={{ width: 1200, height: 630, display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 64px', backgroundColor: d.colors.background, color: d.colors.text, fontFamily: 'hanken, hanken-ext' }}>
       <div style={{ display: 'flex', flexDirection: 'column', width: 480 }}>
         <Mark logo={logo} name={c.name} size={90} maxWidth={460} color={d.colors.text} font={d.font} />
-        <div style={{ display: 'flex', fontFamily: family(d.font), fontWeight: 700, fontSize: 50, lineHeight: 1.1, marginTop: 34 }}>{pageTexts(c).headline}</div>
+        <div style={{ display: 'flex', fontFamily: family(d.font), fontWeight: 700, fontSize: 60, lineHeight: 1.05, letterSpacing: '-0.035em', marginTop: 34 }}>{pageTexts(c).headline}</div>
       </div>
       <CardFaceView c={c} look={look} logo={cardLogo} face={{ ...sampleFor(c), name: '' }} w={540} />
     </div>, 1200, 630, d.font);
@@ -351,18 +378,21 @@ export async function ogImage(c: ProgramConfig | null): Promise<Buffer> {
 
 /** Ikona PWA: ikona nebo logo na barvě karty, jinak iniciála. */
 export async function iconImage(c: ProgramConfig | null, size: number): Promise<Buffer> {
-  const bg = c?.design.card.bg.color ?? '#2242B8';
+  const bg = c?.design.card.bg.color ?? '#17191C';
   const a = c ? await readAsset(c.design.icon ?? c.design.logo ?? '') : null;
   if (a) {
-    const inner = Math.round(size * (c!.design.icon ? 0.86 : 0.7));
-    const logo = await sharp(a.data).resize(inner, inner, { fit: 'inside' }).png().toBuffer();
-    // Tmavé logo na tmavé kartě by zmizelo – pak je podklad bílý.
+    const own = !!c!.design.icon;
+    const inner = Math.round(size * (own ? 0.86 : 0.72));
+    // Logo, které by na barvě karty zaniklo, se přebarví nebo dostane vlastní podklad.
+    const fit = own ? null : await fitLogo(c!.design, bg, c!.design.card.text, size * size, inner, inner);
+    const src = fit ? Buffer.from(fit.src.split(',')[1], 'base64') : a.data;
+    const logo = await sharp(src).resize(inner, inner, { fit: 'inside' }).png().toBuffer();
     const { channels } = await sharp(logo).flatten({ background: bg }).stats();
     const flat = channels.slice(0, 3).every((ch) => ch.stdev < 14);
-    return sharp({ create: { width: size, height: size, channels: 3, background: flat ? '#ffffff' : bg } }).composite([{ input: logo, gravity: 'center' }]).png().toBuffer();
+    return sharp({ create: { width: size, height: size, channels: 3, background: fit?.plate?.color ?? (flat ? '#ffffff' : bg) } }).composite([{ input: logo, gravity: 'center' }]).png().toBuffer();
   }
   const letter = (c?.name ?? 'Ú').trim().charAt(0).toUpperCase() || 'V';
-  return render(<div style={{ width: size, height: size, display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: bg, color: readableOn(bg), fontFamily: family(c?.design.font ?? 'corben'), fontWeight: 700, fontSize: size * 0.58 }}>{letter}</div>, size, size, c?.design.font ?? 'corben');
+  return render(<div style={{ width: size, height: size, display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: bg, color: readableOn(bg), fontFamily: family(c?.design.font ?? 'hanken'), fontWeight: 700, fontSize: size * 0.58 }}>{letter}</div>, size, size, c?.design.font ?? 'hanken');
 }
 
 /* ————— Tisk QR ————— */
@@ -381,7 +411,7 @@ export async function posterBase(p: Pick<ProgramDoc, 'slug' | 'id'>, c: ProgramC
   const look = await cardLook(c, 0);
   const square = format === 'samolepka';
   const u = W / 100; // 1 % šířky
-  const logo = await fitLogo(d.logo, 56 * u, square ? 15 * u : 20 * u);
+  const logo = await fitLogo(d, cardBase(look.bg, look.text), look.text, (square ? 480 : 700) * u * u, 56 * u, square ? 14 * u : 20 * u);
   const qrSize = Math.round((square ? 46 : 56) * u);
   const qrX = (W - qrSize) / 2;
   const qrY = Math.round(square ? 25 * u : H * 0.385);

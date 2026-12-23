@@ -126,7 +126,7 @@ export function CardScreen({ card: initial, program: p, me, isNew }: { card: Cus
             </nav>
           ) : null}
           {offline ? <p className="sm" role="status" style={{ marginBottom: 12 }}><b>{t.offline}</b></p> : null}
-          <div className="sleeve-in in">
+          <div className="in">
             <Tilt intensity={anim}><CardView p={p} face={faceOf(card, lang, t, shown)} fresh={fresh}>{gain ? <span className="plus-pop" key={card.updatedAt} aria-hidden="true">{gain > 0 ? '+' : '−'}{Math.abs(gain)}</span> : null}</CardView></Tilt>
             {card.status === 'blocked' ? <div className="tear"><p><b>{t.blocked}</b></p></div> : <CodePanel number={card.number} qr={card.qr} dynamic={card.dynamicQr} slug={p.slug} live={!offline} />}
           </div>
@@ -141,7 +141,7 @@ export function CardScreen({ card: initial, program: p, me, isNew }: { card: Cus
 
           {ready.length ? (
             <section className="stack"><h2>{t.readyTitle}</h2>
-              <div className="kupony" style={{ gridTemplateColumns: '1fr' }}>{ready.map((r) => <article key={r.id} className="kupon ready"><div className="kupon-l"><b className="num">{r.cost}</b>{unit(r.cost, p.mode, lang)}</div><div className="kupon-r"><h3>{r.name}</h3><p className="sm">{t.readyHint}</p></div></article>)}</div>
+              <div className="kupony" style={{ gridTemplateColumns: '1fr' }}>{ready.map((r) => <article key={r.id} className="kupon ready"><span className="chip num">{amount(r.cost, p.mode, lang)}</span><h3>{r.name}</h3><p className="sm">{t.readyHint}</p></article>)}</div>
             </section>
           ) : null}
           {card.next ? (

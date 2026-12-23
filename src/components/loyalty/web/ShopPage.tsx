@@ -23,6 +23,13 @@ export function sampleFace(p: PublicProgram, lang: 'cs' | 'en'): CardFaceData {
   return { name: DICT[lang].namePh, balance, unitLabel: unit(balance, p.mode, lang), tierId: null, tierName: null, next: next ? DICT[lang].toReward(amount(next.cost - balance, p.mode, lang), next.name) : null };
 }
 
+/** „5. kus: sleva 50 %“ → štítek „5. kus“ a nadpis „Sleva 50 %“. Vlastní název obchodu zůstává nadpisem. */
+function ruleParts(r: PublicProgram['rules'][number]) {
+  const m = /^(\d+\. [^\s:]+|(?:Item|Purchase) no\. \d+):? (.+)$/.exec(r.text);
+  const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+  return { chip: m ? m[1] : r.at > 1 ? `${r.at}×` : '', title: m && r.name === r.text ? cap(m[2]) : cap(r.name), note: r.text === r.name ? '' : m ? cap(m[2]) : r.text };
+}
+
 const when = (r: PublicProgram['rules'][number], lang: 'cs' | 'en') => {
   const t = DICT[lang];
   const out: string[] = [];
@@ -38,25 +45,23 @@ export function Coupons({ p, lang, ready = [] }: { p: PublicProgram; lang: 'cs' 
     <>
       {p.rules.length ? (
         <div className="kupony">
-          {p.rules.map((r) => (
+          {p.rules.map((r) => { const x = ruleParts(r); return (
             <article key={r.id} className="kupon">
-              <div className="kupon-l"><b className="num">{r.at}.</b></div>
-              <div className="kupon-r"><h3>{r.text === r.name ? r.name.replace(/^\d+\. (.)/, (_, c: string) => c.toUpperCase()) : r.name}</h3>{r.text !== r.name ? <p className="sm">{r.text}</p> : null}{when(r, lang) ? <p className="sm">{when(r, lang)}</p> : null}</div>
+              {x.chip ? <span className="chip num">{x.chip}</span> : null}
+              <h3>{x.title}</h3>{x.note ? <p className="sm">{x.note}</p> : null}{when(r, lang) ? <p className="sm">{when(r, lang)}</p> : null}
             </article>
-          ))}
+          ); })}
         </div>
       ) : null}
       {p.rewards.length ? (
         <div className="kupony">
           {p.rewards.map((r) => (
             <article key={r.id} className={`kupon${ready.includes(r.id) ? ' ready' : ''}`}>
-              <div className="kupon-l"><b className="num">{r.cost.toLocaleString(t.locale)}</b>{unit(r.cost, p.mode, lang)}</div>
-              <div className="kupon-r">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                {r.image ? <img src={asset(r.image, true)} alt="" loading="lazy" /> : null}
-                <h3>{r.name}</h3>
-                <p className="sm">{ready.includes(r.id) ? t.ready : r.description || r.text}</p>
-              </div>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              {r.image ? <img src={asset(r.image, true)} alt="" loading="lazy" /> : null}
+              <span className="chip num">{amount(r.cost, p.mode, lang)}</span>
+              <h3>{r.name}</h3>
+              {ready.includes(r.id) ? <p className="sm">{t.ready}</p> : r.description || r.text.toLowerCase() !== r.name.toLowerCase() ? <p className="sm">{r.description || r.text}</p> : null}
             </article>
           ))}
         </div>
@@ -109,13 +114,13 @@ export function ShopPage({ p, base, lang, hasCard, store }: Props) {
           {store ? <p><b>{store.name}</b>{store.address ? <><br />{store.address}</> : null}</p> : null}
           {!p.running ? <p role="status"><b>{t.programOff}.</b> {t.programOffText}</p> : p.endsAt ? <p role="status"><b>{t.programEnding(day(p.endsAt, lang))}</b></p> : null}
         </div>
-        <div className="sleeve">
-          <div className="sleeve-card"><Tilt intensity={animOf(p.design)}><CardView p={p} face={sampleFace(p, lang)} /></Tilt></div>
-          <div className="pocket">
+        <div className="stage">
+          <div className="stage-card"><Tilt intensity={animOf(p.design)}><CardView p={p} face={sampleFace(p, lang)} /></Tilt></div>
+        </div>
+        <div className="hero-cta in">
             {hasCard ? <Link className="btn" href={`${root}/karta`}>{t.myCard}</Link>
-              : p.accepts ? <><Link className="btn" href={register}>{p.texts.cta}</Link><br /><Link className="lnk" href={`${base}/prihlaseni?next=/${p.slug}/karta`}>{t.haveCard} {t.signIn}</Link></>
+              : p.accepts ? <><Link className="btn" href={register}>{p.texts.cta}</Link><Link className="lnk" href={`${base}/prihlaseni?next=/${p.slug}/karta`}><span className="mut">{t.haveCard}</span> {t.signIn}</Link></>
                 : <Link className="btn" href={`${base}/prihlaseni?next=/${p.slug}/karta`}>{t.signIn}</Link>}
-          </div>
         </div>
       </div></section>
     ),

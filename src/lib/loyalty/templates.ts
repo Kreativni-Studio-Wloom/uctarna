@@ -1,6 +1,5 @@
 import { designSchema, mergeConfig, type Design, type FontId } from './config';
 import type { Pattern } from './pattern';
-import { ensureContrast, luminance, mix, readableOn } from './colors';
 
 /* Hotové vzhledy, ze kterých podnik vyjde. Loga, texty a kontakty šablona nemění. */
 
@@ -14,15 +13,15 @@ interface TemplateDef {
 }
 
 export const TEMPLATES: TemplateDef[] = [
-  { id: 'kavarna', name: 'Kavárna', hint: 'Smaltovaný hrnek: modrá a žlutá', font: 'corben', colors: { primary: '#2242B8', background: '#E9EDF8', text: '#121A3A', surface: '#FFFFFF' }, card: { type: 'color', color: '#2242B8', color2: '#17308F', angle: 135, text: '#FFFFFF', accent: '#FFD34E', pattern: 'check' } },
-  { id: 'pekarna', name: 'Pekárna', hint: 'Markýza nad výlohou: máslová a červená', font: 'corben', colors: { primary: '#B4261A', background: '#FFFFFF', text: '#2C130C', surface: '#FFF3C9' }, card: { type: 'color', color: '#F7C948', color2: '#E9B52B', angle: 135, text: '#3A1609', accent: '#B4261A', pattern: 'stripes' } },
-  { id: 'bistro', name: 'Bistro', hint: 'Ubrus a rajčata', font: 'barlow', colors: { primary: '#C22B1B', background: '#F4F2F1', text: '#211312', surface: '#FFFFFF' }, card: { type: 'color', color: '#C22B1B', color2: '#9E1F12', angle: 135, text: '#FFFFFF', accent: '#FFE9A8', pattern: 'check' } },
-  { id: 'papirnictvi', name: 'Papírnictví', hint: 'Papírová kartička a razítko', font: 'zilla', colors: { primary: '#1D5C45', background: '#EDEEEA', text: '#1A1C1B', surface: '#FFFFFF' }, card: { type: 'color', color: '#FBFBF7', color2: '#E9E9E1', angle: 135, text: '#1A1C1B', accent: '#1D5C45', pattern: 'guilloche' } },
-  { id: 'butik', name: 'Butik', hint: 'Lilková a růžová, členský průkaz', font: 'gloock', colors: { primary: '#4A1740', background: '#F5EEF4', text: '#2A0D25', surface: '#FFFFFF' }, card: { type: 'color', color: '#4A1740', color2: '#350F2E', angle: 135, text: '#FFE3F1', accent: '#F39AC2', pattern: 'guilloche' } },
-  { id: 'ryby', name: 'Rybárna a moře', hint: 'Zelenomodrá se šupinami', font: 'familjen', colors: { primary: '#0A5F63', background: '#E3F1F0', text: '#0A2B2D', surface: '#FFFFFF' }, card: { type: 'color', color: '#0A5F63', color2: '#08494D', angle: 135, text: '#FFFFFF', accent: '#FFB199', pattern: 'scales' } },
-  { id: 'kvetiny', name: 'Květiny', hint: 'Růžová a tmavě zelená', font: 'gloock', colors: { primary: '#1F4A2C', background: '#FBEAF0', text: '#17301E', surface: '#FFFFFF' }, card: { type: 'color', color: '#F3B6CB', color2: '#EBA1BB', angle: 135, text: '#1B3A24', accent: '#1F4A2C', pattern: 'dots' } },
-  { id: 'farma', name: 'Farmářský obchod', hint: 'Ošatka a jablka', font: 'baloo', colors: { primary: '#2F6B1F', background: '#EFF4E4', text: '#1B2A12', surface: '#FFFFFF' }, card: { type: 'color', color: '#2F6B1F', color2: '#245517', angle: 135, text: '#FFFFFF', accent: '#FFC53D', pattern: 'weave' } },
-  { id: 'noc', name: 'Bar a noc', hint: 'Tmavě modrá s korálovou', font: 'barlow', colors: { primary: '#FF9B7A', background: '#12152B', text: '#F0F1FA', surface: '#1D2142' }, card: { type: 'color', color: '#2B3070', color2: '#1F2356', angle: 135, text: '#FFFFFF', accent: '#FF9B7A', pattern: 'rays' } },
+  { id: 'kavarna', name: 'Kavárna', hint: 'Espresso a smetana', font: 'hanken', colors: { primary: '#3B2418', background: '#FAF7F2', text: '#241710', surface: '#FFFFFF' }, card: { type: 'color', color: '#3B2418', color2: '#2B1910', angle: 135, text: '#FFF6E9', accent: '#F2C894', pattern: 'none' } },
+  { id: 'pekarna', name: 'Pekárna', hint: 'Máslová a tmavá kůrka', font: 'hanken', colors: { primary: '#5A2E12', background: '#FFFBF2', text: '#2E1809', surface: '#FFFFFF' }, card: { type: 'color', color: '#FFD98A', color2: '#FBC765', angle: 135, text: '#41200B', accent: '#8A3D10', pattern: 'none' } },
+  { id: 'bistro', name: 'Bistro', hint: 'Rajčatová červená', font: 'familjen', colors: { primary: '#C5301D', background: '#FBF8F6', text: '#211312', surface: '#FFFFFF' }, card: { type: 'color', color: '#C5301D', color2: '#A32313', angle: 135, text: '#FFFFFF', accent: '#FFE3B8', pattern: 'none' } },
+  { id: 'papirnictvi', name: 'Papírnictví', hint: 'Bílá karta, zelená razítka', font: 'hanken', colors: { primary: '#1D5C45', background: '#F3F4F1', text: '#1A1C1B', surface: '#FFFFFF' }, card: { type: 'color', color: '#FFFFFF', color2: '#F1F2EC', angle: 135, text: '#1A1C1B', accent: '#1D5C45', pattern: 'none' } },
+  { id: 'butik', name: 'Butik', hint: 'Tmavá švestka a pudrová', font: 'gloock', colors: { primary: '#43203B', background: '#FBF7F9', text: '#2A1425', surface: '#FFFFFF' }, card: { type: 'color', color: '#43203B', color2: '#2F1429', angle: 135, text: '#FCEBF3', accent: '#F0B7CF', pattern: 'none' } },
+  { id: 'ryby', name: 'Rybárna a moře', hint: 'Hluboká mořská a lososová', font: 'familjen', colors: { primary: '#0B4F57', background: '#F3F9F9', text: '#0A2B2F', surface: '#FFFFFF' }, card: { type: 'color', color: '#0B4F57', color2: '#073A41', angle: 135, text: '#FFFFFF', accent: '#FFB79F', pattern: 'none' } },
+  { id: 'kvetiny', name: 'Květiny', hint: 'Růžová a listová zelená', font: 'gloock', colors: { primary: '#24492F', background: '#FDF8F9', text: '#1A3021', surface: '#FFFFFF' }, card: { type: 'color', color: '#F7CAD6', color2: '#F2B4C5', angle: 135, text: '#1D3B26', accent: '#24492F', pattern: 'none' } },
+  { id: 'farma', name: 'Farmářský obchod', hint: 'Olivová a krémová', font: 'hanken', colors: { primary: '#3D5224', background: '#F8F9F2', text: '#1F2912', surface: '#FFFFFF' }, card: { type: 'color', color: '#3D5224', color2: '#2C3C18', angle: 135, text: '#FBFAE9', accent: '#E5D98B', pattern: 'none' } },
+  { id: 'noc', name: 'Bar a noc', hint: 'Černá s korálovou', font: 'familjen', colors: { primary: '#FF9B7A', background: '#111215', text: '#F3F3F5', surface: '#1C1E23' }, card: { type: 'color', color: '#24262D', color2: '#17191E', angle: 135, text: '#FFFFFF', accent: '#FF9B7A', pattern: 'none' } },
 ];
 
 export function applyTemplate(design: Design, templateId: string): Design {
@@ -37,26 +36,6 @@ export function applyTemplate(design: Design, templateId: string): Design {
       card: { bg, text: t.card.text, accent: t.card.accent, pattern: t.card.pattern },
       gallery: { text: t.card.text, bg: null },
       wallet: { background: t.card.color, foreground: t.card.text, label: t.card.accent },
-    })
-  );
-}
-
-/** Vzhled z barev loga: nejvýraznější barva na kartu a tlačítka, světlý podklad stránky. */
-export function designFromPalette(design: Design, palette: string[]): Design {
-  const usable = palette.filter((c) => /^#[0-9A-F]{6}$/i.test(c));
-  if (!usable.length) return design;
-  const main = usable.find((c) => { const l = luminance(c); return l > 0.01 && l < 0.6; }) ?? usable[0];
-  const primary = luminance(main) > 0.25 ? mix(main, '#000000', 0.35) : main;
-  const second = usable.find((c) => c !== main && luminance(c) < 0.35) ?? mix(primary, '#000000', 0.3);
-  const text = readableOn(primary);
-  const accent = ensureContrast(usable.find((c) => c !== main && c !== second) ?? mix(primary, '#FFFFFF', 0.7), primary, 3);
-  return designSchema.parse(
-    mergeConfig(design, {
-      template: 'vlastni',
-      colors: { primary, background: mix(main, '#FFFFFF', 0.94), text: ensureContrast(mix(primary, '#000000', 0.6), '#FFFFFF', 7), surface: '#FFFFFF' },
-      card: { bg: { type: 'color', color: primary, color2: ensureContrast(second, text, 4.5), angle: 135 }, text, accent },
-      gallery: { text, bg: null },
-      wallet: { background: primary, foreground: text, label: accent },
     })
   );
 }

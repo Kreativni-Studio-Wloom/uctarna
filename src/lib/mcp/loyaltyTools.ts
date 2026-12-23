@@ -8,7 +8,8 @@ import { describeAuto, describeEffect, describeRule, evaluate, hasSlots, slotsOf
 import { checkDesign } from '@/lib/loyalty/colors';
 import { PATTERN_LABELS } from '@/lib/loyalty/pattern';
 import { programPrivacy, programTerms } from '@/lib/loyalty/terms';
-import { applyTemplate, designFromPalette, TEMPLATES } from '@/lib/loyalty/templates';
+import { applyTemplate, TEMPLATES } from '@/lib/loyalty/templates';
+import { designFromLogo, infoFromPalette } from '@/lib/loyalty/logo';
 import { programView, runAction } from '@/lib/loyalty/server/actions';
 import { ASSET_KINDS, assertAssets, assetInfo, readAsset } from '@/lib/loyalty/server/assets';
 import * as M from '@/lib/loyalty/server/campaigns';
@@ -481,7 +482,7 @@ export const LOYALTY_TOOLS = [
       if (!id) throw new ToolError('Nejdřív nahrajte logo přes loyalty_upload_asset.');
       await assertAssets(t.program.id, [id]);
       const info = (await assetInfo(id))!;
-      const design = designFromPalette(t.program.draft.design, info.palette);
+      const design = designFromLogo({ ...t.program.draft.design, ...(id === t.program.draft.design.logo && info.logo ? { logoInfo: info.logo } : {}) }, info.logo ?? infoFromPalette(info.palette));
       const r = await change(ctx, t, { design }, a.confirmed, { detail: 'Barvy podle loga', extra: async (n) => ({ palette: info.palette, suggested: { colors: design.colors, card: { bg: design.card.bg, text: design.card.text, accent: design.card.accent } }, designIssues: await designIssues(t.program, n) }) });
       return new ToolOutput(r, [await lite(await cardImage({ ...t.program.draft, design }))]);
     },

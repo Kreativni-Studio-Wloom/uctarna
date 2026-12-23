@@ -30,9 +30,9 @@ export default async function Home() {
           <div className="hero-txt in">
             <h1>{t.homeTitle}</h1>
             <p>{t.homeText}</p>
-            <p><Link className="btn" href={`${base}/${user ? 'moje-karty' : 'prihlaseni'}`}>{user ? t.myCards : t.signIn}</Link></p>
           </div>
-          <div className="fan" aria-hidden="true">{cards.map((c) => <div key={c.id} style={{ ['--hf' as string]: `vk-${c.design.font},vk-hanken,sans-serif` }}><CardView p={c} face={{ ...sampleFace(c, lang), next: null }} /></div>)}</div>
+          <div className="hero-cta in"><Link className="btn" href={`${base}/${user ? 'moje-karty' : 'prihlaseni'}`}>{user ? t.myCards : t.signIn}</Link></div>
+          <div className="stage fan" aria-hidden="true">{cards.map((c) => <div key={c.id} style={{ ['--hf' as string]: `vk-${c.design.font},vk-hanken,sans-serif` }}><CardView p={c} face={{ ...sampleFace(c, lang), next: null }} /></div>)}</div>
         </div></section>
         <section className="sec"><div className="wrap"><h2>{t.findShop}</h2><ShopSearch /></div></section>
         <section className="sec"><div className="wrap"><h2>{t.homeShops}</h2><p>{t.homeShopsText} <a href="https://uctarna.eu"><b>{t.homeShopsCta}</b></a></p></div></section>

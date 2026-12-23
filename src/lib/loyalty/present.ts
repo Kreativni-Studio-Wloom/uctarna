@@ -45,7 +45,7 @@ export function presentProgram(p: ProgramFacts, c: ProgramConfig, lang: Lang = '
   const today = pragueParts(new Date()).day;
   return {
     ...p, name: c.name, mode: c.mode,
-    design: { colors: d.colors, font: d.font, card: d.card, logo: d.logo, icon: d.icon, cover: d.cover, blocks: d.blocks, faq: d.faq, contact: d.contact, animations: d.animations },
+    design: { colors: d.colors, font: d.font, card: d.card, logo: d.logo, logoInfo: d.logoInfo, icon: d.icon, cover: d.cover, blocks: d.blocks, faq: d.faq, contact: d.contact, animations: d.animations },
     texts: pageTexts(c, lang), stampsGoal: c.stamps.goal, slots: slotLabels(c, lang), expiryMonths: c.expiryMonths, dynamicQr: c.dynamicQr,
     welcome: c.welcome.amount > 0 ? c.welcome : null, birthday: c.birthday.enabled ? c.birthday.bonus : 0, referral: c.referral.enabled ? c.referral.bonus : 0,
     rules: describeAuto(c, lang).filter(({ rule: r }) => r.source !== 'tier' && (!r.validTo || r.validTo >= today)).map(({ id, at, name, text, rule: r }) => ({ id, at, name, text, validFrom: r.validFrom, validTo: r.validTo, days: r.days, hours: r.hours })),

@@ -6,7 +6,8 @@ import '@/app/(karty)/pisma.css';
 import { BLOCK_LABELS, FONT_LABELS, FONTS, type Background, type Design as D, type ProgramConfig } from '@/lib/loyalty/config';
 import { checkDesign } from '@/lib/loyalty/colors';
 import { PATTERN_LABELS, PATTERNS } from '@/lib/loyalty/pattern';
-import { applyTemplate, designFromPalette, TEMPLATES } from '@/lib/loyalty/templates';
+import { designFromLogo, infoFromPalette } from '@/lib/loyalty/logo';
+import { applyTemplate, TEMPLATES } from '@/lib/loyalty/templates';
 import type { AssetMeta } from '@/lib/loyalty/server/assets';
 import { useAdmin } from './data';
 import { Frame, MiniCard, ServerImage } from './Preview';
@@ -37,14 +38,22 @@ export function Templates({ cols = 'grid-cols-2 sm:grid-cols-3' }: { cols?: stri
     </div>
   );
 }
+/** Po nahrání loga se podle něj rovnou nastaví celý vzhled; jedním klepnutím jde vrátit předchozí. */
 export function LogoField() {
   const { d, set, setLogo, logo, change } = useDesign();
-  const [offer, setOffer] = useState<AssetMeta | null>(null);
-  const palette = (offer ?? logo)?.palette ?? [];
+  const [before, setBefore] = useState<D | null>(null);
+  const palette = d.logoInfo?.colors.map((x) => x.c) ?? logo?.palette ?? [];
+  const adapt = (a: Pick<AssetMeta, 'logo' | 'palette'>) => { setBefore(d); change((c) => ({ ...c, design: designFromLogo({ ...c.design, ...(a.logo ? { logoInfo: a.logo } : {}) }, a.logo ?? infoFromPalette(a.palette)) })); };
+  const undo = () => { if (!before) return; const { font, template, colors, card, gallery, wallet } = before; change((c) => ({ ...c, design: { ...c.design, font, template, colors, card, gallery, wallet } })); setBefore(null); };
   return (
     <div>
-      <ImageField label="Logo" hint="PNG, SVG nebo JPG. Nejlépe s průhledným pozadím." kind="logo" value={d.logo} onRemove={() => { set({ logo: null }); setLogo(null); setOffer(null); }} onUploaded={(a) => { setLogo(a); setOffer(a); }} />
-      {d.logo && palette.length ? <div className="flex flex-wrap items-center gap-3 py-1"><span className="flex">{palette.slice(0, 5).map((c) => <span key={c} className="w-6 h-6 border border-black/10" style={{ background: c }} />)}</span><Btn onClick={() => { change((c) => ({ ...c, design: designFromPalette(c.design, palette) })); setOffer(null); }}>Použít barvy z loga</Btn></div> : null}
+      <ImageField label="Logo" hint="PNG, SVG nebo JPG. Barvy karty se mu přizpůsobí." kind="logo" value={d.logo} onRemove={() => { set({ logo: null, logoInfo: null }); setLogo(null); setBefore(null); }} onUploaded={(a) => { setLogo(a); adapt(a); }} />
+      {d.logo && palette.length ? (
+        <div className="flex flex-wrap items-center gap-3 py-1">
+          <span className="flex -space-x-1.5" aria-hidden>{palette.slice(0, 5).map((c) => <span key={c} className="w-7 h-7 rounded-full border-2 border-white dark:border-gray-800 shadow-sm" style={{ background: c }} />)}</span>
+          {before ? <><span className="text-sm text-gray-700 dark:text-gray-300" role="status">Vzhled je podle loga.</span><Btn tone="text" onClick={undo}>Vrátit předchozí</Btn></> : <Btn disabled={!logo && !d.logoInfo} onClick={() => adapt(logo ?? { logo: d.logoInfo ?? undefined, palette })}>Přizpůsobit vzhled logu</Btn>}
+        </div>
+      ) : null}
     </div>
   );
 }

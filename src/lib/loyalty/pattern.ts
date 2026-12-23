@@ -49,5 +49,7 @@ export const patternSvg = (p: Pattern, ink: string, w = W, h = H): string =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid slice">${shapes(p, ink)}</svg>`;
 export const patternUri = (p: Pattern, ink: string, w?: number, h?: number) => (p === 'none' ? null : `data:image/svg+xml;utf8,${encodeURIComponent(patternSvg(p, ink, w, h))}`);
 
-/** Natočení otisku razítka: každé políčko trochu jinak, ale pokaždé stejně. */
-export const stampTurn = (i: number) => [-11, 6, -4, 13, -8, 9, -14, 3, 11, -6][i % 10];
+/** Fajfka v razítku, když podnik nemá vlastní ikonu (viewBox 24 × 24). */
+export const CHECK = 'M5.5 12.6l4.3 4.3 8.7-9.4';
+/** Natočení ikony v razítku: každé políčko nepatrně jinak, ale pokaždé stejně. */
+export const stampTurn = (i: number) => [-7, 4, -3, 8, -5, 6, -8, 2, 7, -4][i % 10];

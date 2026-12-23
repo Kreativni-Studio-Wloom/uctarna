@@ -131,6 +131,8 @@ export async function updateDraft(p: ProgramDoc, patch: unknown, actor: Actor, o
     const cur = hydrate((await t.get(programRef(p.id))).data() as ProgramDoc);
     if (opts.rev !== undefined && opts.rev !== cur.draftRev) throw new HttpError(409, 'draft_changed', 'Nastavení mezitím někdo změnil. Načtěte stránku znovu.');
     const draft = parseConfig(opts.replace ? patch : mergeConfig(cur.draft, patch));
+    // Logo vyměněné jen podle ID (MCP): rozbor barev musí patřit k novému obrázku.
+    if (draft.design.logo !== cur.draft.design.logo && JSON.stringify(draft.design.logoInfo) === JSON.stringify(cur.draft.design.logoInfo)) draft.design.logoInfo = (await (await import('./assets')).assetInfo(draft.design.logo))?.logo ?? null;
     const doc: ProgramDoc = { ...cur, draft, draftRev: cur.draftRev + 1, updatedAt: nowIso() };
     t.update(programRef(p.id), { draft: compact(draft), draftRev: doc.draftRev, updatedAt: doc.updatedAt });
     // Editor ukládá průběžně; do historie jdou jen změny s popisem (pravidla, odměny, MCP).

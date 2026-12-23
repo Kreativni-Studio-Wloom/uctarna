@@ -4,7 +4,8 @@ import type { PublicProgram } from '@/lib/loyalty/present';
 import { DICT } from './i18n';
 import { LangSwitch } from './LangSwitch';
 import { Report } from './Report';
-import { animOf, asset, isDark, themeVars } from './theme';
+import { Logo } from './Logo';
+import { animOf, isDark, themeVars } from './theme';
 
 export interface PageProps { base: string; lang: 'cs' | 'en' }
 
@@ -14,8 +15,7 @@ export function Frame({ p, children }: { p?: PublicProgram | null; children: Rea
 }
 export function Brand({ p, base, lang }: PageProps & { p?: PublicProgram | null }) {
   if (!p) return <Link className="brand" href={base || '/'}>{DICT[lang].home}</Link>;
-  // eslint-disable-next-line @next/next/no-img-element
-  return <Link className="brand" href={`${base}/${p.slug}`}>{p.design.logo ? <img src={asset(p.design.logo, true)} alt={p.name} /> : p.name}</Link>;
+  return <Link className="brand" href={`${base}/${p.slug}`}>{p.design.logo ? <Logo p={p} on={p.design.colors.background} ink={p.design.colors.text} unit="px" area={3400} maxW={150} maxH={48} /> : p.name}</Link>;
 }
 export function Top({ p, base, lang, signedIn, hasCard, next }: PageProps & { p?: PublicProgram | null; signedIn: boolean; hasCard?: boolean; next?: string }) {
   const t = DICT[lang];

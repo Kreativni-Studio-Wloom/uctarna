@@ -2,7 +2,8 @@ import 'server-only';
 import { z, type ZodTypeAny } from 'zod';
 import { db as fdb, auditCol, cardsCol, compact, HttpError, storeDoc, type Actor, type CardDoc, type ProgramDoc } from './core';
 import { formatBalance, mergeConfig, rewardSchema, ruleSchema, tierSchema, type ProgramConfig } from '../config';
-import { applyTemplate, designFromPalette, TEMPLATES } from '../templates';
+import { applyTemplate, TEMPLATES } from '../templates';
+import { designFromLogo, infoFromPalette } from '../logo';
 import { describeRule, type EngineLine } from '../engine';
 import * as P from './programs';
 import * as C from './cards';
@@ -142,7 +143,7 @@ export const ACTIONS = {
   'design.palette': def({ schema: z.object({ assetId: id.optional(), apply: z.boolean().default(false) }), write: true, run: async (ctx, a) => {
     const info = await assetInfo(a.assetId ?? ctx.program.draft.design.logo);
     if (!info) throw new HttpError(400, 'no_logo', 'Nejdřív nahrajte logo.');
-    const suggested = designFromPalette(ctx.program.draft.design, info.palette);
+    const suggested = designFromLogo({ ...ctx.program.draft.design, ...(info.id === ctx.program.draft.design.logo && info.logo ? { logoInfo: info.logo } : {}) }, info.logo ?? infoFromPalette(info.palette));
     if (a.apply) return { palette: info.palette, program: programView(await save(ctx, { design: suggested })) };
     return { palette: info.palette, suggested: { colors: suggested.colors, card: suggested.card, wallet: suggested.wallet } };
   } }),
@@ -150,7 +151,7 @@ export const ACTIONS = {
     if (!a.base64 === !a.url) throw new HttpError(400, 'bad_input', 'Pošlete buď base64, nebo url obrázku.');
     const buf = a.base64 ? Buffer.from(a.base64.replace(/^data:[^,]+,/, ''), 'base64') : await fetchImage(a.url!);
     const asset = await saveAsset(ctx.program.id, buf, a, ctx.actor);
-    const patch = !a.use ? null : { logo: { design: { logo: asset.id } }, icon: { design: { icon: asset.id } }, cover: { design: { cover: asset.id } }, strip: { design: { strip: asset.id } }, card: { design: { card: { bg: { type: 'image', image: asset.id } } } }, gallery: { design: { gallery: { bg: { ...(ctx.program.draft.design.gallery.bg ?? ctx.program.draft.design.card.bg), type: 'image', image: asset.id } } } }, reward: null }[a.kind];
+    const patch = !a.use ? null : { logo: { design: { logo: asset.id, logoInfo: asset.logo ?? null } }, icon: { design: { icon: asset.id } }, cover: { design: { cover: asset.id } }, strip: { design: { strip: asset.id } }, card: { design: { card: { bg: { type: 'image', image: asset.id } } } }, gallery: { design: { gallery: { bg: { ...(ctx.program.draft.design.gallery.bg ?? ctx.program.draft.design.card.bg), type: 'image', image: asset.id } } } }, reward: null }[a.kind];
     return { asset, ...(patch ? { program: programView(await save(ctx, patch)) } : {}) };
   } }),
 

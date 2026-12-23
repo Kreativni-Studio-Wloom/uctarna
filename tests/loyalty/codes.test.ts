@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { code128Modules, dynamicQr, ean13Modules, generateCardNumber, generateToken, isCardNumber, parseLoyaltyCode, signToLetters, staticQr } from '@/lib/loyalty/codes';
 import { slugAlternatives, slugify, slugProblem, cityFromAddress } from '@/lib/loyalty/slug';
 import { checkDesign, contrast, ensureContrast } from '@/lib/loyalty/colors';
-import { applyTemplate, designFromPalette, TEMPLATES } from '@/lib/loyalty/templates';
+import { applyTemplate, TEMPLATES } from '@/lib/loyalty/templates';
+import { cutBackground, designFromLogo, infoFromPalette, logoColors, logoOn, plainBackground } from '@/lib/loyalty/logo';
 import { designSchema } from '@/lib/loyalty/config';
 
 describe('kód karty', () => {
@@ -63,7 +64,28 @@ describe('vzhled', () => {
   });
   it('vzhled z palety loga nemá chyby', () => {
     for (const p of [['#FF6600', '#222222'], ['#F5D000'], ['#0A7D4B', '#F2E205', '#FFFFFF']]) {
-      expect(checkDesign(designFromPalette(designSchema.parse({}), p)).filter((i) => i.level === 'error')).toEqual([]);
+      expect(checkDesign(designFromLogo(designSchema.parse({}), infoFromPalette(p))).filter((i) => i.level === 'error')).toEqual([]);
     }
+  });
+  it('pozadí zmizí i uvnitř písmene a logo na kartě ve stejné barvě zůstane vidět', () => {
+    // Zelené „o“ na krémové: kruh s dírou uprostřed.
+    const n = 60, d = new Uint8ClampedArray(n * n * 4);
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const r = Math.hypot(x - 29.5, y - 29.5); d.set(r < 25 && r > 11 ? [35, 101, 51, 255] : [254, 251, 221, 255], (y * n + x) * 4); }
+    const bg = plainBackground(d, n, n)!;
+    expect(bg).toEqual([254, 251, 221]);
+    cutBackground(d, n, n, bg);
+    const alpha = (x: number, y: number) => d[(y * n + x) * 4 + 3];
+    expect([alpha(0, 0), alpha(30, 30), alpha(30, 12)]).toEqual([0, 0, 255]);
+    const info = { colors: logoColors(d), opaque: false, bg: '#FEFBDD', w: n, h: n };
+    expect(info.colors).toEqual([{ c: '#236533', n: 1 }]);
+    const design = designFromLogo(designSchema.parse({}), info);
+    expect(design.card.bg.color).toBe('#236533');
+    expect(logoOn(info, design.card.bg.color, design.card.text)).toEqual({ as: 'mono', ink: '#FEFBDD' });
+    expect(logoOn(info, '#FFFFFF', '#000000')).toEqual({ as: 'original' });
+  });
+  it('pestré logo na nevhodné barvě dostane destičku, vlastní návrh ho ukáže v původních barvách', () => {
+    const info = { colors: [{ c: '#D62828', n: 0.5 }, { c: '#1D3557', n: 0.5 }], opaque: false, bg: null, w: 100, h: 40 };
+    expect(logoOn(info, '#D62828', '#FFFFFF').as).toBe('plate');
+    expect(logoOn(info, designFromLogo(designSchema.parse({}), info).card.bg.color, '#000000').as).toBe('original');
   });
 });
