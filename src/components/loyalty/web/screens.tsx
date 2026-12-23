@@ -24,7 +24,6 @@ export function LoginGate({ next, slug, accepts }: { next: string; slug?: string
       <p>{t.loginLead}</p>
       <Login next={next} onDone={() => { router.replace(href(next)); router.refresh(); }} />
       {slug && accepts ? <p>{t.noCard} <Link href={href(`/${slug}/registrace`)}><b>{t.createCard}</b></Link></p> : null}
-      <p className="mut sm">{t.firmHint} <a href="https://uctarna.eu">uctarna.eu</a></p>
     </div></main>
   );
 }

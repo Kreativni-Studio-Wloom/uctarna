@@ -2,6 +2,8 @@ import type { NextConfig } from 'next'
 
 /** Zákaznické stránky věrnostních karet běží na vlastní doméně, soubory mají pod /vernostni. */
 const CARDS_HOST = 'vernostni.uctarna.eu'
+/** Domény pokladny (regulární výraz pro `has`). */
+const POS_HOSTS = '(www\\.)?uctarna\\.eu|uctarna\\.vercel\\.app'
 const LOYALTY_FONTS = ['./public/fonts/loyalty/*.woff']
 
 const nextConfig: NextConfig = {
@@ -27,6 +29,16 @@ const nextConfig: NextConfig = {
   },
   serverExternalPackages: ['sharp', 'web-push'],
 
+  // Karty zákazníků žijí jen na své doméně, na doméně pokladny se neotevřou.
+  // Výjimka je náhled v editoru karet: rámeček musí být ze stejné adresy jako administrace.
+  async redirects() {
+    const has = [{ type: 'host' as const, value: POS_HOSTS }]
+    return [
+      { source: '/vernostni', has, destination: `https://${CARDS_HOST}/`, permanent: false },
+      { source: '/vernostni/:path((?!nahled$|manifest\\.webmanifest$).+)', has, destination: `https://${CARDS_HOST}/:path`, permanent: false },
+    ]
+  },
+
   async rewrites() {
     const has = [{ type: 'host' as const, value: CARDS_HOST }]
     return {
@@ -36,7 +48,8 @@ const nextConfig: NextConfig = {
         // Až druhé: přepisy na sebe navazují a výsledek „/vernostni“ by první pravidlo přepsalo znovu.
         { source: '/', has, destination: '/vernostni' },
       ],
-      afterFiles: [],
+      // Prezentační stránka: čisté statické soubory v public/predstaveni, bez kódu pokladny i karet.
+      afterFiles: [{ source: '/predstaveni', destination: '/predstaveni/index.html' }],
       fallback: [],
     }
   },

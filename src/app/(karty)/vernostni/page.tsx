@@ -35,7 +35,7 @@ export default async function Home() {
           <div className="stage fan" aria-hidden="true">{cards.map((c) => <div key={c.id} style={{ ['--hf' as string]: `vk-${c.design.font},vk-hanken,sans-serif` }}><CardView p={c} face={{ ...sampleFace(c, lang), next: null }} /></div>)}</div>
         </div></section>
         <section className="sec"><div className="wrap"><h2>{t.findShop}</h2><ShopSearch /></div></section>
-        <section className="sec"><div className="wrap"><h2>{t.homeShops}</h2><p>{t.homeShopsText} <a href="https://uctarna.eu"><b>{t.homeShopsCta}</b></a></p></div></section>
+        <section className="sec"><div className="wrap"><h2>{t.homeShops}</h2><p>{t.homeShopsText} <a href="https://www.uctarna.eu/predstaveni"><b>{t.homeShopsCta}</b></a></p></div></section>
       </main>
       <Foot base={base} lang={lang} />
     </Frame>
