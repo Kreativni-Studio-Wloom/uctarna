@@ -248,7 +248,10 @@ describe.skipIf(!live)('věrnostní karty na serveru', { timeout: 30_000 }, asyn
     await runAction('slug.set', { slug: `bistro-${uid}` }, o);
     await runAction('program.update', { patch: { terms: { operator: { email: 'b@example.com' } } } }, o);
     await runAction('program.publish', { acceptAgreement: true }, o);
-    const a = await U.register(await prog(), null, { name: 'Petr', phone: '777 888 999', marketing: false, lang: 'cs', storeId: null });
+    const a = await U.register(await prog(), null, { name: 'Petr', email: `petr-${uid}@example.com`, marketing: false, lang: 'cs', storeId: null });
+    // Telefon místo e-mailu už nestačí, na webu ani na pokladně.
+    await expect(U.register(await prog(), null, { name: 'Petr', phone: '777 888 999', marketing: false, lang: 'cs', storeId: null } as never)).rejects.toThrow('Vyplňte e-mail');
+    await expect(act('customer.create', { name: 'Petr', phone: '777 888 999' })).rejects.toThrow();
     const b = await U.register((await P.getProgram(bid, true))!, (await U.getCustomer(a.customer.id))!, { name: '', marketing: false, lang: 'cs', storeId: null });
     expect(b.customer.id).toBe(a.customer.id);
     const list = (await runAction('customer.list', {}, o)).result as { rows: { id: string }[] };
@@ -340,7 +343,7 @@ describe.skipIf(!live)('věrnostní karty na serveru', { timeout: 30_000 }, asyn
     const pos = { uid, name: 'Pokladna', source: 'pos' as const };
     const p = await prog();
     const mail = `pokladna.${uid}@example.com`;
-    const create = async (email: string) => (await A.createAtTill({ program: p, actor: pos, events: [] } as never, { name: 'Iva', email, phone: '', initialBalance: 0, storeId: 's1', send: true } as never)) as unknown as { card?: { id: string }; customer?: { id: string } };
+    const create = async (email: string) => (await A.createAtTill({ program: p, actor: pos, events: [] } as never, { name: 'Iva', email, initialBalance: 0, storeId: 's1', send: true } as never)) as unknown as { card?: { id: string }; customer?: { id: string } };
     const first = await create(mail);
     const id = (first.card ?? first.customer)!.id;
     const buy = async (cardId: string) => {

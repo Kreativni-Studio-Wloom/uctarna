@@ -15,15 +15,13 @@ export function RegisterForm({ p, me, store, referral, claim, claimName, claimEm
   const { busy, error, run, api } = useAction();
   const [name, setName] = useState(claimName ?? '');
   const [email, setEmail] = useState(claimEmail ?? '');
-  const [phone, setPhone] = useState('');
-  const [byPhone, setByPhone] = useState(false);
   const [birthday, setBirthday] = useState('');
   const [terms, setTerms] = useState(false);
   const [age, setAge] = useState(false);
   const [marketing, setMarketing] = useState(false);
   const [hp, setHp] = useState('');
   const submit = () => run(async () => {
-    const r = await api<{ otpId: string | null }>('register', { slug: p.slug, name, email: byPhone ? '' : email, phone: byPhone ? phone : '', birthday: birthday || null, terms, age, marketing, lang, store, referral, claim, hp });
+    const r = await api<{ otpId: string | null }>('register', { slug: p.slug, name, email, birthday: birthday || null, terms, age, marketing, lang, store, referral, claim, hp });
     // Kód z e-mailu dokončí na kartě; do té doby karta normálně funguje.
     if (r.otpId) sessionStorage.setItem('uct-otp', JSON.stringify({ id: r.otpId, email }));
     router.replace(href(`/${p.slug}/karta?nova=1`));
@@ -34,17 +32,7 @@ export function RegisterForm({ p, me, store, referral, claim, claimName, claimEm
       {me?.name ? <p>{t.joinLead(me.name)}</p> : (
         <>
           <label className="field"><span>{t.name}</span><input required maxLength={80} autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} /></label>
-          {me ? null : byPhone ? (
-            <div>
-              <label className="field"><span>{t.phone}</span><input required type="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} /><small>{t.phoneHint}</small></label>
-              <button type="button" className="lnk sm" onClick={() => setByPhone(false)}>{t.useEmail}</button>
-            </div>
-          ) : (
-            <div>
-              <label className="field"><span>{t.email}</span><input required type="email" autoComplete="email" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} /><small>{t.emailHint}</small></label>
-              <button type="button" className="lnk sm" onClick={() => setByPhone(true)}>{t.usePhone}</button>
-            </div>
-          )}
+          {me ? null : <label className="field"><span>{t.email}</span><input required type="email" autoComplete="email" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} /><small>{t.emailHint}</small></label>}
           {p.birthday ? <label className="field"><span>{t.birthday}</span><input type="date" autoComplete="bday" value={birthday} onChange={(e) => setBirthday(e.target.value)} /><small>{t.birthdayHint(amount(p.birthday, p.mode, lang))}</small></label> : null}
         </>
       )}

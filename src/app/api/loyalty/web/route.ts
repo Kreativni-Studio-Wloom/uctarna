@@ -25,7 +25,7 @@ const schema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('history'), slug, before: z.string().max(40).optional() }),
   z.object({ action: z.literal('qr'), slug }),
   z.object({
-    action: z.literal('register'), slug, name: z.string().trim().max(80), email: z.union([z.literal(''), email]).default(''), phone: z.union([z.literal(''), z.string().trim().regex(/^\+?[\d\s()-]{9,20}$/, 'Zkontrolujte telefon')]).default(''), birthday: birthday.default(null),
+    action: z.literal('register'), slug, name: z.string().trim().max(80), email: z.union([z.literal(''), email]).default(''), birthday: birthday.default(null),
     terms: z.literal(true, { errorMap: () => ({ message: 'Potvrďte souhlas s podmínkami' }) }), age: z.literal(true, { errorMap: () => ({ message: 'Potvrďte věk' }) }), marketing: z.boolean().default(false), lang, store: z.string().max(60).optional(), referral: z.string().regex(/^[A-Za-z0-9]{10,40}$/).optional(), claim: z.string().regex(/^[A-Za-z0-9]{24}$/).optional(), hp: z.string().max(200).default(''),
   }),
   z.object({ action: z.literal('otp'), email, lang, next: z.string().max(200).optional() }),
@@ -37,7 +37,7 @@ const schema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('passkeyOptions') }),
   z.object({ action: z.literal('passkeySave'), challengeId: z.string().max(40), response: z.record(z.unknown()), name: z.string().max(60).default('') }),
   z.object({ action: z.literal('passkeyRemove'), id: z.string().max(1000) }),
-  z.object({ action: z.literal('profile'), name: z.string().trim().min(1, 'Vyplňte jméno').max(80).optional(), phone: z.union([z.literal(''), z.string().trim().regex(/^\+?[\d\s()-]{9,20}$/, 'Zkontrolujte telefon')]).optional(), birthday: birthday.optional(), lang: z.enum(['cs', 'en']).optional() }),
+  z.object({ action: z.literal('profile'), name: z.string().trim().min(1, 'Vyplňte jméno').max(80).optional(), phone: z.literal('').optional(), birthday: birthday.optional(), lang: z.enum(['cs', 'en']).optional() }),
   z.object({ action: z.literal('marketing'), slug, granted: z.boolean() }),
   z.object({ action: z.literal('leave'), slug }),
   z.object({ action: z.literal('push'), endpoint: z.string().url().max(1000), keys: z.object({ p256dh: z.string().max(200), auth: z.string().max(100) }) }),

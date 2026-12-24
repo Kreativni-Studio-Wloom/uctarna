@@ -99,7 +99,7 @@ Stav ke dni 19. 11. 2026. Z těchto faktů se píšou všechny právní dokument
 | Fakt | Hodnota | Kde |
 |---|---|---|
 | Role | podnik je správce údajů svých členů, provozovatel Účtárny zpracovatel; u zákaznického účtu (přihlášení, seznam karet) je správcem provozovatel | `pravni/dokumenty/vernostni-karty-podminky.md` čl. 4, `vernostni-karty-ucet.md` |
-| Údaje člena | jméno, e-mail a/nebo telefon, volitelně den a měsíc narození, číslo karty, body, nákupy s kartou | `src/lib/loyalty/server/core.ts` (`CardDoc`) |
+| Údaje člena | jméno, e-mail (povinný; telefon jen u dříve založených karet), volitelně den a měsíc narození, číslo karty, body, nákupy s kartou | `src/lib/loyalty/server/core.ts` (`CardDoc`) |
 | Souhlas s podmínkami programu | nezaškrtnuté políčko, verze a čas, 5 let po konci členství | `loyaltyConsents` |
 | Marketingový souhlas | samostatné nepovinné políčko, posílá se jen se souhlasem a ověřeným e-mailem; odhlášení odkazem i hlavičkou List-Unsubscribe | `server/campaigns.ts`, `api/loyalty/unsubscribe` |
 | Retence | 12–120 měsíců neaktivity (výchozí 36), upozornění 30 dní předem, pak anonymizace | `server/cron.ts` |

@@ -25,7 +25,7 @@ const schema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('pin'), storeId: id, pin }),
   z.object({ action: z.literal('redeem'), storeId: id, cardId: card, session, pin }),
   z.object({ action: z.literal('search'), storeId: id, q: z.string().max(100) }),
-  z.object({ action: z.literal('create'), storeId: id, name: z.string().trim().min(1, 'Vyplňte jméno').max(80), email: z.union([z.literal(''), z.string().trim().email('Neplatný e-mail')]).default(''), phone: z.string().trim().max(30).default(''), initialBalance: z.number().int().min(0).max(100_000).default(0), number: z.string().max(20).optional(), pin, session }),
+  z.object({ action: z.literal('create'), storeId: id, name: z.string().trim().min(1, 'Vyplňte jméno').max(80), email: z.string().trim().min(1, 'Vyplňte e-mail').max(120).email('Neplatný e-mail'), initialBalance: z.number().int().min(0).max(100_000).default(0), number: z.string().max(20).optional(), pin, session }),
   z.object({ action: z.literal('verifySend'), storeId: id, cardId: card, email: z.union([z.literal(''), z.string().trim().email('Neplatný e-mail').max(120)]).default('') }),
   z.object({ action: z.literal('verifyCode'), storeId: id, cardId: card, session, code: z.string().regex(/^\d{6}$/, 'Kód má 6 číslic') }),
   z.object({ action: z.literal('verifyCheck'), storeId: id, cardId: card, session }),

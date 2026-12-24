@@ -172,7 +172,7 @@ function UnverifiedBox({ l }: { l: PosLoyalty }) {
         <p className="text-sm font-semibold text-gray-900 dark:text-white">Sleva čeká na potvrzení e-mailu</p>
         <p className="text-xs text-gray-700 dark:text-gray-200">
           {held.map((h) => `${h.name} (−${h.amount.toLocaleString('cs-CZ')} Kč)`).join(', ')}.{' '}
-          {askEmail ? 'Zadejte e-mail zákazníka, pošleme mu kód.' : card.hasAccount ? 'Zákazník potvrdí e-mail kódem na své kartě v telefonu.' : `Zákazníkovi přišel kód na ${card.emailHint}. Ať ho nadiktuje, nebo si kartu otevře z e-mailu. Když ho nemá, pošlete nový.`}
+          {askEmail ? 'Zadejte e-mail zákazníka, pošleme mu kód.' : card.hasAccount ? (card.emailHint ? 'Zákazník potvrdí e-mail kódem na své kartě v telefonu.' : 'Zákazník na kartě nemá e-mail. Ať si ho doplní na své kartě v telefonu v sekci Účet a potvrdí kódem.') : `Zákazníkovi přišel kód na ${card.emailHint}. Ať ho nadiktuje, nebo si kartu otevře z e-mailu. Když ho nemá, pošlete nový.`}
         </p>
       </div>
       {askEmail ? (
@@ -188,7 +188,7 @@ function UnverifiedBox({ l }: { l: PosLoyalty }) {
       )}
       {error && <p role="alert" className="text-xs text-red-600 dark:text-red-400">{error}</p>}
       {note && <p role="status" className="text-xs text-green-700 dark:text-green-300">{note}</p>}
-      {(card.emailHint || card.hasAccount) && (
+      {card.emailHint && (
         <div className="flex flex-wrap gap-x-4">
           <button type="button" disabled={busy} onClick={() => void send()} className="min-h-[36px] text-xs font-medium text-brand-700 underline disabled:opacity-50 dark:text-brand-300">Poslat kód znovu</button>
           {!card.hasAccount && <button type="button" disabled={busy} onClick={() => { setEdit(!edit); setError(''); }} className="min-h-[36px] text-xs font-medium text-brand-700 underline disabled:opacity-50 dark:text-brand-300">{edit ? 'Zpět na kód' : 'Opravit e-mail'}</button>}

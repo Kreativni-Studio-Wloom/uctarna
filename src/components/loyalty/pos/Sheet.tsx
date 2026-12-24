@@ -36,7 +36,7 @@ export function CustomerSheet(p: {
   const [pin, setPin] = useState('');
   const [askPin, setAskPin] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [form, setForm] = useState({ name: '', phone: '', email: '', balance: '' });
+  const [form, setForm] = useState({ name: '', email: '', balance: '' });
   const [transfer, setTransfer] = useState(false);
   const [invite, setInvite] = useState<{ url: string; sent: boolean; name: string; email: string } | null>(null);
   const made = useRef<{ card: PosCard; inviteUrl: string; sent: boolean } | null>(null);
@@ -95,7 +95,7 @@ export function CustomerSheet(p: {
   const create = () => guard(async () => {
     // Když si PIN vyžádá až přiřazení, karta už existuje a podruhé se nezakládá.
     const r = made.current ??= await posCall<{ card: PosCard; inviteUrl: string; sent: boolean }>(p.storeId, 'create', {
-      name: form.name, phone: form.phone, email: form.email.trim(), initialBalance: transfer ? Number(form.balance) || 0 : 0, session: posSession(),
+      name: form.name, email: form.email.trim(), initialBalance: transfer ? Number(form.balance) || 0 : 0, session: posSession(),
       ...(p.number ? { number: p.number } : {}), ...(pin ? { pin } : {}),
     });
     if (p.onCreated) p.onCreated(r.card); else await p.onPick(r.card.cardId, pin || undefined);
@@ -105,7 +105,7 @@ export function CustomerSheet(p: {
   const startCreate = () => {
     const s = q.trim();
     // Co už pokladní napsala do hledání, nemusí psát znovu.
-    setForm((f) => ({ ...f, ...(s.includes('@') ? { email: s } : /^[+\d\s]{6,}$/.test(s) ? { phone: s } : s ? { name: s } : {}) }));
+    setForm((f) => ({ ...f, ...(s.includes('@') ? { email: s } : s && !/^[+\d\s]+$/.test(s) ? { name: s } : {}) }));
     setError('');
     setAskPin(false);
     setView('create');
@@ -124,7 +124,7 @@ export function CustomerSheet(p: {
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
           {view === 'search' && (
             <div className="space-y-3">
-              <input value={q} onChange={(e) => { setQ(e.target.value); setPicked(null); setAskPin(false); }} autoFocus autoComplete="off" enterKeyHint="search" placeholder="Telefon, e-mail, jméno nebo číslo karty" aria-label="Hledat zákazníka" className={fieldCls} />
+              <input value={q} onChange={(e) => { setQ(e.target.value); setPicked(null); setAskPin(false); }} autoFocus autoComplete="off" enterKeyHint="search" placeholder="Jméno, e-mail nebo číslo karty" aria-label="Hledat zákazníka" className={fieldCls} />
               {error && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p>}
               {askPin && picked && (
                 <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); pick(picked, pin); }}>
@@ -163,8 +163,7 @@ export function CustomerSheet(p: {
             <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void create(); }}>
               {p.number && <p className="text-sm text-gray-600 dark:text-gray-300">Karta <span className="font-mono">{p.number}</span> ještě nikomu nepatří. Vyplňte, čí bude, nebo <button type="button" onClick={() => setView('search')} className="font-medium text-brand-700 underline dark:text-brand-300">najděte zákazníka</button>, který už u vás je.</p>}
               <Field label="Jméno"><input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required autoFocus maxLength={80} autoComplete="off" className={fieldCls} /></Field>
-              <Field label="Telefon"><input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} inputMode="tel" maxLength={30} autoComplete="off" className={fieldCls} /></Field>
-              <Field label="E-mail" hint="Pošleme na něj kartu a kód. Sleva pro nové zákazníky platí po potvrzení."><input value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} type="email" maxLength={120} autoComplete="off" autoCapitalize="none" className={fieldCls} /></Field>
+              <Field label="E-mail" hint="Pošleme na něj kartu a kód. Sleva pro nové zákazníky platí po potvrzení."><input value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} type="email" required maxLength={120} autoComplete="off" autoCapitalize="none" className={fieldCls} /></Field>
               {transfer ? (
                 <Field label="Stav z papírové kartičky" hint="Kolik razítek nebo bodů už zákazník má."><input value={form.balance} onChange={(e) => setForm({ ...form, balance: e.target.value.replace(/\D/g, '').slice(0, 6) })} inputMode="numeric" className={fieldCls} /></Field>
               ) : (
@@ -172,8 +171,8 @@ export function CustomerSheet(p: {
               )}
               {askPin && <PinField value={pin} onChange={setPin} />}
               {error && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p>}
-              <button type="submit" disabled={busy || !form.name.trim() || (!form.phone.trim() && !form.email.trim() && !p.number) || (askPin && pin.length < 4)} className={`${primaryCls} w-full`}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}Založit kartu</button>
-              <p className="text-xs text-gray-600 dark:text-gray-300">Stačí telefon, nebo e-mail. Podmínky a případný souhlas s nabídkami si zákazník potvrdí sám v telefonu.</p>
+              <button type="submit" disabled={busy || !form.name.trim() || !form.email.trim() || (askPin && pin.length < 4)} className={`${primaryCls} w-full`}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}Založit kartu</button>
+              <p className="text-xs text-gray-600 dark:text-gray-300">Podmínky a případný souhlas s nabídkami si zákazník potvrdí sám v telefonu.</p>
             </form>
           )}
 

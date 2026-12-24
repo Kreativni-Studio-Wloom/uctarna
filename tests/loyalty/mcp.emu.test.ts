@@ -167,7 +167,7 @@ describe.skipIf(!live)('věrnostní program přes MCP', async () => {
 
     const customer = db.doc(`loyaltyCustomers/z${uid}`);
     await customer.set({ id: customer.id, cards: { [pid]: 'c1', jiny: 'c2' } });
-    const made = await call('loyalty_create_customer', { name: 'Petr', phone: '777123456', confirmed: true });
+    const made = await call('loyalty_create_customer', { name: 'Petr', email: 'petr@example.com', confirmed: true });
     await cardsCol(pid).doc(made.customer.id).update({ customerId: customer.id });
     const { deleteAccountData, exportAccountJson } = await import('@/lib/accountData');
     let out = '';

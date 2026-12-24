@@ -198,7 +198,7 @@ export function usePosLoyalty(p: { storeId: string; link: Store['loyalty']; cart
     return to;
   }, [call]);
   // Zákazník může potvrdit i v telefonu; pokladna to pozná sama.
-  const waitingFor = result?.held.length && customer?.card?.emailHint ? customer.card.cardId : null;
+  const waitingFor = result?.held.length && (customer?.card?.emailHint || customer?.card?.hasAccount) ? customer.card.cardId : null;
   useEffect(() => {
     if (!waitingFor) return;
     const until = Date.now() + 10 * 60_000;

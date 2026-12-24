@@ -190,7 +190,7 @@ export const ACTIONS = {
     const [history, log] = await Promise.all([C.cardHistory(ctx.program.id, card.id, 50, a.before), auditCol(ctx.program.id).where('cardId', '==', card.id).limit(100).get()]);
     return { customer: cardRow(card, ctx.program.published ?? ctx.program.draft), counters: card.state.counters, history, ...(ctx.actor.source === 'admin' ? { birthday: card.birthday } : {}), audit: log.docs.map((d) => d.data() as { at: string; sourceLabel: string; detail: string; alert?: boolean }).sort((x, y) => y.at.localeCompare(x.at)) };
   } }),
-  'customer.create': def({ schema: z.object({ name: z.string().trim().min(1, 'Vyplňte jméno').max(80), email: z.union([z.literal(''), z.string().trim().email('Neplatný e-mail')]).default(''), phone: z.string().trim().max(30).default(''), initialBalance: z.number().int().min(0).max(100_000).default(0), number: z.string().max(20).optional(), storeId: id.nullable().default(null), send: z.boolean().default(true) }), write: true, run: (ctx, a) => createAtTill(ctx, a) }),
+  'customer.create': def({ schema: z.object({ name: z.string().trim().min(1, 'Vyplňte jméno').max(80), email: z.string().trim().min(1, 'Vyplňte e-mail').max(120).email('Neplatný e-mail'), initialBalance: z.number().int().min(0).max(100_000).default(0), number: z.string().max(20).optional(), storeId: id.nullable().default(null), send: z.boolean().default(true) }), write: true, run: (ctx, a) => createAtTill(ctx, a) }),
   'customer.invite': def({ schema: z.object({ cardId: id, send: z.boolean().default(true) }), write: true, run: async (ctx, a) => {
     const card = await C.requireCard(ctx.program.id, a.cardId);
     if (card.customerId) throw new HttpError(409, 'has_account', 'Zákazník už kartu v telefonu má.');
@@ -254,17 +254,17 @@ async function inviteMail(p: ProgramDoc, card: CardDoc, url: string, code?: stri
 }
 
 /** Založení na pokladně nebo v administraci: souhlasy potvrdí zákazník sám v odkazu. */
-export async function createAtTill(ctx: ActionContext & { program: ProgramDoc }, a: { name: string; email: string; phone: string; initialBalance: number; number?: string; storeId: string | null; send: boolean }) {
+export async function createAtTill(ctx: ActionContext & { program: ProgramDoc }, a: { name: string; email: string; initialBalance: number; number?: string; storeId: string | null; send: boolean }) {
   const p = ctx.program;
-  if (!a.email && !a.phone && !a.number) throw new HttpError(400, 'contact_required', 'Vyplňte telefon nebo e-mail, ať kartu příště najdete.');
-  const dup = (await Promise.all([a.email ? C.searchCards(p.id, a.email, 3) : [], a.phone.replace(/\D/g, '').length >= 9 ? C.searchCards(p.id, a.phone, 3) : []])).flat()[0];
+  if (!a.email) throw new HttpError(400, 'contact_required', 'Vyplňte e-mail zákazníka.');
+  const dup = (await C.searchCards(p.id, a.email, 3))[0];
   if (dup && !a.number) throw new HttpError(409, 'exists', `Zákazník už kartu má: ${dup.name} (${C.maskContact(dup)}).`);
-  const r = await C.createCard(p, { name: a.name, email: a.email, phone: a.phone, source: { type: a.number ? 'physical' : ctx.actor.source === 'pos' ? 'pos' : 'import', storeId: a.storeId }, number: a.number?.replace(/\D/g, '') || undefined, initialBalance: a.initialBalance }, ctx.actor);
+  const r = await C.createCard(p, { name: a.name, email: a.email, source: { type: a.number ? 'physical' : ctx.actor.source === 'pos' ? 'pos' : 'import', storeId: a.storeId }, number: a.number?.replace(/\D/g, '') || undefined, initialBalance: a.initialBalance }, ctx.actor);
   if (r.eventId) ctx.events.push(r.eventId);
-  if (r.card.email) await rememberOrphan(r.card.email, p.id, r.card.id);
+  await rememberOrphan(r.card.email, p.id, r.card.id);
   const url = await createClaim(p, r.card);
   let sent = false;
-  if (a.send && r.card.email) sent = await (async () => inviteMail(p, r.card, await createClaim(p, r.card, true), ctx.actor.source === 'pos' ? await createTillCode(p, r.card) : undefined))().then(() => true, (e) => { console.error('Věrnostní karty: pozvánka', (e as Error).message); return false; });
+  if (a.send) sent = await (async () => inviteMail(p, r.card, await createClaim(p, r.card, true), ctx.actor.source === 'pos' ? await createTillCode(p, r.card) : undefined))().then(() => true, (e) => { console.error('Věrnostní karty: pozvánka', (e as Error).message); return false; });
   return { customer: cardRow(r.card, p.published ?? p.draft), inviteUrl: url, sent };
 }
 
@@ -303,17 +303,17 @@ function importRows(csv: string) {
   const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
   const head = (rows[0] ?? []).map(norm);
   const find = (...names: string[]) => head.findIndex((h) => names.some((n) => h.includes(n)));
-  const ci = { name: find('jmeno', 'name', 'zakaznik'), email: find('mail'), phone: find('telefon', 'phone', 'mobil'), balance: find('bod', 'razitk', 'points', 'stav') };
-  const list = rows.slice(1).map((r, i) => ({ row: i + 2, name: (r[ci.name] ?? '').trim(), email: ci.email >= 0 ? (r[ci.email] ?? '').trim() : '', phone: ci.phone >= 0 ? (r[ci.phone] ?? '').trim() : '', balance: ci.balance >= 0 ? Math.max(0, Math.floor(Number((r[ci.balance] ?? '').replace(/\s/g, '').replace(',', '.')) || 0)) : 0 }));
+  const ci = { name: find('jmeno', 'name', 'zakaznik'), email: find('mail'), balance: find('bod', 'razitk', 'points', 'stav') };
+  const list = rows.slice(1).map((r, i) => ({ row: i + 2, name: (r[ci.name] ?? '').trim(), email: ci.email >= 0 ? (r[ci.email] ?? '').trim() : '', balance: ci.balance >= 0 ? Math.max(0, Math.floor(Number((r[ci.balance] ?? '').replace(/\s/g, '').replace(',', '.')) || 0)) : 0 }));
   return { ci, list };
 }
 
 async function importCustomers(ctx: ActionContext & { program: ProgramDoc }, a: { csv: string; invite: boolean; dryRun: boolean }) {
   const { ci, list } = importRows(a.csv);
-  if (ci.name < 0 || (ci.email < 0 && ci.phone < 0)) throw new HttpError(400, 'bad_csv', 'V prvním řádku musí být sloupce Jméno a E-mail nebo Telefon (volitelně Body).');
+  if (ci.name < 0 || ci.email < 0) throw new HttpError(400, 'bad_csv', 'V prvním řádku musí být sloupce Jméno a E-mail (volitelně Body).');
   const errors: { row: number; message: string }[] = [];
   const valid = list.filter((x) => {
-    const m = !x.name ? 'chybí jméno' : !x.email && !x.phone ? 'chybí e-mail i telefon' : x.email && !z.string().email().safeParse(x.email).success ? 'neplatný e-mail' : null;
+    const m = !x.name ? 'chybí jméno' : !x.email ? 'chybí e-mail' : !z.string().email().safeParse(x.email).success ? 'neplatný e-mail' : null;
     if (m) errors.push({ row: x.row, message: m });
     return !m;
   });
@@ -324,7 +324,7 @@ async function importCustomers(ctx: ActionContext & { program: ProgramDoc }, a: 
   let remaining = 0;
   for (const [i, x] of valid.entries()) {
     if (Date.now() > deadline) { remaining = valid.length - i; break; }
-    try { await createAtTill(ctx, { name: x.name, email: x.email, phone: x.phone, initialBalance: x.balance, storeId: null, send: a.invite }); created++; } catch (e) { errors.push({ row: x.row, message: (e as Error).message }); }
+    try { await createAtTill(ctx, { name: x.name, email: x.email, initialBalance: x.balance, storeId: null, send: a.invite }); created++; } catch (e) { errors.push({ row: x.row, message: (e as Error).message }); }
   }
   return { dryRun: false, created, remaining, errors: errors.slice(0, 100) };
 }

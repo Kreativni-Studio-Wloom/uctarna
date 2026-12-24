@@ -4,7 +4,7 @@ import { generateAuthenticationOptions, generateRegistrationOptions, verifyAuthe
 import { LOYALTY_HOST } from '../config';
 import { credit, expiryDay } from '../engine';
 import { createCard, eraseCard, getCard, mergeCards, mutateCard, cardHistory } from './cards';
-import { cardsCol, col, compact, db, emailKey, FieldValue, HttpError, keepsFootprint, normEmail, normName, normPhone, nowIso, plainEmail, rid, sha256, txCol, type Actor, type CardDoc, type ProgramDoc } from './core';
+import { cardsCol, col, compact, db, emailKey, FieldValue, HttpError, keepsFootprint, normEmail, normName, nowIso, plainEmail, rid, sha256, txCol, type Actor, type CardDoc, type ProgramDoc } from './core';
 import { applyFootprint, leaveFootprint } from './footprint';
 import { getProgram, requireProgram } from './programs';
 import { loyaltyUrl, processEvents, sendMail } from './notify';
@@ -100,7 +100,6 @@ export async function setMarketing(p: ProgramDoc, cardId: string, granted: boole
 export interface RegisterInput {
   name: string;
   email?: string;
-  phone?: string;
   birthday?: string | null;
   marketing: boolean;
   lang: 'cs' | 'en';
@@ -112,13 +111,12 @@ export interface RegisterInput {
 
 export async function register(p: ProgramDoc, current: CustomerDoc | null, input: RegisterInput): Promise<{ customer: CustomerDoc; card: CardDoc; otpId: string | null }> {
   const email = normEmail(input.email ?? '');
-  const phone = normPhone(input.phone ?? '');
-  if (!current && !email && !phone) throw new HttpError(400, 'contact_required', input.lang === 'en' ? 'Enter your e-mail or phone number.' : 'Vyplňte e-mail nebo telefon.');
-  const customer = current ?? (await createCustomer({ name: input.name.trim(), pendingEmail: email, phone, birthday: input.birthday ?? null, birthdayLocked: !!input.birthday, lang: input.lang }));
+  if (!current && !email) throw new HttpError(400, 'contact_required', input.lang === 'en' ? 'Enter your e-mail.' : 'Vyplňte e-mail.');
+  const customer = current ?? (await createCustomer({ name: input.name.trim(), pendingEmail: email, birthday: input.birthday ?? null, birthdayLocked: !!input.birthday, lang: input.lang }));
   // Smazané datum narození nejde vrátit další registrací.
   const birthday = current?.birthdayLocked ? current.birthday : customer.birthday ?? input.birthday ?? null;
-  if (current && ((!current.name && input.name) || (birthday && !current.birthday) || (phone && !current.phone))) {
-    const patch = { name: current.name || input.name.trim(), birthday, birthdayLocked: !!current.birthdayLocked || !!birthday, phone: current.phone || phone };
+  if (current && ((!current.name && input.name) || (birthday && !current.birthday))) {
+    const patch = { name: current.name || input.name.trim(), birthday, birthdayLocked: !!current.birthdayLocked || !!birthday };
     await col.customers().doc(current.id).update(patch);
     Object.assign(customer, patch);
   }
@@ -131,10 +129,10 @@ export async function register(p: ProgramDoc, current: CustomerDoc | null, input
     let referredBy: string | null = null;
     if (input.referral) {
       const r = await getCard(p.id, input.referral);
-      // Doporučit sám sebe nejde; stejný e-mail nebo telefon = stejný člověk.
-      if (r?.status === 'active' && r.customerId !== customer.id && !((email || customer.email) && plainEmail(r.email) === plainEmail(email || customer.email)) && !(phone && r.phone === phone)) referredBy = r.id;
+      // Doporučit sám sebe nejde; stejný e-mail (u starších karet i telefon) = stejný člověk.
+      if (r?.status === 'active' && r.customerId !== customer.id && !((email || customer.email) && plainEmail(r.email) === plainEmail(email || customer.email)) && !(customer.phone && r.phone === customer.phone)) referredBy = r.id;
     }
-    const res = await createCard(p, { customerId: customer.id, name: customer.name || input.name, email: customer.email || customer.pendingEmail || email, phone: customer.phone || phone, lang: input.lang, source: { type: 'web', storeId: input.storeId }, verified: customer.emailVerified, terms: true, referredBy, birthday }, CUSTOMER);
+    const res = await createCard(p, { customerId: customer.id, name: customer.name || input.name, email: customer.email || customer.pendingEmail || email, phone: customer.phone, lang: input.lang, source: { type: 'web', storeId: input.storeId }, verified: customer.emailVerified, terms: true, referredBy, birthday }, CUSTOMER);
     card = res.card;
     if (claimed) card = (await mergeCards(p, claimed.id, card.id, CUSTOMER)).card;
     // Ověřenému zákazníkovi přijde uvítání, novému rovnou ověřovací e-mail (jedna zpráva, ne dvě).
@@ -391,11 +389,11 @@ export async function syncCards(c: CustomerDoc, o: { clearBirthday?: boolean } =
   }
 }
 
-export async function updateProfile(c: CustomerDoc, patch: { name?: string; phone?: string; birthday?: string | null; lang?: 'cs' | 'en' }): Promise<CustomerDoc> {
+export async function updateProfile(c: CustomerDoc, patch: { name?: string; phone?: ''; birthday?: string | null; lang?: 'cs' | 'en' }): Promise<CustomerDoc> {
   const newBirthday = patch.birthday !== undefined && patch.birthday !== c.birthday;
   // Zadat jde jednou, smazat kdykoli. Jinak by si šlo datum posouvat podle toho, kdy se bonus hodí.
   if (newBirthday && patch.birthday && (c.birthday || c.birthdayLocked)) throw new HttpError(409, 'birthday_locked', c.lang === 'en' ? 'You can enter your date of birth only once. The shop can correct it for you.' : 'Datum narození jde zadat jen jednou. Opravu vám udělá obchod.');
-  const next = { ...c, ...(patch.name !== undefined ? { name: patch.name.trim() } : {}), ...(patch.phone !== undefined ? { phone: normPhone(patch.phone) } : {}), ...(newBirthday ? { birthday: patch.birthday ?? null, birthdayLocked: true } : {}), ...(patch.lang ? { lang: patch.lang } : {}) };
+  const next = { ...c, ...(patch.name !== undefined ? { name: patch.name.trim() } : {}), ...(patch.phone !== undefined ? { phone: patch.phone } : {}), ...(newBirthday ? { birthday: patch.birthday ?? null, birthdayLocked: true } : {}), ...(patch.lang ? { lang: patch.lang } : {}) };
   await col.customers().doc(c.id).update({ name: next.name, phone: next.phone, birthday: next.birthday, birthdayLocked: !!next.birthdayLocked, lang: next.lang });
   await syncCards(next, { clearBirthday: newBirthday && !next.birthday });
   return next;

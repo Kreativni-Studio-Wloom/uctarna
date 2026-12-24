@@ -1,6 +1,6 @@
 # Účet držitele věrnostní karty: podmínky a ochrana údajů
 
-**Účinné od:** 23. 12. 2026 · **Verze:** 1.0 · [Archiv verzí](/pravni/archiv)
+**Účinné od:** 24. 12. 2026 · **Verze:** 1.1 · [Archiv verzí](/pravni/archiv)
 
 ## Ve zkratce
 
@@ -34,12 +34,12 @@
 
 | Účel | Údaje | Právní základ | Doba |
 |---|---|---|---|
-| Vedení účtu a přihlášení | jméno, e-mail, telefon, jazyk, datum narození (nepovinné), veřejné klíče zařízení, seznam vašich karet | plnění smlouvy (čl. 6 odst. 1 písm. b) GDPR) | po dobu účtu; účet bez karet smažeme po 3 letech bez přihlášení |
+| Vedení účtu a přihlášení | jméno, e-mail, telefon (jen u dříve založených účtů, můžete ho smazat), jazyk, datum narození (nepovinné), veřejné klíče zařízení, seznam vašich karet | plnění smlouvy (čl. 6 odst. 1 písm. b) GDPR) | po dobu účtu; účet bez karet smažeme po 3 letech bez přihlášení |
 | Upozornění v telefonu | technická adresa pro doručení od výrobce prohlížeče | plnění smlouvy, zapínáte je sami | do vypnutí |
 | Doklad souhlasů | znění, verze, čas a způsob souhlasu | oprávněný zájem doložit souhlas (písm. f)) | po dobu členství a 5 let poté |
 | Bezpečnost | IP adresa, čas a počet pokusů, typ prohlížeče | oprávněný zájem bránit zneužití (písm. f)) | nejdéle 30 dní; u přihlášení po dobu jeho platnosti |
 
-Bez e-mailu nebo telefonu účet založit nejde. Ostatní údaje jsou dobrovolné.
+Bez e-mailu účet založit nejde. Ostatní údaje jsou dobrovolné.
 
 **Údaje na kartě konkrétního obchodu** (body, nákupy, slevy, souhlas s nabídkami) zpracováváme jako zpracovatel pro tento obchod. Správcem je on a najdete to v zásadách ochrany údajů na jeho stránce.
 

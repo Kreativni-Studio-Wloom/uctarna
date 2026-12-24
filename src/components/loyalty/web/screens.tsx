@@ -112,7 +112,6 @@ export function AccountScreen({ me: initial }: { me: Account }) {
   const { busy, error, run, api } = useAction();
   const [me, setMe] = useState(initial);
   const [name, setName] = useState(me.name);
-  const [phone, setPhone] = useState(me.phone);
   const [birthday, setBirthday] = useState(me.birthday ?? '');
   const [ok, setOk] = useState('');
   const [sheet, setSheet] = useState<'' | 'email' | 'delete' | 'passkey'>('');
@@ -129,10 +128,10 @@ export function AccountScreen({ me: initial }: { me: Account }) {
       <p aria-live="polite" className={ok ? '' : 'sr'}><b>{ok}</b></p>
       {error ? <p className="err" role="alert">{error}</p> : null}
 
-      <form className="stack" onSubmit={(e) => { e.preventDefault(); run(async () => update(await api('profile', { name, phone, birthday: birthday || null }))); }}>
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); run(async () => update(await api('profile', { name, birthday: birthday || null }))); }}>
         <h2>{t.profile}</h2>
         <label className="field"><span>{t.name}</span><input required maxLength={80} autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} /></label>
-        <label className="field"><span>{t.phoneLabel}</span><input type="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} /></label>
+        {me.phone ? <div className="note"><div><b>{t.phoneLabel}</b><div>{me.phone}</div></div><button type="button" className="lnk" disabled={busy} onClick={() => run(async () => update(await api('profile', { phone: '' })))}>{t.remove}</button></div> : null}
         <label className="field"><span>{t.birthday}</span><input type="date" autoComplete="bday" value={birthday} min={me.birthday ?? undefined} max={me.birthday ?? undefined} disabled={me.birthdayLocked && !me.birthday} onChange={(e) => setBirthday(e.target.value)} /><small>{me.birthdayLocked ? t.birthdayFixed : t.birthdayOnce}</small></label>
         <button className="btn" disabled={busy}>{t.save}</button>
         <div className="note"><div><b>{t.email}</b><div style={{ overflowWrap: 'anywhere' }}>{me.email || me.pendingEmail || '–'}{me.email && me.emailVerified ? '' : me.pendingEmail ? <span className="mut"> ({t.unverified})</span> : ''}</div></div><button type="button" className="lnk" onClick={() => { setOtp(''); setSheet('email'); }}>{t.changeEmail}</button></div>
