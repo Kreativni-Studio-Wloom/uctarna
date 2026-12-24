@@ -1,62 +1,10 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.generateReportPDF = exports.testFunction = exports.testAuth = void 0;
+exports.generateReportPDF = void 0;
 const functions = require("firebase-functions");
 const admin = require("firebase-admin");
 admin.initializeApp();
 // const db = admin.firestore();
-// Jednoduchá testovací funkce pro ověření autentifikace
-exports.testAuth = functions.https.onCall(async (data, context) => {
-    var _a, _b, _c;
-    console.log('🧪 Test auth function called');
-    console.log('🧪 Data:', data);
-    console.log('🧪 Context:', context);
-    console.log('🧪 Context type:', typeof context);
-    console.log('🧪 Context keys:', Object.keys(context || {}));
-    // Zkus najít auth kontext
-    let auth = null;
-    if (context && typeof context === 'object') {
-        // Zkus různé možnosti
-        auth = context.auth || ((_a = context.rawRequest) === null || _a === void 0 ? void 0 : _a.auth) || ((_b = context.request) === null || _b === void 0 ? void 0 : _b.auth);
-        if (context.rawRequest) {
-            console.log('🧪 Raw request keys:', Object.keys(context.rawRequest));
-            console.log('🧪 Raw request auth:', context.rawRequest.auth);
-        }
-        if (context.request) {
-            console.log('🧪 Request keys:', Object.keys(context.request));
-            console.log('🧪 Request auth:', context.request.auth);
-        }
-    }
-    console.log('🧪 Found auth:', auth);
-    if (auth) {
-        console.log('🧪 Auth keys:', Object.keys(auth));
-        console.log('🧪 Auth UID:', auth.uid);
-        console.log('🧪 Auth token:', auth.token);
-        return {
-            success: true,
-            message: 'Autentifikace úspěšná',
-            uid: auth.uid,
-            email: (_c = auth.token) === null || _c === void 0 ? void 0 : _c.email
-        };
-    }
-    else {
-        console.log('🧪 No auth found');
-        return {
-            success: false,
-            message: 'Autentifikace nebyla nalezena',
-            contextKeys: Object.keys(context || {}),
-            contextType: typeof context
-        };
-    }
-});
-// HTTP endpoint pro testování
-exports.testFunction = functions.https.onRequest((req, res) => {
-    res.json({
-        message: 'Účtárna Firebase Functions běží!',
-        timestamp: new Date().toISOString(),
-        email: 'SMTP Seznam.cz nakonfigurován'
-    });
-});
 // Generování PDF reportu
 exports.generateReportPDF = functions.https.onCall(async (data, context) => {
     const requestId = Math.random().toString(36).substring(7);
@@ -103,12 +51,12 @@ async function sendReportEmail(reportData, userEmail) {
     try {
         // Seznam emailů pro kopie uzávěrek
         const ccEmails = [
-            'info@wloom.eu',
+            'info@uctarna.fun',
             // Zde můžete přidat další emaily pro kopie
         ];
         // Email pro uživatele
         const userMailOptions = {
-            from: 'info@wloom.eu',
+            from: 'info@uctarna.fun',
             to: userEmail,
             subject: `${reportData.period} uzávěrka - ${reportData.storeName}`,
             html: `
@@ -185,7 +133,7 @@ async function sendReportEmail(reportData, userEmail) {
         };
         // Email pro váš seznam (kopie)
         const ccMailOptions = {
-            from: 'info@wloom.eu',
+            from: 'info@uctarna.fun',
             to: ccEmails.join(', '),
             subject: `📊 KOPIE: ${reportData.period} uzávěrka - ${reportData.storeName}`,
             html: `
@@ -205,7 +153,6 @@ async function sendReportEmail(reportData, userEmail) {
             <p><strong>Hotovost:</strong> ${reportData.cashSales.toLocaleString('cs-CZ')} Kč</p>
             <p><strong>Karty:</strong> ${reportData.cardSales.toLocaleString('cs-CZ')} Kč</p>
             <p><strong>Zisk:</strong> ${reportData.totalProfit.toLocaleString('cs-CZ')} Kč</p>
-            <p><strong>Slevy:</strong> ${(reportData.totalDiscounts || 0).toLocaleString('cs-CZ')} Kč (${reportData.salesWithDiscount || 0} prodejů)</p>
           </div>
           
           <div style="background: #e9ecef; padding: 20px; text-align: center; border-radius: 0 0 10px 10px;">
