@@ -14,6 +14,6 @@ export async function account(c: CustomerDoc, lang: Lang = c.lang) {
     })),
     listPasskeys(c.id),
   ]);
-  return { id: c.id, name: c.name, email: c.email, emailVerified: c.emailVerified, pendingEmail: c.pendingEmail, phone: c.phone, birthday: c.birthday, lang: c.lang, passkeys, cards: cards.filter((x): x is NonNullable<typeof x> => !!x) };
+  return { id: c.id, name: c.name, email: c.email, emailVerified: c.emailVerified, pendingEmail: c.pendingEmail, phone: c.phone, birthday: c.birthday, birthdayLocked: !!c.birthday || !!c.birthdayLocked, lang: c.lang, passkeys, cards: cards.filter((x): x is NonNullable<typeof x> => !!x) };
 }
 export type Account = Awaited<ReturnType<typeof account>>;

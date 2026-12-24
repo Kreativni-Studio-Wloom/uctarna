@@ -10,7 +10,7 @@ import { Overview } from './Overview';
 import { Publish } from './Publish';
 import { Rules } from './Rules';
 import { Setup } from './Setup';
-import { Btn, Dialog } from './ui';
+import { Btn, Dialog, Text } from './ui';
 import { QrBox } from './Address';
 import { Finish, Start } from './Wizard';
 
@@ -51,8 +51,23 @@ export function LoyaltyAdmin({ storeId }: { storeId: string }) {
           </>
         )}
         {publish ? <Publish onClose={() => setPublish(false)} onDone={() => { const first = program.version === 0; setPublish(false); if (first) { go('prehled'); setDone(true); } }} /> : null}
+        {p.pinAsk ? <PinDialog key={p.pinAsk.error} error={p.pinAsk.error} answer={p.pinAsk.answer} /> : null}
         {done ? <Dialog title="Hotovo, program běží" wide onClose={() => setDone(false)}><QrBox /></Dialog> : null}
       </div>
     </ProgramCtx>
+  );
+}
+
+/** PIN vedoucího k úpravě bodů, sloučení, importu se stavem a exportu. */
+function PinDialog({ error, answer }: { error: string; answer: (pin: string | null) => void }) {
+  const [pin, setPin] = useState('');
+  return (
+    <Dialog title="PIN vedoucího" onClose={() => answer(null)}>
+      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (pin.length === 4) answer(pin); }}>
+        <Text label="Tuhle akci potvrzuje vedoucí" type="password" inputMode="numeric" autoComplete="off" value={pin} onChange={(v) => setPin(v.replace(/\D/g, '').slice(0, 4))} />
+        {error ? <p role="alert" className="text-sm text-red-700 dark:text-red-400">{error}</p> : null}
+        <div className="flex justify-end gap-2"><Btn onClick={() => answer(null)}>Zrušit</Btn><Btn type="submit" tone="main" disabled={pin.length < 4}>Potvrdit</Btn></div>
+      </form>
+    </Dialog>
   );
 }

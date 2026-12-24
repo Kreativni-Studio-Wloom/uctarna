@@ -188,7 +188,7 @@ export const ACTIONS = {
   'customer.get': def({ schema: z.object({ cardId: id, before: z.string().max(40).optional() }), write: false, run: async (ctx, a) => {
     const card = await C.requireCard(ctx.program.id, a.cardId);
     const [history, log] = await Promise.all([C.cardHistory(ctx.program.id, card.id, 50, a.before), auditCol(ctx.program.id).where('cardId', '==', card.id).limit(100).get()]);
-    return { customer: cardRow(card, ctx.program.published ?? ctx.program.draft), counters: card.state.counters, history, audit: log.docs.map((d) => d.data() as { at: string; sourceLabel: string; detail: string; alert?: boolean }).sort((x, y) => y.at.localeCompare(x.at)) };
+    return { customer: cardRow(card, ctx.program.published ?? ctx.program.draft), counters: card.state.counters, history, ...(ctx.actor.source === 'admin' ? { birthday: card.birthday } : {}), audit: log.docs.map((d) => d.data() as { at: string; sourceLabel: string; detail: string; alert?: boolean }).sort((x, y) => y.at.localeCompare(x.at)) };
   } }),
   'customer.create': def({ schema: z.object({ name: z.string().trim().min(1, 'Vyplňte jméno').max(80), email: z.union([z.literal(''), z.string().trim().email('Neplatný e-mail')]).default(''), phone: z.string().trim().max(30).default(''), initialBalance: z.number().int().min(0).max(100_000).default(0), number: z.string().max(20).optional(), storeId: id.nullable().default(null), send: z.boolean().default(true) }), write: true, run: (ctx, a) => createAtTill(ctx, a) }),
   'customer.invite': def({ schema: z.object({ cardId: id, send: z.boolean().default(true) }), write: true, run: async (ctx, a) => {
@@ -199,6 +199,8 @@ export const ACTIONS = {
     return { url, sent: a.send && !!card.email };
   } }),
   'customer.adjust': def({ schema: z.object({ cardId: id, delta: z.number().int(), reason: z.string().trim().min(3, 'Napište důvod').max(300) }), write: true, run: async (ctx, a) => done(ctx, await C.adjustCard(ctx.program, a.cardId, a.delta, a.reason, ctx.actor)) }),
+  /** Oprava data narození: zákazník ho sám zadá jen jednou. Ukládá se jen den a měsíc. */
+  'customer.birthday': def({ schema: z.object({ cardId: id, birthday: z.string().regex(/^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/, 'Zadejte den a měsíc').nullable() }), write: true, run: async (ctx, a) => done(ctx, await C.mutateCard(ctx.program, a.cardId, (c) => ({ card: { ...c, birthday: a.birthday, birthdayBy: 'shop', birthdaySetAt: a.birthday ? c.birthdaySetAt ?? new Date().toISOString() : null }, reason: 'profile', audit: ['card.birthday', a.birthday ? 'Obchod opravil datum narození' : 'Obchod smazal datum narození'] }), ctx.actor)) }),
   'customer.block': def({ schema: z.object({ cardId: id, blocked: z.boolean(), reason: z.string().trim().max(200).default('') }), write: true, run: async (ctx, a) => done(ctx, await C.setBlocked(ctx.program, a.cardId, a.blocked, a.reason, ctx.actor)) }),
   'customer.reissue': def({ schema: z.object({ cardId: id, number: z.string().max(20).optional() }), write: true, run: async (ctx, a) => done(ctx, await C.reissueCard(ctx.program, a.cardId, ctx.actor, a.number?.replace(/\D/g, ''))) }),
   'customer.merge': def({ schema: z.object({ fromId: id, intoId: id }), write: true, run: async (ctx, a) => done(ctx, await C.mergeCards(ctx.program, a.fromId, a.intoId, ctx.actor)) }),
@@ -264,14 +266,24 @@ export async function createAtTill(ctx: ActionContext & { program: ProgramDoc },
   return { customer: cardRow(r.card, p.published ?? p.draft), inviteUrl: url, sent };
 }
 
-async function importCustomers(ctx: ActionContext & { program: ProgramDoc }, a: { csv: string; invite: boolean; dryRun: boolean }) {
-  const rows = parseCsv(a.csv);
+/** Import, který rozdává počáteční body, chce v administraci PIN. */
+export function importHasBalance(csv: string): boolean {
+  const { list } = importRows(csv);
+  return list.some((x) => x.balance > 0);
+}
+function importRows(csv: string) {
+  const rows = parseCsv(csv);
   const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
   const head = (rows[0] ?? []).map(norm);
   const find = (...names: string[]) => head.findIndex((h) => names.some((n) => h.includes(n)));
   const ci = { name: find('jmeno', 'name', 'zakaznik'), email: find('mail'), phone: find('telefon', 'phone', 'mobil'), balance: find('bod', 'razitk', 'points', 'stav') };
-  if (ci.name < 0 || (ci.email < 0 && ci.phone < 0)) throw new HttpError(400, 'bad_csv', 'V prvním řádku musí být sloupce Jméno a E-mail nebo Telefon (volitelně Body).');
   const list = rows.slice(1).map((r, i) => ({ row: i + 2, name: (r[ci.name] ?? '').trim(), email: ci.email >= 0 ? (r[ci.email] ?? '').trim() : '', phone: ci.phone >= 0 ? (r[ci.phone] ?? '').trim() : '', balance: ci.balance >= 0 ? Math.max(0, Math.floor(Number((r[ci.balance] ?? '').replace(/\s/g, '').replace(',', '.')) || 0)) : 0 }));
+  return { ci, list };
+}
+
+async function importCustomers(ctx: ActionContext & { program: ProgramDoc }, a: { csv: string; invite: boolean; dryRun: boolean }) {
+  const { ci, list } = importRows(a.csv);
+  if (ci.name < 0 || (ci.email < 0 && ci.phone < 0)) throw new HttpError(400, 'bad_csv', 'V prvním řádku musí být sloupce Jméno a E-mail nebo Telefon (volitelně Body).');
   const errors: { row: number; message: string }[] = [];
   const valid = list.filter((x) => {
     const m = !x.name ? 'chybí jméno' : !x.email && !x.phone ? 'chybí e-mail i telefon' : x.email && !z.string().email().safeParse(x.email).success ? 'neplatný e-mail' : null;

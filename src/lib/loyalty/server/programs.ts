@@ -4,10 +4,10 @@ import { checkDesign, type DesignIssue } from '../colors';
 import { configSchema, defaultConfig, mergeConfig, LOYALTY_URL, type ProgramConfig } from '../config';
 import { cityFromAddress, slugAlternatives, slugify, slugProblem, STORE_PAGE_SLUGS } from '../slug';
 import { col, compact, db, emit, HttpError, nowIso, programRef, rid, storeDoc, versionsCol, audit, type Actor, type ProgramDoc, type StorePage } from './core';
-import { OPERATOR } from '@/lib/legal';
+import { LOYALTY_AGREEMENT_VERSION, OPERATOR } from '@/lib/legal';
 
-/** Verze zpracovatelské doložky pro věrnostní karty (pravni/dokumenty/vernostni-karty-podnik.md). */
-export const LOYALTY_AGREEMENT_VERSION = '1.0';
+/** Verze zpracovatelské doložky pro věrnostní karty (pravni/dokumenty/vernostni-karty-podminky.md). */
+export { LOYALTY_AGREEMENT_VERSION };
 
 export class ConfigError extends HttpError {
   constructor(public issues: { path: string; message: string }[]) {
@@ -175,7 +175,7 @@ async function assetSize(id: string) {
 export async function publish(p: ProgramDoc, actor: Actor, opts: { acceptAgreement?: boolean; note?: string; transition?: 'convert' | 'finish'; transitionDays?: number; notify?: boolean } = {}): Promise<{ program: ProgramDoc; eventId: string }> {
   const check = await checkPublish(p);
   if (check.blockers.length) throw new HttpError(400, 'not_ready', check.blockers.join(' '));
-  if (check.needsAgreement && !opts.acceptAgreement) throw new HttpError(400, 'agreement_required', `Před prvním publikováním potvrďte podmínky věrnostních karet pro podniky (${OPERATOR.web}/vernostni-karty-podminky).`);
+  if (check.needsAgreement && !opts.acceptAgreement) throw new HttpError(400, 'agreement_required', `Před publikováním potvrďte podmínky věrnostních karet pro podniky (${OPERATOR.web}/vernostni-karty-podminky).`);
   const storeIds = await existingStores(p);
   if (!storeIds.length) throw new HttpError(400, 'no_store', 'Program nemá žádnou prodejnu. Přidejte ho k některé z existujících.');
   let eventId = '';

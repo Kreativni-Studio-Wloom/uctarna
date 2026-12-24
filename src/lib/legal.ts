@@ -19,6 +19,8 @@ export const OPERATOR = {
 
 /** Verze podmínek (a příloh), kterou musí mít uživatel odsouhlasenou. */
 export const TERMS_VERSION = '1.0';
+/** Verze podmínek věrnostních karet pro podniky; mění se samostatně, podnik je potvrzuje při publikování. */
+export const LOYALTY_AGREEMENT_VERSION = '1.1';
 export const TERMS_EFFECTIVE_FROM = '2026-11-20';
 
 /** Doba uchování neaktivních účtů, AI chatů a záznamů souhlasu (FAKTA, zásady OÚ čl. 2). */

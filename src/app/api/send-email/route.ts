@@ -1,102 +1,62 @@
 import { NextRequest, NextResponse } from 'next/server';
-import nodemailer, { type Transporter } from 'nodemailer';
-import { getSmtpConfig, SmtpConfigError } from '@/lib/smtp-config';
+import { z } from 'zod';
+import { adminAuth } from '@/lib/firebase-admin';
 import { authenticate } from '@/lib/eet/http';
-import { withLegalEmailFooter } from '@/lib/legal';
-
-const MAX_RECIPIENTS = 5;
-const MAX_BODY_CHARS = 2_000_000;
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+import { generateEmailContent, reportSubject, type EmailReportData } from '@/lib/email';
+import { HttpError, rateLimit } from '@/lib/loyalty/server/core';
+import { sendServiceEmail } from '@/lib/mailer';
+import { SmtpConfigError } from '@/lib/smtp-config';
 
 export const runtime = 'nodejs';
 
-let transporter: Transporter | null = null;
+const PER_DAY = 100;
 
-function getTransporter() {
-  if (!transporter) {
-    const smtp = getSmtpConfig();
-    transporter = nodemailer.createTransport({
-      host: smtp.host,
-      port: smtp.port,
-      secure: true,
-      pool: true,
-      maxConnections: 1,
-      connectionTimeout: 8000,
-      greetingTimeout: 8000,
-      socketTimeout: 10000,
-      auth: {
-        user: smtp.user,
-        pass: smtp.pass,
-      },
-      tls: {
-        rejectUnauthorized: true,
-      },
-    });
-  }
+// NaN a nekonečno se v JSON mění na null.
+const num = z.number().nullish().transform((v) => v ?? 0);
+const text = (max: number) => z.string().max(max);
+const vatRow = z.object({ rate: num, base: num, vat: num, gross: num });
+const reportSchema = z.object({
+  storeName: text(200), period: text(60), startDate: text(60), endDate: text(60),
+  totalSales: num, salesInCZK: num, salesInEUR: num, cashSales: num, cardSales: num, qrSales: num, customerCount: num, totalCosts: num, totalProfit: num,
+  totalDiscounts: num, salesWithDiscount: num, totalTips: num, numCashSales: num, numCardSales: num, numQrSales: num, totalItemsSold: num,
+  productSummary: z.array(z.object({ name: text(500), quantity: num, unitPrice: num, totalPrice: num, totalProfit: num })).max(5000),
+  testSales: z.object({ count: num, amount: num, note: text(300), rows: z.array(z.object({ documentId: text(200), time: text(60), paymentMethod: text(60), amount: num })).max(5000) }).optional(),
+  vatBreakdown: z.object({ rows: z.array(vatRow).max(20), base: num, vat: num, gross: num }).optional(),
+});
+const schema = z.union([z.object({ test: z.literal(true) }), z.object({ report: reportSchema, actionName: text(200).optional() })]);
 
-  return transporter;
-}
-
-// Endpoint pouze předá hotový HTML/text e-mail přes SMTP – bez Firestore dotazů.
+/**
+ * POST /api/send-email – uzávěrka na e-mail přihlášeného účtu. Adresáta ani obsah klient neurčuje:
+ * pošle jen čísla uzávěrky a zprávu z nich složí server. Přes náš SMTP tak nejde rozesílat nic jiného.
+ */
 export async function POST(request: NextRequest) {
   try {
-    // Jen přihlášený uživatel – jinak by šlo přes náš SMTP posílat cokoli komukoli.
     const uid = await authenticate(request);
-    if (!uid) {
-      return NextResponse.json({ error: 'Přihlaste se znovu' }, { status: 401 });
+    if (!uid) return NextResponse.json({ error: 'Přihlaste se znovu' }, { status: 401 });
+
+    const parsed = schema.safeParse(await request.json().catch(() => null));
+    if (!parsed.success) return NextResponse.json({ error: 'Neplatná data uzávěrky' }, { status: 400 });
+    const to = (await adminAuth.getUser(uid)).email;
+    if (!to) return NextResponse.json({ error: 'Účet nemá e-mail' }, { status: 400 });
+    await rateLimit(`report-mail:${uid}`, PER_DAY, 86_400);
+
+    if ('test' in parsed.data) {
+      await sendServiceEmail({ to, subject: 'Test e-mailu', html: '<h1>Test e-mailu</h1><p>Odesílání z Účtárny funguje.</p>', text: 'Odesílání z Účtárny funguje.' });
+    } else {
+      const report = parsed.data.report as EmailReportData;
+      const actionName = parsed.data.actionName?.trim() || undefined;
+      await sendServiceEmail({ to, subject: reportSubject(report, actionName), ...generateEmailContent(report, actionName) });
     }
-
-    const body = await request.json();
-    const { to, subject, html, text } = body;
-
-    const recipients = String(to ?? '')
-      .split(/[,;]/)
-      .map((r) => r.trim())
-      .filter(Boolean);
-    if (
-      recipients.length > MAX_RECIPIENTS ||
-      recipients.some((r) => !EMAIL_RE.test(r)) ||
-      String(subject ?? '').length > 300 ||
-      String(html ?? '').length + String(text ?? '').length > MAX_BODY_CHARS
-    ) {
-      return NextResponse.json({ error: 'Neplatní příjemci nebo příliš velký e-mail' }, { status: 400 });
-    }
-
-    if (!to || !subject || (!html && !text)) {
-      return NextResponse.json(
-        { error: 'Chybí povinné parametry: to, subject, html nebo text' },
-        { status: 400 }
-      );
-    }
-
-    const smtp = getSmtpConfig();
-    const userInfo = await getTransporter().sendMail({
-      from: smtp.from,
-      to: recipients,
-      subject,
-      ...withLegalEmailFooter({ html, text }),
-    });
-
-    return NextResponse.json({
-      success: true,
-      message: 'Email byl úspěšně odeslán přes SMTP server',
-      messageId: userInfo.messageId,
-    });
+    return NextResponse.json({ success: true, message: 'E-mail byl odeslán' });
   } catch (error) {
+    if (error instanceof HttpError) {
+      return NextResponse.json({ error: error.code === 'rate_limited' ? 'Dnešní limit e-mailů je vyčerpaný.' : error.message, code: error.code }, { status: error.status });
+    }
     if (error instanceof SmtpConfigError) {
       console.error('❌ send-email API: SMTP není nakonfigurováno, chybí:', error.missing.join(', '));
-      return NextResponse.json(
-        { error: 'Odesílání e-mailů není na serveru nakonfigurováno. Kontaktujte správce.' },
-        { status: 500 }
-      );
+      return NextResponse.json({ error: 'Odesílání e-mailů není na serveru nakonfigurováno. Kontaktujte správce.' }, { status: 500 });
     }
-
     console.error('❌ Error in send-email API:', error);
-
-    const message = error instanceof Error ? error.message : 'Neznámá chyba';
-    return NextResponse.json(
-      { error: `Chyba při odesílání emailu přes SMTP: ${message}` },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: 'E-mail se nepodařilo odeslat.' }, { status: 500 });
   }
 }

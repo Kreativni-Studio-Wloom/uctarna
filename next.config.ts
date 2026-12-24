@@ -60,9 +60,8 @@ const nextConfig: NextConfig = {
       { source: '/karta-sw.js', headers: [{ key: 'Cache-Control', value: 'public, max-age=0, must-revalidate' }] },
       { source: '/fonts/loyalty/:file*', headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }] },
       {
-        // Přihlášená karta nesmí jít vložit do cizí stránky; náhled v editoru je ze stejné adresy.
+        // Pokladnu ani kartu nesmí jít vložit do cizí stránky; náhled v editoru karet je ze stejné adresy.
         source: '/:path*',
-        has: [{ type: 'host', value: CARDS_HOST }],
         headers: [
           { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
           { key: 'X-Content-Type-Options', value: 'nosniff' },

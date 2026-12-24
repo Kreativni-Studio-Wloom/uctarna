@@ -74,7 +74,8 @@ export function usePosLoyalty(p: { storeId: string; link: Store['loyalty']; cart
 
   const accept = useCallback((card: PosCard, keep?: { rewardIds: string[]; removed: Removed[] }): boolean => {
     if (card.heldBy) { setConflict({ cardId: card.cardId, name: card.name, store: card.heldBy }); return false; }
-    put({ card }, keep);
+    // Bez aktuálního QR (nebo PINu) se odložené odměny znovu neuplatní, zákazník ho ukáže podruhé.
+    put({ card }, keep && card.needsPin ? { ...keep, rewardIds: [] } : keep);
     return true;
   }, [put]);
 
@@ -163,10 +164,20 @@ export function usePosLoyalty(p: { storeId: string; link: Store['loyalty']; cart
   );
 
   const toggleReward = useCallback((id: string) => setRewardIds((l) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id])), []);
+  /** Vedoucí PINem povolí odměnu zákazníkovi, který neukázal aktuální QR. */
+  const allowReward = useCallback(async (id: string, pin?: string) => {
+    const have = current.current?.card;
+    if (!have) return;
+    const { card } = await call<{ card: PosCard }>('redeem', { cardId: have.cardId, ...(pin ? { pin } : {}) });
+    if (card.heldBy) { accept(card); return; }
+    current.current = { card };
+    setCustomer({ card });
+    setRewardIds((l) => (l.includes(id) ? l : [...l, id]));
+  }, [call, accept]);
   const removeRule = useCallback((r: Removed) => setRemoved((l) => [...l.filter((x) => x.ruleId !== r.ruleId), r]), []);
   const restoreRule = useCallback((id: string) => setRemoved((l) => l.filter((x) => x.ruleId !== id)), []);
   const open = useCallback((s: Sheet) => { if (s) void load(); setSheet(s); }, [load]);
 
-  return { on, mod, customer, conflict, busy, sheet, result, sale, ref, removed, rewardIds, storeId, scan, attach, accept, clear, open, call, toggleReward, removeRule, restoreRule, dismissConflict: () => setConflict(null) };
+  return { on, mod, customer, conflict, busy, sheet, result, sale, ref, removed, rewardIds, storeId, scan, attach, accept, clear, open, call, toggleReward, allowReward, removeRule, restoreRule, dismissConflict: () => setConflict(null) };
 }
 export type PosLoyalty = ReturnType<typeof usePosLoyalty>;

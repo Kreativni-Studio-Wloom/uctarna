@@ -11,7 +11,7 @@ import { Sale, Product } from '@/types';
 import { saleTipInCzk } from '@/lib/saleTip';
 import { motion } from 'framer-motion';
 import { FileText, Calendar, TrendingDown, DollarSign, Users, CreditCard, Banknote, Mail, BarChart3, Euro, Calculator, QrCode, Package } from 'lucide-react';
-import { generateEmailContent, EmailReportData, buildEmailReportData } from '@/lib/email';
+import { generateEmailContent, reportSubject, EmailReportData, buildEmailReportData } from '@/lib/email';
 import { ProfitPrivacy, PrivateProfit, PrivateAmount } from '@/components/pos/ProfitPrivacy';
 import { computeVatBreakdown, formatVatAmount, isVatSale, sumVatBreakdowns } from '@/lib/vat';
 import { useStore } from '@/contexts/StoreContext';
@@ -527,22 +527,14 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ storeId }) => {
     customActionName?: string
   ) => {
     try {
-      const emailContent = generateEmailContent(reportData, customActionName);
-      const actionNameText = customActionName ? ` - ${customActionName}` : '';
-      const emailSubject = `${reportData.period} uzávěrka${actionNameText} - ${reportData.storeName}`;
-
+      // Obsah skládá server a posílá ho jen na e-mail účtu.
       const response = await fetch('/api/send-email', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           ...(await authHeaders()),
         },
-        body: JSON.stringify({
-          to: userEmail,
-          subject: emailSubject,
-          html: emailContent.html,
-          text: emailContent.text,
-        }),
+        body: JSON.stringify({ report: reportData, actionName: customActionName }),
       });
 
       if (!response.ok) {
@@ -555,8 +547,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ storeId }) => {
       console.error('❌ Error sending email via SMTP:', error);
       
       // Fallback: otevři email klienta s předvyplněnými daty
-      const actionNameText = customActionName ? ` - ${customActionName}` : '';
-      const emailSubject = `${reportData.period} uzávěrka${actionNameText} - ${reportData.storeName}`;
+      const emailSubject = reportSubject(reportData, customActionName);
       const emailContent = generateEmailContent(reportData, customActionName);
       const mailtoLink = `mailto:${userEmail}?subject=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(emailContent.text)}`;
       

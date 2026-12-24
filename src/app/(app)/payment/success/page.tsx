@@ -174,12 +174,10 @@ function PaymentSuccessContent() {
         tipAmount: appTip
       });
 
-      // EET 2.0: token jen u prodejny se zapnutým EET (server pak přidělí číslo a odešle tržbu).
+      // Server ukládá data platby jen přihlášené pokladně (ID token); s EET přidělí i číslo a odešle tržbu.
       const response = await fetch('/api/sumup-callback', {
         method: 'POST',
-        headers: eetMode === true
-          ? { 'Content-Type': 'application/json', ...(await eetAuthHeaders()) }
-          : { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(await eetAuthHeaders()) },
         body: JSON.stringify({
           status,
           txCode,

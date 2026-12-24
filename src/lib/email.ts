@@ -267,6 +267,10 @@ ${rows.map((r) => `- ${r.label}: základ ${formatVatAmount(r.base)} Kč, DPH ${f
   return { html, text };
 }
 
+/** Předmět uzávěrky; bez konců řádků, název prodejny a akce píše uživatel. */
+export const reportSubject = (r: Pick<EmailReportData, 'period' | 'storeName'>, actionName?: string) =>
+  `${r.period} uzávěrka${actionName ? ` - ${actionName}` : ''} - ${r.storeName}`.replace(/[\r\n]+/g, ' ').slice(0, 300);
+
 export function generateEmailContent(reportData: EmailReportData, actionName?: string) {
   const periodLabel = formatPeriodLabel(reportData);
   const testParts = testSalesEmailParts(reportData);
@@ -276,7 +280,7 @@ export function generateEmailContent(reportData: EmailReportData, actionName?: s
   const productSummaryRows = reportData.productSummary
     .map((summary) => `
       <tr>
-        <td style="padding: 12px; border-bottom: 1px solid #dee2e6; font-weight: bold;">${summary.quantity}x ${summary.name}</td>
+        <td style="padding: 12px; border-bottom: 1px solid #dee2e6; font-weight: bold;">${summary.quantity}x ${escapeHtml(summary.name)}</td>
         <td style="padding: 12px; border-bottom: 1px solid #dee2e6;">${summary.unitPrice.toLocaleString('cs-CZ')} Kč</td>
         <td style="padding: 12px; border-bottom: 1px solid #dee2e6; font-weight: bold; color: #28a745;">${summary.totalPrice.toLocaleString('cs-CZ')} Kč</td>
         <td style="padding: 12px; border-bottom: 1px solid #dee2e6; font-weight: bold;">${summary.totalProfit.toLocaleString('cs-CZ')} Kč</td>
@@ -297,7 +301,7 @@ export function generateEmailContent(reportData: EmailReportData, actionName?: s
       <head>
         <meta charset="UTF-8">
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>${reportData.period} uzávěrka - ${reportData.storeName}</title>
+        <title>${escapeHtml(reportData.period)} uzávěrka - ${escapeHtml(reportData.storeName)}</title>
         <style>
           body { font-family: Arial, sans-serif; margin: 0; padding: 20px; background: #f5f5f5; }
           .container { max-width: 800px; margin: 0 auto; background: white; border-radius: 10px; overflow: hidden; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
@@ -315,8 +319,8 @@ export function generateEmailContent(reportData: EmailReportData, actionName?: s
       <body>
         <div class="container">
           <div class="header">
-            <h1>${reportData.storeName}${actionName ? ` - ${actionName}` : ''}</h1>
-            <p>${periodLabel}</p>${testParts.headerHtml}
+            <h1>${escapeHtml(reportData.storeName)}${actionName ? ` - ${escapeHtml(actionName)}` : ''}</h1>
+            <p>${escapeHtml(periodLabel)}</p>${testParts.headerHtml}
           </div>
           
           <div class="content">
@@ -402,7 +406,7 @@ export function generateEmailContent(reportData: EmailReportData, actionName?: s
 ${vatParts.html}
             <div class="summary">
               <h4>📊 Souhrn tržeb</h4>
-              <p><strong>Období:</strong> ${periodLabel}</p>
+              <p><strong>Období:</strong> ${escapeHtml(periodLabel)}</p>
               <p><strong>Celková tržba:</strong> ${reportData.totalSales.toLocaleString('cs-CZ')} Kč</p>
               <p><strong>Zisk:</strong> ${reportData.totalProfit.toLocaleString('cs-CZ')} Kč</p>
               <p><strong>Hotovost:</strong> ${reportData.cashSales.toLocaleString('cs-CZ')} Kč (${reportData.numCashSales} prodejů)</p>
@@ -417,7 +421,7 @@ ${vatParts.html}
           </div>
           
           <div class="footer">
-            <p>Uzávěrka vygenerována automaticky dne ${new Date().toLocaleDateString('cs-CZ')}<br>
+            <p>Uzávěrka vygenerována automaticky dne ${new Date().toLocaleDateString('cs-CZ', { timeZone: 'Europe/Prague' })}<br>
             <strong>Účtárna</strong> - Profesionální prodejní systém</p>
           </div>
         </div>
@@ -446,7 +450,7 @@ Období: ${periodLabel}${testParts.headerText}
 ${productSummaryText}
 ${vatParts.text}${testParts.sectionText}
 ---
-Uzávěrka vygenerována automaticky dne ${new Date().toLocaleDateString('cs-CZ')}
+Uzávěrka vygenerována automaticky dne ${new Date().toLocaleDateString('cs-CZ', { timeZone: 'Europe/Prague' })}
 Účtárna - Profesionální prodejní systém
     `,
   };

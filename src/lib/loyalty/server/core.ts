@@ -30,6 +30,7 @@ export const col = {
   rate: () => db.collection('loyaltyRate'),
   reports: () => db.collection('loyaltyReports'),
   config: () => db.collection('loyaltyConfig'),
+  footprints: () => db.collection('loyaltyFootprints'),
 };
 export const programRef = (pid: string) => col.programs().doc(pid);
 export const cardsCol = (pid: string) => programRef(pid).collection('loyaltyCards');
@@ -80,6 +81,9 @@ export interface ProgramDoc {
   messages: { month: string; sent: number };
 }
 
+/** Otisk zrušené karty smí vést až podnik, který přijal doložku od verze 1.1 (čl. 4.3). */
+export const keepsFootprint = (p: Pick<ProgramDoc, 'agreement'>) => !!p.agreement && p.agreement.version !== '1.0';
+
 export interface CardDoc {
   id: string;
   programId: string;
@@ -109,7 +113,14 @@ export interface CardDoc {
   /** MM-DD, volitelné */
   birthday: string | null;
   birthdayYear: string | null;
-  hold: { session: string; storeId: string; until: string } | null;
+  /** Kdy bylo datum zadané; bonus se dává nejdřív 30 dní potom */
+  birthdaySetAt?: string | null;
+  /** Datum opravil obchod; účet zákazníka ho už nepřepisuje */
+  birthdayBy?: 'shop' | null;
+  /** Kolik odměn za doporučení karta dostala v daném měsíci */
+  referrals?: { month: string; n: number };
+  /** `qr` = zákazník ukázal aktuální proměnlivý QR nebo vedoucí zadal PIN, odměny jde uplatnit */
+  hold: { session: string; storeId: string; until: string; qr?: boolean } | null;
   recent: { at: string; storeId: string }[];
   spentTotal: number;
   savedTotal: number;
@@ -153,7 +164,8 @@ export interface TxDoc {
   exp: string;
   used: Lot[];
   welcomeAmount: number;
-  referral: { cardId: string; amount: number } | null;
+  /** `capped` = doporučitel už měl měsíční strop, bonus dostal jen nový zákazník */
+  referral: { cardId: string; amount: number; capped?: boolean } | null;
   reversedAt: string | null;
   reverseReason: string | null;
   reversalBalance: number | null;
@@ -182,6 +194,8 @@ export function rid(length = 20): string {
 }
 export const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
 export const normEmail = (s: string) => s.trim().toLowerCase();
+/** Adresa bez aliasu za plusem: `jana+1@…` a `jana@…` je tatáž schránka. */
+export const plainEmail = (s: string) => normEmail(s).replace(/^([^+@]+)\+[^@]*@/, '$1@');
 export const normPhone = (s: string) => {
   const d = s.replace(/[^\d+]/g, '');
   if (!d) return '';

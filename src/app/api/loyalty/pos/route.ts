@@ -1,11 +1,11 @@
 import { z } from 'zod';
 import { reply, requireUser } from '@/lib/eet/http';
 import { ID_RE } from '@/lib/eet/db';
-import { verifyStorePin } from '@/lib/profit-pin-server';
 import { createAtTill } from '@/lib/loyalty/server/actions';
 import * as C from '@/lib/loyalty/server/cards';
 import { HttpError, rateLimitLocal, storeDoc, type Actor, type CardDoc, type ProgramDoc } from '@/lib/loyalty/server/core';
 import { dispatch, loyaltyError } from '@/lib/loyalty/server/http';
+import { adjustFits, requireManager } from '@/lib/loyalty/server/pin';
 import { isRunning, requireProgramForStore } from '@/lib/loyalty/server/programs';
 
 export const runtime = 'nodejs';
@@ -22,6 +22,7 @@ const schema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('attach'), storeId: id, cardId: card, session, force: z.boolean().default(false) }),
   z.object({ action: z.literal('release'), storeId: id, cardId: card, session }),
   z.object({ action: z.literal('pin'), storeId: id, pin }),
+  z.object({ action: z.literal('redeem'), storeId: id, cardId: card, session, pin }),
   z.object({ action: z.literal('search'), storeId: id, q: z.string().max(100) }),
   z.object({ action: z.literal('create'), storeId: id, name: z.string().trim().min(1, 'Vyplňte jméno').max(80), email: z.union([z.literal(''), z.string().trim().email('Neplatný e-mail')]).default(''), phone: z.string().trim().max(30).default(''), initialBalance: z.number().int().min(0).max(100_000).default(0), number: z.string().max(20).optional(), pin, session }),
   z.object({ action: z.literal('pair'), storeId: id, cardId: card, number: z.string().max(20) }),
@@ -32,11 +33,8 @@ const schema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('adjust'), storeId: id, cardId: card, delta: z.number().int(), reason: z.string().trim().min(3, 'Napište důvod').max(300), pin }),
 ]);
 
-/** Zásah, který smí jen vedoucí. Prodejna bez nastaveného PINu ho nevyžaduje. */
-async function manager(uid: string, storeId: string, value: string | undefined) {
-  const r = await verifyStorePin(`${uid}_${storeId}`, value ?? '');
-  if (!r.ok) throw new HttpError(value ? r.status ?? 403 : 403, value ? 'bad_pin' : 'pin_required', value ? r.error ?? 'Nesprávný PIN.' : 'Potvrďte PINem vedoucího.');
-}
+/** Zásah, který smí jen vedoucí. Prodejna bez nastaveného PINu ho nevyžaduje; u rozdávání bodů (`strict`) bez PINu nejde. */
+const manager = (uid: string, storeId: string, value: string | undefined, strict = false) => requireManager(uid, storeId, value, { strict });
 
 /** POST /api/loyalty/pos – operace pokladny s kartou zákazníka. */
 export async function POST(request: Request) {
@@ -56,19 +54,23 @@ export async function POST(request: Request) {
       case 'scan': {
         const r = await C.resolveCode(p, b.code);
         if ('unassigned' in r) return reply({ unassigned: r.unassigned });
-        return reply({ card: await attach(p, r.card.id, b.session, b.storeId, uid) });
+        return reply({ card: await attach(p, r.card.id, b.session, b.storeId, uid, false, r.live) });
       }
       case 'attach':
         return reply({ card: await attach(p, b.cardId, b.session, b.storeId, uid, b.force) });
       case 'pin':
         await manager(uid, b.storeId, b.pin);
         return reply({ ok: true });
+      case 'redeem':
+        // Odměna bez aktuálního QR (zákazník ukázal jen číslo, nebo ho obsluha našla ručně).
+        await manager(uid, b.storeId, b.pin, true);
+        return reply({ card: await attach(p, b.cardId, b.session, b.storeId, uid, false, true) });
       case 'search': {
         rateLimitLocal(`search:${uid}:${b.storeId}`, 40, 60);
         return reply({ results: (await C.searchCards(p.id, b.q)).map(brief) });
       }
       case 'create': {
-        if (b.initialBalance > 0) await manager(uid, b.storeId, b.pin);
+        if (b.initialBalance > 0) await manager(uid, b.storeId, b.pin, true);
         const ctx = { uid, actor, program: p, storeId: b.storeId, events: [] as string[] };
         const r = await createAtTill(ctx, { ...b, send: true });
         dispatch(ctx.events);
@@ -77,7 +79,7 @@ export async function POST(request: Request) {
       case 'pair': { const r = await C.reissueCard(p, b.cardId, actor, b.number.replace(/\D/g, '')); dispatch([r.eventId]); return reply({ ok: true }); }
       case 'late': { await manager(uid, b.storeId, b.pin); const r = await C.attachLate(p, b.storeId, b.saleId, b.cardId, actor); dispatch(r.eventIds); return reply(r); }
       case 'adjust': {
-        if (Math.abs(b.delta) > (p.published ?? p.draft).adjustPinLimit) await manager(uid, b.storeId, b.pin);
+        if (b.pin || !(await adjustFits(p.id, b.delta, (p.published ?? p.draft).adjustPinLimit))) await manager(uid, b.storeId, b.pin, true);
         const r = await C.adjustCard(p, b.cardId, b.delta, b.reason, actor);
         dispatch([r.eventId]);
         return reply({ card: C.posCard(p, r.card) });
@@ -89,8 +91,8 @@ export async function POST(request: Request) {
 }
 
 const brief = (c: CardDoc) => ({ cardId: c.id, name: c.name || 'Bez jména', contact: C.maskContact(c), number: c.number, status: c.status, balance: Math.max(0, c.state.balance), unit: c.state.unit });
-async function attach(p: ProgramDoc, cardId: string, session: string, storeId: string, uid: string, force = false) {
-  const r = await C.holdCard(p, cardId, session, storeId, force);
+async function attach(p: ProgramDoc, cardId: string, session: string, storeId: string, uid: string, force = false, qr = false) {
+  const r = await C.holdCard(p, cardId, session, storeId, force, qr);
   const other = r.heldBy ? ((await storeDoc(uid, r.heldBy).get()).data()?.name as string) ?? 'jiná pokladna' : null;
   return C.posCard(p, r.card, other);
 }

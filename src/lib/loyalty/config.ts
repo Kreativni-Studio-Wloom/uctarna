@@ -273,11 +273,13 @@ export const configSchema = z
     rewards: z.array(rewardSchema).max(50).default([]),
     tiers: z.array(tierSchema).max(10).default([]),
     lateAttachHours: z.number().int().min(0).max(720).default(24),
-    /** Ruční úprava nad tento počet bodů vyžaduje PIN vedoucího (když je nastavený) */
+    /** Kolik bodů denně jde ručně upravit bez PINu vedoucího (součet za program), 0 = PIN vždy */
     adjustPinLimit: z.number().int().min(0).max(1_000_000).default(0),
     dynamicQr: z.boolean().default(false),
     birthday: z.object({ enabled: z.boolean().default(false), bonus: z.number().int().min(0).max(100_000).default(0) }).default({}),
-    referral: z.object({ enabled: z.boolean().default(false), bonus: z.number().int().min(0).max(100_000).default(0) }).default({}),
+    referral: z
+      .object({ enabled: z.boolean().default(false), bonus: z.number().int().min(0).max(100_000).default(0), /** Nejmenší první nákup nového zákazníka v Kč */ minPurchase: kc.default(100), /** Kolik odměn měsíčně může dostat jeden doporučitel */ monthlyLimit: z.number().int().min(1).max(1000).default(5) })
+      .default({}),
     reactivation: z.object({ enabled: z.boolean().default(false), days: z.number().int().min(14).max(720).default(60), message: text(500).default('') }).default({}),
     /** Dopis zákazníkům před propadnutím bodů (dní předem) */
     expiryNoticeDays: z.number().int().min(1).max(90).default(30),

@@ -321,13 +321,11 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
       const appTip = typeof storedTip === 'number' && storedTip > 0 ? storedTip : null;
 
       // Spropitné z terminálu doplní server v /api/sumup-callback ze SumUp REST API.
-      // EET 2.0: jen u prodejny se zapnutým EET (eet: true v payment datech) posíláme ID token;
-      // server pak v callbacku přidělí číslo dokladu a odešle tržbu.
+      // Server ukládá data platby jen přihlášené pokladně (ID token); se zapnutým EET
+      // v callbacku přidělí i číslo dokladu a odešle tržbu.
       const response = await fetch('/api/sumup-callback', {
         method: 'POST',
-        headers: eetMode === true
-          ? { 'Content-Type': 'application/json', ...(await eetAuthHeaders()) }
-          : { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(await eetAuthHeaders()) },
         body: JSON.stringify({
           status: 'success',
           txCode,

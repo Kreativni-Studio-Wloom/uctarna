@@ -1,6 +1,6 @@
 # Podmínky věrnostních karet pro podniky
 
-**Příloha 3 Podmínek užívání služby Účtárna** · **Účinné od:** 23. 12. 2026 · **Verze:** 1.0 · [Archiv verzí](/pravni/archiv)
+**Příloha 3 Podmínek užívání služby Účtárna** · **Účinné od:** 24. 12. 2026 · **Verze:** 1.1 · [Archiv verzí](/pravni/archiv)
 
 Tyto podmínky platí mezi **Adamem Grigarem**, IČO 23007966, se sídlem Tyršova 843, 357 35 Chodov, e-mail [info@uctarna.eu](mailto:info@uctarna.eu) (dále „my“), a uživatelem Účtárny, který si zapne volitelnou funkci **Věrnostní karty** (dále „podnik“ nebo „vy“). Doplňují [Podmínky užívání služby Účtárna](/podminky) (dále „hlavní podmínky“) a [Zpracovatelskou smlouvu](/zpracovatelska-smlouva).
 
@@ -9,6 +9,8 @@ Tyto podmínky platí mezi **Adamem Grigarem**, IČO 23007966, se sídlem Tyršo
 1.1 Podmínky přijímáte potvrzením před prvním publikováním věrnostního programu v aplikaci nebo přes připojeného AI asistenta. Kdo funkci nezapne, toho se netýkají a jeho hlavní podmínky se nemění.
 
 1.2 Funkce je součástí bezplatné služby. Můžeme jí stanovit technické limity (například počet zpráv za měsíc nebo počet zákazníků); aktuální limit vidíte v aplikaci. Pro případné zpoplatnění platí čl. 2.2 hlavních podmínek.
+
+1.3 Pokud jste přijali verzi 1.0, platí pro vás dál, dokud při dalším publikování programu nepotvrdíte tuto verzi. Do té doby nevedeme otisky zrušených karet podle čl. 4.3.
 
 ## 2. Co funkce umí
 
@@ -42,8 +44,8 @@ Tyto podmínky platí mezi **Adamem Grigarem**, IČO 23007966, se sídlem Tyršo
 
 - **Účel a povaha:** vedení karet a programu, výpočet bodů a slev, zobrazení karty zákazníkovi, správa zákazníků, statistiky, rozesílání provozních zpráv a obchodních sdělení na váš pokyn.
 - **Subjekty údajů:** členové věrnostního programu a zájemci o členství.
-- **Typy údajů:** jméno, e-mail, telefon, datum narození (jen když ho zákazník vyplní), jazyk, číslo a kód karty, body a jejich pohyby, nákupy s kartou (datum, prodejna, částka, slevy), úroveň, záznamy souhlasů, adresa pro upozornění v prohlížeči.
-- **Doba:** po dobu členství. Neaktivní kartu po uplynutí doby, kterou nastavíte (výchozí 36 měsíců), po předchozím upozornění zákazníka anonymizujeme. Při smazání karty odstraníme osobní údaje a ponecháme jen částky bez vazby na osobu.
+- **Typy údajů:** jméno, e-mail, telefon, datum narození (jen když ho zákazník vyplní), jazyk, číslo a kód karty, body a jejich pohyby, nákupy s kartou (datum, prodejna, částka, slevy), úroveň, záznamy souhlasů, adresa pro upozornění v prohlížeči, pseudonymní otisk e-mailu zrušené karty.
+- **Doba:** po dobu členství. Neaktivní kartu po uplynutí doby, kterou nastavíte (výchozí 36 měsíců), po předchozím upozornění zákazníka anonymizujeme. Při smazání karty odstraníme osobní údaje a ponecháme jen částky bez vazby na osobu. Pokud zákazník s ověřeným e-mailem čerpal jednorázový bonus nebo byla karta zablokovaná či v záporném stavu, uložíme nejdéle na 12 měsíců klíčovaný otisk jeho e-mailu s tímto údajem. Slouží jen k tomu, aby bonus nešlo získat opakovaně a blokaci obejít novou kartou; e-mail z něj zpětně nezjistíte vy ani my. Právním základem je váš oprávněný zájem bránit zneužití programu.
 - **Další zpracovatelé:** podle [Seznamu subzpracovatelů](/subzpracovatele). Upozornění v telefonu doručuje výrobce prohlížeče nebo systému (Google, Apple, Mozilla), obsah zprávy je při přenosu šifrovaný.
 
 4.4 Zákazník může svá práva uplatnit u vás i přímo v aplikaci (náhled, oprava, export, odvolání souhlasu, zrušení karty, smazání účtu). Tyto úkony provedeme bez dalšího vašeho pokynu a u vás se hned projeví.
@@ -74,7 +76,7 @@ Tyto podmínky platí mezi **Adamem Grigarem**, IČO 23007966, se sídlem Tyršo
 
 ## 7. Provoz a odpovědnost
 
-7.1 Kód karty může přečíst každý, komu ho zákazník ukáže. Pro programy s hodnotnými odměnami proto zapněte proměnlivý QR kód a PIN vedoucího.
+7.1 Kód karty může přečíst každý, komu ho zákazník ukáže. Pro programy s hodnotnými odměnami proto zapněte proměnlivý QR kód a PIN vedoucího. S proměnlivým QR kódem slouží samotné číslo karty jen ke sbírání, odměnu bez aktuálního kódu potvrdí PIN. Ruční úprava bodů nad váš denní limit, převod počátečního stavu, sloučení karet a export zákazníků v aplikaci vyžadují nastavený PIN.
 
 7.2 Při výpadku připojení se body připíší dodatečně. Souběžné použití karty na více pokladnách řeší server; může se stát, že sleva vypočtená bez připojení nebude odpovídat aktuálnímu stavu karty.
 

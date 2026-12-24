@@ -63,13 +63,14 @@ export function Customers() {
 }
 
 interface Tx { id: string; at: string; type: string; delta: number; amount: number; storeName: string; receiptNo: string | null; note: string; discounts: { name: string; amount: number }[]; reversedAt: string | null; reverseReason: string | null; unit: 'points' | 'stamps' }
-interface DetailData { customer: CustomerRow; history: Tx[]; audit: { at: string; sourceLabel: string; detail: string; alert?: boolean }[] }
+interface DetailData { customer: CustomerRow; birthday?: string | null; history: Tx[]; audit: { at: string; sourceLabel: string; detail: string; alert?: boolean }[] }
 const TX: Record<string, string> = { purchase: 'Nákup', adjust: 'Ruční úprava', welcome: 'Vítací bonus', birthday: 'Narozeniny', referral: 'Doporučení', expire: 'Propadlo', import: 'Počáteční stav', merge: 'Sloučení karet', refund: 'Vratka' };
 
 function Detail({ id, onClose }: { id: string; onClose: () => void }) {
   const { run, act } = useAdmin();
   const [d, setD] = useState<DetailData | null>(null);
-  const [mode, setMode] = useState<'adjust' | 'block' | 'merge' | null>(null);
+  const [mode, setMode] = useState<'adjust' | 'block' | 'merge' | 'birthday' | null>(null);
+  const [born, setBorn] = useState('');
   const [delta, setDelta] = useState('');
   const [reason, setReason] = useState('');
   const [mq, setMq] = useState('');
@@ -96,11 +97,13 @@ function Detail({ id, onClose }: { id: string; onClose: () => void }) {
             {!c.hasAccount ? <Btn busy={task.busy === 'invite'} onClick={() => task.run('invite', async () => { const r = await run<{ url: string; sent: boolean }>('customer.invite', { cardId: id }); setInvite(r.url); return r.sent ? 'Odkaz na kartu jsme poslali e-mailem.' : 'Odkaz pošlete zákazníkovi sami.'; })}>Poslat odkaz na kartu</Btn> : null}
             <Btn onClick={() => { if (confirm('Vydat nový kód? Starý kód i uložený obrázek karty přestanou platit.')) void go('reissue', 'customer.reissue', {}, 'Karta má nový kód.'); }}>Nový kód</Btn>
             <Btn onClick={() => setMode(mode === 'merge' ? null : 'merge')}>Sloučit</Btn>
+            <Btn onClick={() => { setBorn(d.birthday ? d.birthday.split('-').reverse().map(Number).join('. ') + '.' : ''); setMode(mode === 'birthday' ? null : 'birthday'); }}>Narozeniny</Btn>
             {c.status === 'blocked' ? <Btn onClick={() => go('block', 'customer.block', { blocked: false }, 'Karta zase funguje.')}>Odblokovat</Btn> : <Btn onClick={() => setMode(mode === 'block' ? null : 'block')}>Zablokovat</Btn>}
             <Btn tone="danger" onClick={() => { if (prompt('Karta zanikne a osobní údaje se smažou. Částky nákupů zůstanou bez jména. Pro potvrzení napište SMAZAT') === 'SMAZAT') void task.run('erase', async () => { await act('customer.erase', { cardId: id }); onClose(); }); }}>Smazat</Btn>
           </div>
           {invite ? <input readOnly value={invite} aria-label="Odkaz na kartu" onFocus={(e) => e.target.select()} className={inputClass} /> : null}
           {mode === 'adjust' ? <form className="grid sm:grid-cols-[8rem_1fr_auto] gap-3 items-end" onSubmit={(e) => { e.preventDefault(); void go('adjust', 'customer.adjust', { delta: Number(delta.replace(/\s/g, '').replace('−', '-')), reason }, 'Stav je upravený.'); }}><Text label="O kolik" value={delta} inputMode="text" placeholder="+20 / -20" onChange={setDelta} /><Text label="Důvod (uvidí se v historii změn)" value={reason} maxLength={300} onChange={setReason} /><Btn type="submit" tone="main" busy={task.busy === 'adjust'} disabled={!/^[+\-−]?\d+$/.test(delta.trim()) || reason.trim().length < 3}>Upravit</Btn></form> : null}
+          {mode === 'birthday' ? <form className="grid sm:grid-cols-[1fr_auto] gap-3 items-end" onSubmit={(e) => { e.preventDefault(); void go('birthday', 'customer.birthday', { birthday: monthDay(born) }, born.trim() ? 'Datum je opravené.' : 'Datum je smazané.'); }}><Text label="Den a měsíc narození, prázdné smaže" value={born} inputMode="text" placeholder="24. 12." onChange={setBorn} /><Btn type="submit" tone="main" busy={task.busy === 'birthday'} disabled={!!born.trim() && !monthDay(born)}>Uložit</Btn></form> : null}
           {mode === 'block' ? <form className="grid sm:grid-cols-[1fr_auto] gap-3 items-end" onSubmit={(e) => { e.preventDefault(); void go('block', 'customer.block', { blocked: true, reason }, 'Karta je zablokovaná.'); }}><Text label="Důvod (zákazník ho uvidí)" value={reason} maxLength={200} onChange={setReason} /><Btn type="submit" tone="main" busy={task.busy === 'block'}>Zablokovat</Btn></form> : null}
           {mode === 'merge' ? <div><Text label="Připojit k téhle kartě druhou kartu stejného zákazníka" value={mq} placeholder="Jméno, telefon nebo číslo karty" onChange={setMq} />{found.map((x) => <button key={x.id} type="button" onClick={() => { if (confirm(`Sloučit kartu ${x.name} (${formatBalance(x.balance, x.unit)}) do karty ${c.name}? Nejde to vrátit.`)) void task.run('merge', async () => { await act('customer.merge', { fromId: x.id, intoId: id }); setMode(null); setMq(''); await load(); return 'Karty jsou sloučené.'; }); }} className="w-full flex justify-between gap-4 py-2 text-sm text-left border-b border-gray-200 dark:border-gray-700"><span>{x.name}, {x.email || x.phone || x.number}</span><span>{formatBalance(x.balance, x.unit)}</span></button>)}</div> : null}
           {task.note}
@@ -110,6 +113,14 @@ function Detail({ id, onClose }: { id: string; onClose: () => void }) {
       )}
     </Dialog>
   );
+}
+
+/** „24. 12.“ → 12-24; nesmysl = null */
+function monthDay(s: string): string | null {
+  const m = /^\s*(\d{1,2})\s*\.\s*(\d{1,2})\s*\.?\s*$/.exec(s);
+  if (!m) return null;
+  const [d, mo] = [Number(m[1]), Number(m[2])];
+  return mo >= 1 && mo <= 12 && d >= 1 && d <= new Date(2024, mo, 0).getDate() ? `${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}` : null;
 }
 
 function NewCustomer({ onClose }: { onClose: () => void }) {

@@ -36,7 +36,7 @@ export async function eraseProgramsOf(uid: string): Promise<number> {
       if (page.size < 200) break;
       cursor = page.docs[page.size - 1].id;
     }
-    for (const c of [col.codes(), col.assets(), col.claims(), col.consents(), col.events()]) await drop(c.where('programId', '==', pid));
+    for (const c of [col.codes(), col.assets(), col.claims(), col.consents(), col.events(), col.footprints()]) await drop(c.where('programId', '==', pid));
     await db.recursiveDelete(programRef(pid));
   }
   return programs.size;

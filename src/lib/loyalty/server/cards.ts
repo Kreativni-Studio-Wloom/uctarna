@@ -3,8 +3,9 @@ import { randomBytes } from 'node:crypto';
 import { emptyCardState, formatBalance, type CardState, type ProgramConfig, type SaleLoyalty } from '../config';
 import { dynamicQr, dynamicSlot, generateCardNumber, generateToken, isCardNumber, parseLoyaltyCode, signToLetters, staticQr } from '../codes';
 import { activeRewards, autoRules, convertUnit, credit, debit, debitFrom, evaluate, expireLots, expiryDay, hasSlots, pragueParts, refundLots, STAMP_RULE, tierFor, type EngineLine } from '../engine';
+import { leaveFootprint } from './footprint';
 import { acceptsMembers, configForCard, getProgram, hydrate, isRunning } from './programs';
-import { audit, cardsCol, col, compact, db, emit, FieldValue, hmac, HttpError, normEmail, normName, normPhone, nowIso, outboxPath, programRef, rid, saleDoc, txCol, type Actor, type CardDoc, type ProgramDoc, type Transaction, type TxDoc, type TxType } from './core';
+import { audit, cardsCol, col, compact, db, emit, FieldValue, hmac, HttpError, keepsFootprint, normEmail, normName, normPhone, nowIso, outboxPath, programRef, rid, saleDoc, txCol, type Actor, type CardDoc, type ProgramDoc, type Transaction, type TxDoc, type TxType } from './core';
 
 /* Karty: založení, načtení na pokladně, připsání po zaplacení, vrácení po stornu, ruční úpravy. */
 
@@ -44,7 +45,7 @@ export function newCardDoc(p: ProgramDoc, input: NewCard): CardDoc {
     state: emptyCardState(config.mode), tierId: tierFor(config, 0)?.id ?? null,
     verified: input.verified ?? false, marketing: input.marketing ?? false, termsVersion: input.terms ? p.version : 0, termsAt: input.terms ? now : null,
     source: input.source, welcome: config.welcome.amount > 0 ? 'pending' : 'none', referredBy: input.referredBy ?? null, referral: input.referredBy ? 'pending' : 'none',
-    birthday: input.birthday ? input.birthday.slice(5) : null, birthdayYear: null, hold: null, recent: [], spentTotal: 0, savedTotal: 0,
+    birthday: input.birthday ? input.birthday.slice(5) : null, birthdayYear: null, birthdaySetAt: input.birthday ? now : null, hold: null, recent: [], spentTotal: 0, savedTotal: 0,
     createdAt: now, updatedAt: now, lastPurchaseAt: null, activeAt: now, reactivatedAt: null, expiryNoticeFor: null, retentionNoticeAt: null, galleryVersion: null,
   };
 }
@@ -99,7 +100,7 @@ export async function requireCard(pid: string, cardId: string): Promise<CardDoc>
 }
 
 /** Najde kartu podle načteného obsahu. Vrací jen karty daného programu. */
-export async function resolveCode(p: ProgramDoc, raw: string): Promise<{ card: CardDoc } | { unassigned: string }> {
+export async function resolveCode(p: ProgramDoc, raw: string): Promise<{ card: CardDoc; live: boolean } | { unassigned: string }> {
   const code = parseLoyaltyCode(raw);
   if (!code) throw new HttpError(404, 'not_a_card', 'Tohle není věrnostní karta.');
   if (code.kind === 'link') throw new HttpError(400, 'status_qr', 'Tenhle malý QR kód jen ukazuje stav bodů. Načtěte velký kód karty.');
@@ -115,7 +116,7 @@ export async function resolveCode(p: ProgramDoc, raw: string): Promise<{ card: C
   let card = await getCard(p.id, d.cardId as string);
   if (card?.status === 'merged' && card.mergedInto) card = await getCard(p.id, card.mergedInto);
   if (!card || card.status === 'deleted') throw new HttpError(404, 'card_not_found', 'Karta byla zrušena.');
-  return { card };
+  return { card, live: code.kind === 'dynamic' };
 }
 
 /** Kód pro budoucí výpis v seznamu / tisk. */
@@ -136,6 +137,8 @@ export function posCard(p: ProgramDoc, card: CardDoc, holdBy: string | null = nu
   const state = expireLots(convertUnit(card.state, config), pragueParts(new Date()).day).card;
   return {
     programId: p.id, cardId: card.id, name: card.name || 'Bez jména', number: card.number, verified: card.verified, status: card.status, blockedReason: card.blockedReason ?? null,
+    // Proměnlivý QR: opsané nebo vyfocené číslo jen sbírá body. Odměna chce aktuální QR, nebo PIN vedoucího.
+    needsPin: (p.published ?? p.draft).dynamicQr && !(card.hold?.qr && Date.parse(card.hold.until) > Date.now()),
     contact: maskContact(card), state: { balance: state.balance, lifetime: state.lifetime, counters: state.counters, granted: state.granted, pending: state.pending ?? 0, purchases: state.purchases, unit: state.unit },
     tierName: config.tiers.find((x) => x.id === tierFor(config, state.lifetime)?.id)?.name ?? null, config: posConfig(config), heldBy: holdBy,
   };
@@ -151,7 +154,7 @@ export function maskContact(c: Pick<CardDoc, 'email' | 'phone'>): string {
 }
 
 /** Rezervuje kartu pro otevřený košík, aby dvě pokladny neuplatnily stejnou slevu. */
-export async function holdCard(p: ProgramDoc, cardId: string, session: string, storeId: string, force = false): Promise<{ card: CardDoc; heldBy: string | null }> {
+export async function holdCard(p: ProgramDoc, cardId: string, session: string, storeId: string, force = false, qr = false): Promise<{ card: CardDoc; heldBy: string | null }> {
   return db.runTransaction(async (t) => {
     const ref = cardsCol(p.id).doc(cardId);
     const card = (await t.get(ref)).data() as CardDoc | undefined;
@@ -159,8 +162,11 @@ export async function holdCard(p: ProgramDoc, cardId: string, session: string, s
     if (card.status === 'blocked') throw new HttpError(403, 'card_blocked', card.blockedReason ? `Karta je zablokovaná: ${card.blockedReason}` : 'Karta je zablokovaná.');
     const now = Date.now();
     if (!force && card.hold && card.hold.session !== session && Date.parse(card.hold.until) > now) return { card, heldBy: card.hold.storeId };
-    t.update(ref, { hold: { session, storeId, until: new Date(now + HOLD_MS).toISOString() } });
-    return { card, heldBy: null };
+    // Jednou ukázaný QR platí po dobu rezervace na téže pokladně (obnovení stránky, odložený nákup).
+    const proven = qr || (card.hold?.session === session && !!card.hold.qr && Date.parse(card.hold.until) > now);
+    const hold = { session, storeId, until: new Date(now + HOLD_MS).toISOString(), ...(proven ? { qr: true } : {}) };
+    t.update(ref, { hold });
+    return { card: { ...card, hold }, heldBy: null };
   });
 }
 export async function releaseCard(pid: string, cardId: string, session: string): Promise<void> {
@@ -344,23 +350,29 @@ export async function settleSale(uid: string, storeId: string, saleId: string, a
       if (hasSlots(config)) state.pending = (state.pending ?? 0) + welcomeAmount;
       welcome = 'done';
     }
+    const paid = Math.round((gross - Math.max(0, sale.discountAmount ?? 0)) * 100) / 100;
     let referral = before.referral;
     let referralTx: TxDoc['referral'] = null;
-    if (referrer && ev.purchase) {
+    // Odměna až za skutečného zákazníka: ověřený e-mail a nákup od nastavené částky. Menší nákup nárok neruší.
+    if (referrer && ev.purchase && before.verified && paid >= config.referral.minPurchase) {
       const bonus = config.referral.bonus;
       state = credit(state, bonus, exp);
       if (hasSlots(config)) state.pending = (state.pending ?? 0) + bonus;
       referral = 'done';
-      referralTx = { cardId: referrer.id, amount: bonus };
-      const rs = freshState(t, p, referrer, config);
-      const rNext = { ...rs, state: credit(rs.state, bonus, exp) };
-      const saved = saveCard(t, rNext, referrer, config, { reason: 'referral' });
-      eventIds.push(saved.eventId);
-      writeTx(t, p.id, txDoc(saved.card, { type: 'referral', delta: bonus, earned: bonus, note: 'Doporučení přítele', saleId, actor }));
+      const month = pragueParts(new Date()).day.slice(0, 7);
+      const n = referrer.referrals?.month === month ? referrer.referrals.n : 0;
+      const capped = n >= config.referral.monthlyLimit;
+      referralTx = { cardId: referrer.id, amount: bonus, ...(capped ? { capped } : {}) };
+      if (!capped) {
+        const rs = freshState(t, p, referrer, config);
+        const rNext = { ...rs, referrals: { month, n: n + 1 }, state: credit(rs.state, bonus, exp) };
+        const saved = saveCard(t, rNext, referrer, config, { reason: 'referral' });
+        eventIds.push(saved.eventId);
+        writeTx(t, p.id, txDoc(saved.card, { type: 'referral', delta: bonus, earned: bonus, note: 'Doporučení přítele', saleId, actor }));
+      }
     }
 
     const pendingDelta = (state.pending ?? 0) - wasPending;
-    const paid = Math.round((gross - Math.max(0, sale.discountAmount ?? 0)) * 100) / 100;
     const at = nowIso();
     const recent = [{ at, storeId }, ...before.recent].slice(0, 10);
     const card: CardDoc = {
@@ -434,9 +446,9 @@ export async function reverseSale(uid: string, storeId: string, saleId: string, 
       };
       const saved = saveCard(t, card, before, config, { reason: 'reversal', saleId });
       eventIds.push(saved.eventId);
-      if (x.referral && refSnap?.exists) {
+      if (x.referral && !x.referral.capped && refSnap?.exists) {
         const rb = refSnap.data() as CardDoc;
-        const rs = { ...rb, state: debitFrom(convertUnit(rb.state, config), x.referral.amount, x.exp) };
+        const rs: CardDoc = { ...rb, ...(rb.referrals && rb.referrals.month === pragueParts(new Date(x.at)).day.slice(0, 7) ? { referrals: { ...rb.referrals, n: Math.max(0, rb.referrals.n - 1) } } : {}), state: debitFrom(convertUnit(rb.state, config), x.referral.amount, x.exp) };
         const rSaved = saveCard(t, rs, rb, config, { reason: 'reversal' });
         eventIds.push(rSaved.eventId);
         writeTx(t, pid, txDoc(rSaved.card, { type: 'adjust', delta: -x.referral.amount, note: 'Vrácený bonus za doporučení (zrušený nákup)', actor: { uid: null, source: 'system' } }));
@@ -535,6 +547,10 @@ export async function mergeCards(p: ProgramDoc, fromId: string, intoId: string, 
     const card: CardDoc = {
       ...y, state, spentTotal: y.spentTotal + a.spentTotal, savedTotal: y.savedTotal + a.savedTotal, email: y.email || a.email, phone: y.phone || a.phone, name: y.name || a.name, nameKey: y.nameKey || a.nameKey,
       verified: y.verified || a.verified, welcome: y.welcome === 'done' || a.welcome === 'done' ? 'done' : y.welcome, customerId: y.customerId ?? a.customerId, lastPurchaseAt: [y.lastPurchaseAt, a.lastPurchaseAt].filter(Boolean).sort().pop() ?? null,
+      birthday: y.birthday ?? a.birthday, birthdaySetAt: (y.birthday ? y.birthdaySetAt : a.birthdaySetAt) ?? null, birthdayYear: [y.birthdayYear, a.birthdayYear].filter((v): v is string => !!v).sort().pop() ?? null,
+      referral: y.referral === 'done' || a.referral === 'done' ? 'done' : y.referral,
+      // Sloučení účtů zákazníkem blokaci nesmaže. Vedoucí, který karty slučuje sám, rozhoduje podle cílové karty.
+      ...(actor.source === 'customer' && (a.status === 'blocked' || b.status === 'blocked') ? { status: 'blocked' as const, blockedReason: b.blockedReason ?? a.blockedReason ?? 'Zablokovaná jiná karta' } : {}),
       marketing: y.marketing || (a.marketing && (a.customerId === y.customerId || !y.customerId)),
     };
     const saved = saveCard(t, card, b, config, { reason: 'merge' });
@@ -553,12 +569,14 @@ export async function mergeCards(p: ProgramDoc, fromId: string, intoId: string, 
 
 /** Výmaz osobních údajů. Transakce zůstanou bez jména (účetnictví), karta přestane fungovat. */
 export async function eraseCard(p: Pick<ProgramDoc, 'id'>, cardId: string, actor: Actor, why: string): Promise<void> {
+  const prog = await getProgram(p.id);
   await db.runTransaction(async (t) => {
     const ref = cardsCol(p.id).doc(cardId);
     const c = (await t.get(ref)).data() as CardDoc | undefined;
     if (!c || c.status === 'deleted') return;
     const now = nowIso();
-    t.set(ref, compact({ ...c, status: 'deleted', customerId: null, name: 'Smazaný zákazník', nameKey: '', email: '', phone: '', birthday: null, token: '', authToken: '', number: '', marketing: false, hold: null, recent: [], referredBy: null, source: { type: c.source.type, storeId: c.source.storeId }, updatedAt: now }));
+    if (prog && keepsFootprint(prog)) leaveFootprint(t, p.id, c);
+    t.set(ref, compact({ ...c, status: 'deleted', customerId: null, name: 'Smazaný zákazník', nameKey: '', email: '', phone: '', birthday: null, birthdaySetAt: null, birthdayYear: null, token: '', authToken: '', number: '', marketing: false, hold: null, recent: [], referredBy: null, source: { type: c.source.type, storeId: c.source.storeId }, updatedAt: now }));
     t.update(codeRef(c.number), { replaced: true, cardId: null });
     t.update(codeRef(c.token), { replaced: true, cardId: null });
     if (c.customerId) t.delete(codeRef(`c_${p.id}_${c.customerId}`));
@@ -571,7 +589,6 @@ export async function eraseCard(p: Pick<ProgramDoc, 'id'>, cardId: string, actor
   await Promise.all(cons.docs.map((d) => d.ref.update({ endedAt: nowIso() })));
   // Jméno zákazníka na dokladech z věrnostní karty.
   const txs = await txCol(p.id).where('cardAt', '>=', `${cardId}_`).where('cardAt', '<', `${cardId}_\uf8ff`).get();
-  const prog = await getProgram(p.id);
   if (!prog) return;
   for (let i = 0; i < txs.docs.length; i += 200) {
     await Promise.allSettled(txs.docs.slice(i, i + 200).filter((d) => d.data().saleId && d.data().storeId).map((d) => saleDoc(prog.ownerUid, d.data().storeId, d.data().saleId).update({ 'loyalty.label': 'Smazaný zákazník', 'loyalty.number': FieldValue.delete() })));

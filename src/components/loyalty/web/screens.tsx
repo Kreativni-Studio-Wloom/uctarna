@@ -133,7 +133,7 @@ export function AccountScreen({ me: initial }: { me: Account }) {
         <h2>{t.profile}</h2>
         <label className="field"><span>{t.name}</span><input required maxLength={80} autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} /></label>
         <label className="field"><span>{t.phoneLabel}</span><input type="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} /></label>
-        <label className="field"><span>{t.birthday}</span><input type="date" autoComplete="bday" value={birthday} onChange={(e) => setBirthday(e.target.value)} /></label>
+        <label className="field"><span>{t.birthday}</span><input type="date" autoComplete="bday" value={birthday} min={me.birthday ?? undefined} max={me.birthday ?? undefined} disabled={me.birthdayLocked && !me.birthday} onChange={(e) => setBirthday(e.target.value)} /><small>{me.birthdayLocked ? t.birthdayFixed : t.birthdayOnce}</small></label>
         <button className="btn" disabled={busy}>{t.save}</button>
         <div className="note"><div><b>{t.email}</b><div style={{ overflowWrap: 'anywhere' }}>{me.email || me.pendingEmail || '–'}{me.email && me.emailVerified ? '' : me.pendingEmail ? <span className="mut"> ({t.unverified})</span> : ''}</div></div><button type="button" className="lnk" onClick={() => { setOtp(''); setSheet('email'); }}>{t.changeEmail}</button></div>
         <label className="field"><span>{t.language}</span><select value={lang} onChange={(e) => run(async () => { const l = e.target.value as 'cs' | 'en'; setLangCookie(l); await api('profile', { lang: l }); router.refresh(); })}><option value="cs">Čeština</option><option value="en">English</option></select></label>

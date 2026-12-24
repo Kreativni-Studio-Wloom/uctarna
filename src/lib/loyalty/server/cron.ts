@@ -70,7 +70,7 @@ async function dailyCard(p: ProgramDoc, c: CardDoc, today: string): Promise<void
   }
 
   // Narozeninový bonus je výhoda programu; přání s nabídkou jde jen se souhlasem.
-  if (cfg.birthday.enabled && cfg.birthday.bonus > 0 && c.birthday === today.slice(5) && c.birthdayYear !== today.slice(0, 4) && c.state.purchases > 0) {
+  if (cfg.birthday.enabled && cfg.birthday.bonus > 0 && c.birthday === today.slice(5) && c.birthdayYear !== today.slice(0, 4) && c.state.purchases > 0 && (!c.birthdaySetAt || Date.now() - Date.parse(c.birthdaySetAt) >= 30 * DAY)) {
     await mutateCard(p, c.id, (card, _t, config) => card.birthdayYear === today.slice(0, 4) ? { card, reason: 'noop' } : { card: { ...card, birthdayYear: today.slice(0, 4), state: credit(card.state, cfg.birthday.bonus, expiryDay(config, new Date())) }, tx: { type: 'birthday', delta: cfg.birthday.bonus, earned: cfg.birthday.bonus, note: 'Narozeninový bonus' }, reason: 'birthday' }, SYSTEM);
     if (c.marketing && c.email && c.verified) await sendMail(c.email, p, c.lang, { subject: en ? 'Happy birthday!' : 'Všechno nejlepší k narozeninám!', title: en ? 'Happy birthday!' : 'Všechno nejlepší!', paragraphs: [en ? `We added ${formatBalance(cfg.birthday.bonus, c.state.unit, 'en')} to your card.` : `Na kartu jsme vám připsali ${formatBalance(cfg.birthday.bonus, c.state.unit)}.`], button }, { cardId: c.id });
   }
@@ -131,7 +131,7 @@ async function dailyPrograms(deadline: number) {
 async function cleanup() {
   const now = nowIso();
   let n = 0;
-  for (const c of [col.otps(), col.sessions(), col.claims(), col.rate()]) {
+  for (const c of [col.otps(), col.sessions(), col.claims(), col.rate(), col.footprints()]) {
     const s = await c.where('exp', '<', now).limit(400).get();
     if (s.empty) continue;
     const b = db.batch();

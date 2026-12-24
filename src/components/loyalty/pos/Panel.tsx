@@ -60,6 +60,7 @@ function RemoveButton({ onClick }: { onClick: () => void }) {
 function Attached({ l, addProduct }: { l: PosLoyalty; addProduct: (productId: string, name: string) => boolean }) {
   const [missing, setMissing] = useState('');
   const [open, setOpen] = useState(false);
+  const [approve, setApprove] = useState<{ id: string; name: string } | null>(null);
   const card = l.customer!.card!;
   const c = configOf(card);
   const r = l.result;
@@ -122,12 +123,13 @@ function Attached({ l, addProduct }: { l: PosLoyalty; addProduct: (productId: st
                   <p className={`text-xs ${no ? 'text-red-600 dark:text-red-400' : 'text-gray-600 dark:text-gray-300'}`}>{no ?? `${formatBalance(x.cost, unit)} · ${describeEffect(x.effect)}`}</p>
                 </div>
                 {gift && <button type="button" onClick={() => add(x.effect.productId!, x.effect.productName)} className={smallCls}>Přidat</button>}
-                <button type="button" onClick={() => { l.toggleReward(x.id); setOpen(false); }} className={smallCls}>{no ? 'Zrušit' : 'Uplatnit'}</button>
+                <button type="button" onClick={() => { if (!no && card.needsPin) setApprove({ id: x.id, name: x.name }); else l.toggleReward(x.id); setOpen(false); }} className={smallCls}>{no ? 'Zrušit' : 'Uplatnit'}</button>
               </li>
             );
           })}
         </ul>
       )}
+      {approve && <RedeemDialog l={l} reward={approve} onClose={() => setApprove(null)} />}
       {missing && <p role="alert" className="px-3 pb-2.5 text-xs text-red-600 dark:text-red-400 md:px-4">{missing}</p>}
 
       {l.removed.some((x) => r?.hits.some((h) => h.ruleId === x.ruleId)) && (
@@ -141,6 +143,35 @@ function Attached({ l, addProduct }: { l: PosLoyalty; addProduct: (productId: st
         </div>
       )}
     </div>
+  );
+}
+
+/** Program s proměnlivým QR: samotné číslo karty odměnu neuplatní. */
+function RedeemDialog({ l, reward, onClose }: { l: PosLoyalty; reward: { id: string; name: string }; onClose: () => void }) {
+  const [pin, setPin] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    setError('');
+    try { await l.allowReward(reward.id, pin); onClose(); } catch (e) { setError((e as LoyaltyApiError).message); setPin(''); setBusy(false); }
+  };
+  return createPortal(
+    <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/50 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-label="Uplatnit odměnu" onClick={onClose}>
+      <form onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); if (pin.length === 4) void save(); }} className="w-full max-w-sm space-y-3 rounded-t-2xl bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] dark:bg-gray-800 sm:rounded-2xl">
+        <div>
+          <h3 className="text-lg font-semibold text-gray-900 dark:text-white">{reward.name}</h3>
+          <p className="text-sm text-gray-600 dark:text-gray-300">Odměnu potvrdí aktuální QR. Ať zákazník otevře kartu v telefonu a naskenujte ji, nebo zadejte PIN vedoucího.</p>
+        </div>
+        <PinField value={pin} onChange={setPin} />
+        {error && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+        <div className="flex gap-2">
+          <button type="button" onClick={onClose} className={`${quietCls} flex-1`}>Zpět</button>
+          <button type="submit" disabled={busy || pin.length < 4} className={`${primaryCls} flex-1`}>Uplatnit</button>
+        </div>
+      </form>
+    </div>,
+    document.body
   );
 }
 

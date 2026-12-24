@@ -102,12 +102,7 @@ export const DebugPanel: React.FC = () => {
           'Content-Type': 'application/json',
           ...(await authHeaders()),
         },
-        body: JSON.stringify({
-          to: firebaseUser.email,
-          subject: '🧪 Test emailu - Debug Panel',
-          html: '<h1>Test emailu</h1><p>Toto je test emailu z Debug Panelu.</p>',
-          text: 'Test emailu - Toto je test emailu z Debug Panelu.'
-        }),
+        body: JSON.stringify({ test: true }),
       });
 
       if (response.ok) {

@@ -9,6 +9,7 @@ import {
 import { z } from 'zod';
 import { saveChat } from '@/lib/firebase-admin';
 import { authenticate } from '@/lib/eet/http';
+import { HttpError, rateLimit } from '@/lib/loyalty/server/core';
 import {
   executeAddExtra,
   executeCreateProduct,
@@ -69,6 +70,8 @@ function buildSystemPrompt(now = new Date()): string {
 }
 
 export const maxDuration = 300;
+/** Každá zpráva stojí peníze; strop na účet a den. */
+const CHAT_PER_DAY = 100;
 
 
 export async function POST(req: Request) {
@@ -80,6 +83,13 @@ export async function POST(req: Request) {
         status: 401,
         headers: { 'Content-Type': 'application/json' },
       });
+    }
+
+    try {
+      await rateLimit(`chat:${userId}`, CHAT_PER_DAY, 86_400);
+    } catch (e) {
+      if (!(e instanceof HttpError)) throw e;
+      return new Response(`Dnešní limit ${CHAT_PER_DAY} zpráv asistentovi je vyčerpaný. Zítra můžete pokračovat.`, { status: 429, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
     }
 
     const {
@@ -94,7 +104,7 @@ export async function POST(req: Request) {
       model: anthropic('claude-haiku-4-5-20251001'),
       system: buildSystemPrompt(),
       messages: await convertToModelMessages(messages),
-      maxOutputTokens: 64000,
+      maxOutputTokens: 8000,
       tools: {
         getTopProducts: tool({
           description: 'Returns the top-selling products for the current store by quantity sold.',

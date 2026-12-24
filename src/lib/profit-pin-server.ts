@@ -3,11 +3,11 @@ import { adminDb } from '@/lib/firebase-admin';
 import { matchesProfitPin } from '@/lib/profit-pin';
 
 /** Ověří PIN prodejny. Počítadlo pokusů je sdílené mezi zařízeními; transakce brání souběžnému hádání. */
-export async function verifyStorePin(docId: string, pin: string): Promise<{ ok?: boolean; error?: string; status?: number }> {
+export async function verifyStorePin(docId: string, pin: string): Promise<{ ok?: boolean; unset?: boolean; error?: string; status?: number }> {
   const ref = adminDb.collection('profitProtection').doc(docId);
   return adminDb.runTransaction(async (transaction) => {
     const data = (await transaction.get(ref)).data();
-    if (!data?.enabled) return { ok: true };
+    if (!data?.enabled) return { ok: true, unset: true };
     if (data.lockedUntil > Date.now()) return { error: 'Příliš mnoho pokusů. Zkuste to za 5 minut.', status: 429 };
     // Prázdný PIN je jen dotaz, zda je potřeba; nepočítá se jako pokus.
     if (!pin) return { error: 'Zadejte PIN.', status: 403 };

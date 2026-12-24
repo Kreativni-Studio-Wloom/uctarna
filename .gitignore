@@ -43,3 +43,8 @@ next-env.d.ts
 
 # Lokální pracovní soubory (certifikáty, hesla, podklady)
 /tmp/
+
+# Osobní soubory, do repozitáře nepatří
+/Podpis*.png
+/Vernostni-karty-zadani.md
+*-debug.log

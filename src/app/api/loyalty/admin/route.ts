@@ -1,10 +1,12 @@
 import { z } from 'zod';
 import { reply, requireUser } from '@/lib/eet/http';
 import { ID_RE } from '@/lib/eet/db';
-import { runAction } from '@/lib/loyalty/server/actions';
+import { importHasBalance, runAction } from '@/lib/loyalty/server/actions';
 import { rateLimitLocal } from '@/lib/loyalty/server/core';
 import { dispatch, loyaltyError, originOf } from '@/lib/loyalty/server/http';
 import { runCampaign } from '@/lib/loyalty/server/campaigns';
+import { adjustFits, requireManager } from '@/lib/loyalty/server/pin';
+import { programForStore, requireProgram } from '@/lib/loyalty/server/programs';
 import { continueQueue } from '@/lib/loyalty/server/cron';
 import { after } from 'next/server';
 
@@ -12,7 +14,20 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
-const schema = z.object({ action: z.string().max(60), storeId: z.string().regex(ID_RE).optional(), programId: z.string().regex(ID_RE).optional(), args: z.unknown().optional() });
+const schema = z.object({ action: z.string().max(60), storeId: z.string().regex(ID_RE).optional(), programId: z.string().regex(ID_RE).optional(), args: z.unknown().optional(), pin: z.string().regex(/^\d{4}$/).optional() });
+
+/** Akce, kterými jde rozdat body nebo vynést data zákazníků, potvrzuje PIN vedoucího. MCP má vlastní oprávnění. */
+async function guard(uid: string, b: z.infer<typeof schema>): Promise<void> {
+  const a = (b.args && typeof b.args === 'object' ? b.args : {}) as Record<string, unknown>;
+  const adjust = b.action === 'customer.adjust';
+  const always = b.action === 'customer.merge' || b.action === 'customer.export' || (b.action === 'customer.create' && Number(a.initialBalance) > 0) || (b.action === 'customer.import' && a.dryRun === false && importHasBalance(String(a.csv ?? '')));
+  if (!adjust && !always) return;
+  const p = b.programId ? await requireProgram(uid, b.programId) : b.storeId ? await programForStore(uid, b.storeId, true) : null;
+  if (!p) return; // runAction vrátí srozumitelnou chybu
+  if (adjust && !b.pin && (await adjustFits(p.id, Number(a.delta), (p.published ?? p.draft).adjustPinLimit))) return;
+  // PIN musí patřit prodejně tohoto programu, ne libovolné jiné.
+  await requireManager(uid, b.storeId && p.storeIds.includes(b.storeId) ? b.storeId : p.storeIds[0], b.pin, { strict: true });
+}
 
 /** POST /api/loyalty/admin – {action, storeId | programId, args}. Jen přihlášený majitel. */
 export async function POST(request: Request) {
@@ -20,6 +35,7 @@ export async function POST(request: Request) {
     const uid = await requireUser(request);
     rateLimitLocal(`admin:${uid}`, 240, 60);
     const b = schema.parse(await request.json().catch(() => null));
+    await guard(uid, b);
     const r = await runAction(b.action, b.args, { uid, actor: { uid, source: 'admin' }, storeId: b.storeId, programId: b.programId });
     dispatch(r.events);
     if (b.action === 'campaign.send' && r.program) {

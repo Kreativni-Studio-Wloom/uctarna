@@ -300,4 +300,148 @@ describe.skipIf(!live)('věrnostní karty na serveru', { timeout: 30_000 }, asyn
     expect(Object.keys(ACTIONS).length).toBeGreaterThan(30);
   });
   void N;
+
+  /* ——— Obrana proti zneužití ——— */
+
+  const code = () => /\b(\d{6})\b/.exec(mails[mails.length - 1].subject)![1];
+  const join = async (email: string, extra: object = {}) => {
+    const r = await U.register(await prog(), null, { name: 'Eva', email, marketing: false, lang: 'cs', storeId: null, ...extra });
+    const customer = await U.verifyOtp(r.otpId!, { code: code() });
+    return { customer, card: (await C.getCard(pid, customer.cards[pid]))! };
+  };
+
+  const prints = async () => (await db.collection('loyaltyFootprints').where('programId', '==', pid).get()).docs.map((d) => d.data());
+
+  it('zrušení a nová karta nevrátí bonus, blokaci ani mínus; alias adresy je tentýž člověk', async () => {
+    await act('program.update', { patch: { welcome: { amount: 7, when: 'verified' } } });
+    await act('program.publish', { acceptAgreement: true });
+    const mail = `otisk.${uid}@example.com`;
+    const a = await join(mail);
+    expect(a.card).toMatchObject({ welcome: 'done', state: { balance: 7 } });
+    // Alias téže schránky vedle živé karty.
+    expect((await join(`otisk.${uid}+2@example.com`)).card).toMatchObject({ welcome: 'done', state: { balance: 0 } });
+    // Mínus po stornu utracených bodů a blokace.
+    await cardsCol(pid).doc(a.card.id).update({ 'state.balance': -5, 'state.lots': [], status: 'blocked', blockedReason: 'Smyšlené nákupy' });
+    await U.leaveProgram(a.customer, pid);
+    const erased = (await cardsCol(pid).doc(a.card.id).get()).data()!;
+    expect(erased).toMatchObject({ status: 'deleted', email: '', name: 'Smazaný zákazník' });
+    const kept = (await prints()).filter((d) => d.debt === 5);
+    expect(kept).toHaveLength(1);
+    expect(JSON.stringify(kept)).not.toContain('otisk');
+    const again = await U.register(await prog(), (await U.getCustomer(a.customer.id))!, { name: 'Eva', marketing: false, lang: 'cs', storeId: null });
+    expect(await C.getCard(pid, again.card.id)).toMatchObject({ status: 'blocked', blockedReason: 'Smyšlené nákupy', welcome: 'done', state: { balance: -5 } });
+    expect((await prints()).filter((d) => d.debt === 5)).toHaveLength(0);
+  });
+
+  it('podnik se starou doložkou otisky nevede', async () => {
+    const before = (await prints()).length;
+    const x = await join(`stara.${uid}@example.com`);
+    await db.doc(`loyaltyPrograms/${pid}`).update({ 'agreement.version': '1.0' });
+    P.dropProgramCache(pid);
+    await U.leaveProgram(x.customer, pid);
+    expect(await prints()).toHaveLength(before);
+    await db.doc(`loyaltyPrograms/${pid}`).update({ 'agreement.version': '1.1' });
+    P.dropProgramCache(pid);
+  });
+
+  it('doporučení: až po ověření a nákupu od 100 Kč, nejvýš daný počet odměn měsíčně, storno bonus vrátí', async () => {
+    await act('program.update', { patch: { welcome: { amount: 0 }, rules: [], referral: { enabled: true, bonus: 9, monthlyLimit: 1 } } });
+    await act('program.publish', { acceptAgreement: true });
+    const host = await join(`host.${uid}@example.com`);
+    const unverified = await U.register(await prog(), null, { name: 'Bez', email: `bez.${uid}@example.com`, marketing: false, lang: 'cs', storeId: null, referral: host.card.id });
+    await sell(unverified.card.id, 200);
+    expect((await state(host.card.id)).balance).toBe(0);
+    const one = await join(`jedna.${uid}@example.com`, { referral: host.card.id });
+    await sell(one.card.id, 50);
+    expect((await state(host.card.id)).balance).toBe(0);
+    const big = await sell(one.card.id, 100);
+    expect((await state(host.card.id)).balance).toBe(9);
+    expect((await state(one.card.id)).balance).toBe(5 + 10 + 9);
+    // Druhý kamarád: strop doporučitele je plný, nový zákazník bonus dostane.
+    const two = await join(`dve.${uid}@example.com`, { referral: host.card.id });
+    const capped = await sell(two.card.id, 100);
+    expect((await state(two.card.id)).balance).toBe(19);
+    expect((await state(host.card.id)).balance).toBe(9);
+    await C.reverseSale(uid, 's1', capped.saleId, 'test');
+    expect((await state(host.card.id)).balance).toBe(9);
+    await C.reverseSale(uid, 's1', big.saleId, 'test');
+    expect((await state(host.card.id)).balance).toBe(0);
+    // Doporučit sám sebe přes alias nejde.
+    const self = await U.register(await prog(), null, { name: 'Já', email: `host.${uid}+x@example.com`, marketing: false, lang: 'cs', storeId: null, referral: host.card.id });
+    expect(self.card.referral).toBe('none');
+  });
+
+  it('narozeniny: jednou zadat, smazat jde, bonus nejdřív po 30 dnech, opravu dělá obchod', async () => {
+    await act('program.update', { patch: { referral: { enabled: false }, birthday: { enabled: true, bonus: 11 } } });
+    await act('program.publish', { acceptAgreement: true });
+    const { pragueParts } = await import('@/lib/loyalty/engine');
+    const today = pragueParts(new Date()).day.slice(5);
+    const x = await join(`naroz.${uid}@example.com`, { birthday: `1990-${today === '02-29' ? '02-28' : today}` });
+    await expect(U.updateProfile((await U.getCustomer(x.customer.id))!, { birthday: '1990-01-01' })).rejects.toThrow(/jen jednou/);
+    await U.updateProfile((await U.getCustomer(x.customer.id))!, { name: 'Eva B.', birthday: x.customer.birthday });
+    await sell(x.card.id, 100);
+    const daily = async () => { await db.doc(`loyaltyPrograms/${pid}`).update({ daily: { day: '', cursor: '', done: true } }); await runDaily(); };
+    await daily();
+    expect((await state(x.card.id)).balance).toBe(10);
+    await cardsCol(pid).doc(x.card.id).update({ birthday: today, birthdaySetAt: new Date(Date.now() - 31 * 86_400_000).toISOString() });
+    await daily();
+    expect((await state(x.card.id)).balance).toBe(21);
+    const none = await U.updateProfile((await U.getCustomer(x.customer.id))!, { birthday: null });
+    expect((await C.getCard(pid, x.card.id))!.birthday).toBeNull();
+    await expect(U.updateProfile(none, { birthday: '1990-01-01' })).rejects.toThrow(/jen jednou/);
+    await act('customer.birthday', { cardId: x.card.id, birthday: '05-20' });
+    await U.updateProfile(none, { name: 'Eva C.' });
+    expect(await C.getCard(pid, x.card.id)).toMatchObject({ birthday: '05-20', name: 'Eva C.' });
+  });
+
+  it('po ověření e-mailu zůstane přihlášený jen ten, kdo ho prokázal', async () => {
+    const mail = `relace.${uid}@example.com`;
+    const reg = async () => { const r = await U.register(await prog(), null, { name: 'Ota', email: mail, marketing: false, lang: 'cs', storeId: null }); const s = await U.createSession(r.customer.id, 'test'); await db.doc(`loyaltyPasskeys/pk${r.customer.id}`).set({ customerId: r.customer.id, name: 'x', createdAt: new Date().toISOString() }); return { r, s: (await U.sessionCustomer(s.token))!, token: s.token }; };
+    // Kód zadaný jinde: zakladatel účtu přijde o přihlášení i passkey.
+    const a = await reg();
+    await U.verifyOtp(a.r.otpId!, { code: code() });
+    expect(await U.sessionCustomer(a.token)).toBeNull();
+    expect(await U.listPasskeys(a.r.customer.id)).toHaveLength(0);
+    // Kód zadaný v téže relaci: nic se neodhlásí.
+    await U.deleteCustomer((await U.getCustomer(a.r.customer.id))!);
+    const b = await reg();
+    await U.verifyOtp(b.r.otpId!, { code: code() }, { customerId: b.r.customer.id, sessionId: b.s.sessionId });
+    expect(await U.sessionCustomer(b.token)).not.toBeNull();
+    expect(await U.listPasskeys(b.r.customer.id)).toHaveLength(1);
+  });
+
+  it('proměnlivý QR: číslo jen sbírá, odměnu povolí QR nebo PIN a platí jen na téže pokladně', async () => {
+    await act('program.update', { patch: { birthday: { enabled: false }, dynamicQr: true } });
+    await act('program.publish', { acceptAgreement: true });
+    const p = await prog();
+    const c = await newCard('Quido');
+    const byNumber = await C.resolveCode(p, c.number);
+    expect(byNumber).toMatchObject({ live: false });
+    expect(await C.resolveCode(p, C.qrContent(c, { dynamicQr: true }))).toMatchObject({ live: true });
+    const hold = async (session: string, qr = false, force = false) => C.posCard(p, (await C.holdCard(p, c.id, session, 's1', force, qr)).card).needsPin;
+    expect(await hold('pokladna1')).toBe(true);
+    expect(await hold('pokladna1', true)).toBe(false);
+    expect(await hold('pokladna1')).toBe(false);
+    expect(await hold('pokladna2', false, true)).toBe(true);
+  });
+
+  it('PIN: úpravy se sčítají za den, bez nastaveného PINu nejdou, cizí prodejna nepomůže', async () => {
+    const { adjustFits, requireManager } = await import('@/lib/loyalty/server/pin');
+    const { hashProfitPin } = await import('@/lib/profit-pin');
+    expect(await adjustFits(pid, 1, 0)).toBe(false);
+    expect(await adjustFits(pid, 30, 50)).toBe(true);
+    expect(await adjustFits(pid, -15, 50)).toBe(true);
+    expect(await adjustFits(pid, 10, 50)).toBe(false);
+    expect(await adjustFits(pid, 5, 50)).toBe(true);
+    await expect(requireManager(uid, 's1', undefined, { strict: true })).rejects.toMatchObject({ code: 'pin_not_set' });
+    await requireManager(uid, 's1', undefined, { strict: false });
+    await db.doc(`profitProtection/${uid}_s1`).set({ enabled: true, ...hashProfitPin('1234'), attempts: 0, lockedUntil: 0 });
+    await expect(requireManager(uid, 's1', undefined, { strict: true })).rejects.toMatchObject({ code: 'pin_required' });
+    await expect(requireManager(uid, 's1', '9999', { strict: true })).rejects.toMatchObject({ code: 'bad_pin' });
+    await requireManager(uid, 's1', '1234', { strict: true });
+    // MCP zůstává beze změny: má vlastní oprávnění.
+    const c = await newCard('Mcp');
+    await runAction('customer.adjust', { cardId: c.id, delta: 5, reason: 'test' }, { uid, actor: { uid, source: 'mcp' }, storeId: 's1' });
+    expect((await state(c.id)).balance).toBe(5);
+  });
 });

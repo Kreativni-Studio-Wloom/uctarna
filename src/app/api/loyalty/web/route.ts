@@ -119,7 +119,7 @@ export async function POST(request: Request) {
       }
       case 'verify': {
         await rateLimit(`verify:${ip}`, 40, 900);
-        return signIn(await U.verifyOtp(b.id, b));
+        return signIn(await U.verifyOtp(b.id, b, s ? { customerId: s.customer.id, sessionId: s.sessionId } : undefined));
       }
       case 'resend': {
         const c = need();

@@ -37,7 +37,7 @@ export interface RecordSumUpInput {
   finalAmount?: number;
   customerName?: string | null;
   appTipAmount: number;
-  /** Věrnostní karta z dat platby. Bez přihlášení se bere jen z rozpracované platby ve Firestore. */
+  /** Věrnostní karta z dat platby (od přihlášené pokladny nebo z rozpracované platby ve Firestore). */
   loyalty?: unknown;
   /** uid z ověřeného ID tokenu; u cronu = userId z rozpracované platby (zapsat ji smí jen vlastník). */
   authUid: string | null;
@@ -61,12 +61,7 @@ export async function recordSumUpPayment(input: RecordSumUpInput) {
   const baseFinal = typeof input.finalAmount === 'number' ? input.finalAmount : sentToSumUp;
   const saleFinalAmount = baseFinal + terminalTip;
 
-  // Adresu callbacku může zavolat kdokoli, body se proto připíšou jen podle toho, co zapsala přihlášená pokladna.
-  const loyalty = !input.loyalty
-    ? undefined
-    : parseSaleLoyalty(
-        input.authUid === userId ? input.loyalty : (await adminDb.doc(pendingPath(userId, storeId, documentId)).get()).data()?.loyalty
-      );
+  const loyalty = input.loyalty ? parseSaleLoyalty(input.loyalty) : undefined;
 
   const sale = {
     items: cartItems,
@@ -166,6 +161,41 @@ export async function recordSumUpPayment(input: RecordSumUpInput) {
   };
 }
 
+/** Vstup pro uložení z rozpracované platby: všechna data zapsala přihlášená pokladna. */
+function fromPending(userId: string, storeId: string, documentId: string, p: Record<string, unknown>, txCode: string | null, authUid: string | null): RecordSumUpInput {
+  const amount = Number(p.totalAmount);
+  const tipRaw = Number(p.tipAmount);
+  return {
+    userId,
+    storeId,
+    documentId,
+    foreignTxId: documentId,
+    txCode,
+    amount,
+    cartItems: Array.isArray(p.cartItems) ? p.cartItems : [],
+    discount: p.discount ?? null,
+    discountAmount: typeof p.discountAmount === 'number' ? p.discountAmount : 0,
+    finalAmount: typeof p.finalAmount === 'number' ? p.finalAmount : amount,
+    customerName: typeof p.customerName === 'string' ? p.customerName : null,
+    appTipAmount: Number.isFinite(tipRaw) && tipRaw > 0 ? tipRaw : 0,
+    loyalty: p.loyalty,
+    authUid,
+  };
+}
+
+/**
+ * Návrat ze SumUp bez přihlášení: doklad se uloží jen podle rozpracované platby.
+ * null = žádná taková platba neexistuje a doklad také ne.
+ */
+export async function recordPendingPayment(userId: string, storeId: string, documentId: string, txCode: string | null) {
+  const pending = (await adminDb.doc(pendingPath(userId, storeId, documentId)).get()).data();
+  if (!pending) {
+    const sale = await adminDb.doc(`users/${userId}/stores/${storeId}/sales/${documentId}`).get();
+    return sale.exists ? { success: true, saleId: documentId, duplicate: true, message: 'Prodej už byl uložen dříve (duplicitní callback ignorován)' } : null;
+  }
+  return recordSumUpPayment(fromPending(userId, storeId, documentId, pending, txCode, null));
+}
+
 export type ReconcileState = 'saved' | 'failed' | 'pending' | 'expired' | 'unknown';
 
 /**
@@ -188,24 +218,7 @@ export async function reconcilePendingPayment(
 
   const status = await fetchSumUpPaymentState(documentId);
   if (status.state === 'success') {
-    const amount = Number(p.totalAmount);
-    const tipRaw = Number(p.tipAmount);
-    const result = await recordSumUpPayment({
-      userId,
-      storeId,
-      documentId,
-      foreignTxId: documentId,
-      txCode: status.txCode,
-      amount,
-      cartItems: Array.isArray(p.cartItems) ? p.cartItems : [],
-      discount: p.discount ?? null,
-      discountAmount: typeof p.discountAmount === 'number' ? p.discountAmount : 0,
-      finalAmount: typeof p.finalAmount === 'number' ? p.finalAmount : amount,
-      customerName: typeof p.customerName === 'string' ? p.customerName : null,
-      appTipAmount: Number.isFinite(tipRaw) && tipRaw > 0 ? tipRaw : 0,
-      loyalty: p.loyalty,
-      authUid,
-    });
+    const result = await recordSumUpPayment(fromPending(userId, storeId, documentId, p, status.txCode, authUid));
     return { state: 'saved', result };
   }
   if (status.state === 'failed') {

@@ -17,10 +17,10 @@ export async function adminFetch(url: string, init: RequestInit = {}): Promise<R
   const r = await go(false);
   return r.status === 401 ? go(true) : r;
 }
-export async function callAdmin<T>(storeId: string, action: string, args: unknown = {}): Promise<T> {
+export async function callAdmin<T>(storeId: string, action: string, args: unknown = {}, pin?: string): Promise<T> {
   let r: Response;
   try {
-    r = await adminFetch('/api/loyalty/admin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, storeId, args }) });
+    r = await adminFetch('/api/loyalty/admin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, storeId, args, ...(pin ? { pin } : {}) }) });
   } catch {
     throw new AdminError('Nejde se připojit. Zkontrolujte internet.', 'offline');
   }
@@ -49,7 +49,21 @@ export function useProgram(storeId: string) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const chain = useRef<Promise<unknown>>(Promise.resolve());
 
-  const run = useCallback(<T,>(action: string, args: unknown = {}) => callAdmin<T>(storeId, action, args), [storeId]);
+  /** Server si u citlivých akcí řekne o PIN vedoucího; okno se otevře samo a akce se zopakuje. */
+  const [pinAsk, setPinAsk] = useState<{ error: string; answer: (pin: string | null) => void } | null>(null);
+  const run = useCallback(async <T,>(action: string, args: unknown = {}): Promise<T> => {
+    let pin: string | undefined;
+    for (;;) {
+      try { return await callAdmin<T>(storeId, action, args, pin); } catch (e) {
+        const x = e as AdminError;
+        if (x.code !== 'pin_required' && x.code !== 'bad_pin') throw e;
+        const got = await new Promise<string | null>((answer) => setPinAsk({ error: x.code === 'bad_pin' ? x.message : '', answer }));
+        setPinAsk(null);
+        if (!got) throw new AdminError('Bez PINu se nic nezměnilo.', 'cancelled');
+        pin = got;
+      }
+    }
+  }, [storeId]);
   /** Převezme program ze serveru jako nový výchozí stav. */
   const adopt = useCallback((p: ProgramView) => {
     rev.current = p.draftRev;
@@ -135,7 +149,7 @@ export function useProgram(storeId: string) {
   const loadCatalog = useCallback(() => { if (!catalog) run<Catalog>('program.catalog').then(setCatalog, () => setCatalog({ products: [], categories: [] })); }, [catalog, run]);
   const setLogo = useCallback((logo: AssetMeta | null) => setData((d) => (d ? { ...d, logo } : d)), []);
 
-  return useMemo(() => ({ storeId, data, draft, save, error, errors, change, persist, act, run, reload, catalog, loadCatalog, setLogo }), [storeId, data, draft, save, error, errors, change, persist, act, run, reload, catalog, loadCatalog, setLogo]);
+  return useMemo(() => ({ storeId, data, draft, save, error, errors, change, persist, act, run, reload, catalog, loadCatalog, setLogo, pinAsk }), [storeId, data, draft, save, error, errors, change, persist, act, run, reload, catalog, loadCatalog, setLogo, pinAsk]);
 }
 export type ProgramData = ReturnType<typeof useProgram>;
 
