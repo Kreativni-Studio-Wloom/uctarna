@@ -1,9 +1,10 @@
 import { z } from 'zod';
 import { reply, requireUser } from '@/lib/eet/http';
 import { ID_RE } from '@/lib/eet/db';
-import { createAtTill } from '@/lib/loyalty/server/actions';
+import { createAtTill, sendTillVerification } from '@/lib/loyalty/server/actions';
 import * as C from '@/lib/loyalty/server/cards';
 import { HttpError, rateLimitLocal, storeDoc, type Actor, type CardDoc, type ProgramDoc } from '@/lib/loyalty/server/core';
+import { liveCardId, verifyAtTill } from '@/lib/loyalty/server/customers';
 import { dispatch, loyaltyError } from '@/lib/loyalty/server/http';
 import { adjustFits, requireManager } from '@/lib/loyalty/server/pin';
 import { isRunning, requireProgramForStore } from '@/lib/loyalty/server/programs';
@@ -25,6 +26,9 @@ const schema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('redeem'), storeId: id, cardId: card, session, pin }),
   z.object({ action: z.literal('search'), storeId: id, q: z.string().max(100) }),
   z.object({ action: z.literal('create'), storeId: id, name: z.string().trim().min(1, 'Vyplňte jméno').max(80), email: z.union([z.literal(''), z.string().trim().email('Neplatný e-mail')]).default(''), phone: z.string().trim().max(30).default(''), initialBalance: z.number().int().min(0).max(100_000).default(0), number: z.string().max(20).optional(), pin, session }),
+  z.object({ action: z.literal('verifySend'), storeId: id, cardId: card, email: z.union([z.literal(''), z.string().trim().email('Neplatný e-mail').max(120)]).default('') }),
+  z.object({ action: z.literal('verifyCode'), storeId: id, cardId: card, session, code: z.string().regex(/^\d{6}$/, 'Kód má 6 číslic') }),
+  z.object({ action: z.literal('verifyCheck'), storeId: id, cardId: card, session }),
   z.object({ action: z.literal('pair'), storeId: id, cardId: card, number: z.string().max(20) }),
   z.object({ action: z.literal('settle'), storeId: id, saleId: id }),
   z.object({ action: z.literal('reverse'), storeId: id, saleId: id, reason: z.string().max(200).default('Doklad smazán') }),
@@ -75,6 +79,13 @@ export async function POST(request: Request) {
         const r = await createAtTill(ctx, { ...b, send: true });
         dispatch(ctx.events);
         return reply({ card: await attach(p, r.customer.id, b.session, b.storeId, uid), inviteUrl: r.inviteUrl, sent: r.sent });
+      }
+      /* Potvrzení e-mailu, na které čeká sleva v košíku. */
+      case 'verifySend': return reply(await sendTillVerification(p, b.cardId, b.email, actor));
+      case 'verifyCode': return reply({ card: await attach(p, await verifyAtTill(p, b.cardId, b.code, actor), b.session, b.storeId, uid) });
+      case 'verifyCheck': {
+        const live = await C.getCard(p.id, await liveCardId(p.id, b.cardId));
+        return reply({ card: live?.verified ? await attach(p, live.id, b.session, b.storeId, uid) : null });
       }
       case 'pair': { const r = await C.reissueCard(p, b.cardId, actor, b.number.replace(/\D/g, '')); dispatch([r.eventId]); return reply({ ok: true }); }
       case 'late': { await manager(uid, b.storeId, b.pin); const r = await C.attachLate(p, b.storeId, b.saleId, b.cardId, actor); dispatch(r.eventIds); return reply(r); }

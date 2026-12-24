@@ -19,7 +19,7 @@ const MAX_DELETIONS = 20;
  * 1. účty neaktivní 5 let: e-mail 30 dní předem, pak smazání (stav v accountRetention/{uid}, jen server),
  * 2. AI chaty bez zprávy 5 let,
  * 3. záznamy souhlasu 5 let po smazání účtu,
- * 4. prošlé OAuth kódy a tokeny MCP konektorů a kódy pro připojení účtu.
+ * 4. prošlé OAuth kódy a tokeny MCP konektorů a kódy pro připojení účtu a ověření e-mailu.
  */
 export async function GET(request: Request) {
   try {
@@ -93,7 +93,7 @@ export async function GET(request: Request) {
     }
 
     let expiredAuth = 0;
-    for (const col of ['oauthTokens', 'oauthCodes', 'mcpLinkCodes']) {
+    for (const col of ['oauthTokens', 'oauthCodes', 'mcpLinkCodes', 'emailVerifications']) {
       const expired = await adminDb.collection(col).where('expiresAt', '<', Timestamp.fromDate(now)).limit(400).get();
       if (expired.empty) continue;
       const batch = adminDb.batch();

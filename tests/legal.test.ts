@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { isValidIco, LEGAL_FOOTER_LINKS, LOYALTY_AGREEMENT_VERSION, TERMS_VERSION, withLegalEmailFooter } from '@/lib/legal';
 import { getLegalDoc, LEGAL_DOC_SLUGS, parseLegalMarkdown, slugifyHeading } from '@/lib/legalDocs';
 import { decideRetention, lastActivity } from '@/lib/retention';
-import { welcomeEmail, inactivityWarningEmail } from '@/lib/legalEmails';
+import { mustVerifyEmail } from '@/lib/emailVerification';
+import { verificationEmail, welcomeEmail, inactivityWarningEmail } from '@/lib/legalEmails';
 
 describe('IČO', () => {
   it('kontrolní součet mod 11', () => {
@@ -105,5 +106,18 @@ describe('retence neaktivních účtů', () => {
   });
   it('poslední aktivita = nejnovější z metadat', () => {
     expect(lastActivity({ creationTime: 'Mon, 01 Jan 2024 00:00:00 GMT', lastSignInTime: null, lastRefreshTime: '2025-02-01T00:00:00Z' }).toISOString()).toBe('2025-02-01T00:00:00.000Z');
+  });
+});
+
+describe('ověření e-mailu účtu', () => {
+  it('nový účet bez potvrzení nepustí, dřívější a potvrzené ano', () => {
+    expect(mustVerifyEmail(false, 'Fri, 01 Jan 2027 10:00:00 GMT')).toBe(true);
+    expect(mustVerifyEmail(true, 'Fri, 01 Jan 2027 10:00:00 GMT')).toBe(false);
+    expect(mustVerifyEmail(false, 'Tue, 01 Dec 2026 10:00:00 GMT')).toBe(false);
+    expect(mustVerifyEmail(false, undefined)).toBe(false);
+  });
+  it('kód je v předmětu, HTML i textu', () => {
+    const m = verificationEmail({ code: '012345' });
+    for (const s of [m.subject, m.html, m.text]) expect(s).toContain('012345');
   });
 });

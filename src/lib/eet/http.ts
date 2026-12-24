@@ -1,8 +1,10 @@
 import 'server-only';
 import { timingSafeEqual } from 'node:crypto';
+import type { UserRecord } from 'firebase-admin/auth';
 import { NextResponse } from 'next/server';
 import { adminAuth } from '@/lib/firebase-admin';
 import { ZodError, type ZodType } from 'zod';
+import { mustVerifyEmail } from '@/lib/emailVerification';
 import { HttpError } from './db';
 
 /* Společné pro API routy EET: ověření Firebase ID tokenu, CRON_SECRET, odpovědi a chyby. */
@@ -25,6 +27,11 @@ export async function requireUser(request: Request): Promise<string> {
   const uid = await authenticate(request);
   if (!uid) throw new HttpError(401, 'unauthorized', 'Přihlaste se znovu');
   return uid;
+}
+
+/** Nový účet bez potvrzeného e-mailu nesmí utrácet za AI ani posílat e-maily. */
+export function assertEmailVerified(user: UserRecord): void {
+  if (mustVerifyEmail(user.emailVerified, user.metadata.creationTime)) throw new HttpError(403, 'email_unverified', 'Nejdřív potvrďte svůj e-mail.');
 }
 
 /** Vercel Cron posílá `Authorization: Bearer ${CRON_SECRET}`. */

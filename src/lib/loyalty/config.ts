@@ -374,6 +374,8 @@ export interface SaleLoyalty {
   removed?: { ruleId: string; reason: string }[];
   /** Karta přiřazená až po zaplacení */
   late?: boolean;
+  /** Karta bez potvrzeného e-mailu: slevu pokladna zadržela, nebo ji obsluha výslovně povolila */
+  unverified?: 'held' | 'accepted';
 }
 
 export const saleLoyaltySchema = z.object({
@@ -401,6 +403,7 @@ export const saleLoyaltySchema = z.object({
   balanceAfter: z.number().int().nullable(),
   removed: z.array(z.object({ ruleId: id, reason: z.string().max(200) })).max(50).optional(),
   late: z.boolean().optional(),
+  unverified: z.enum(['held', 'accepted']).optional(),
 });
 
 export { unitLabel, formatBalance } from './units';

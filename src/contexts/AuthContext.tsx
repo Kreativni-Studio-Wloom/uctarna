@@ -4,6 +4,7 @@ import React, { createContext, useContext, useEffect, useState, useMemo, useCall
 import { User as FirebaseUser, onAuthStateChanged, signOut, signInWithEmailAndPassword } from 'firebase/auth';
 import { doc, setDoc, collection, query, where, onSnapshot, getDocs, getDocsFromCache } from 'firebase/firestore';
 import { auth, db } from '@/lib/firebase';
+import { mustVerifyEmail } from '@/lib/emailVerification';
 import { User, UserSettings, Store } from '@/types';
 
 const ACCOUNT_SESSIONS_STORAGE_KEY = 'uctarna_account_sessions_v1';
@@ -27,6 +28,11 @@ interface AuthContextType {
   loading: boolean;
   /** Profil je načtený z databáze (do té doby je `user` jen náhradní z přihlášení). */
   profileReady: boolean;
+  emailVerified: boolean;
+  /** Nový účet bez potvrzeného e-mailu: do aplikace zatím nesmí. */
+  verificationRequired: boolean;
+  /** Po potvrzení kódem načte nový stav i token (pravidla databáze ho kontrolují). */
+  refreshEmailVerified: () => Promise<void>;
   signOutUser: () => Promise<void>;
   rememberAccountSession: (email: string, password: string) => void;
   forgetAccountSession: (email: string) => void;
@@ -83,6 +89,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [profileReady, setProfileReady] = useState(false);
+  const [emailVerified, setEmailVerified] = useState(false);
   const [switchableAccounts, setSwitchableAccounts] = useState<SwitchableAccount[]>([]);
   const creatingUserRef = useRef(false);
 
@@ -190,6 +197,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [firebaseUser]);
 
+  const refreshEmailVerified = useCallback(async () => {
+    const current = auth.currentUser;
+    if (!current) return;
+    await current.reload();
+    await current.getIdToken(true);
+    setEmailVerified(current.emailVerified);
+  }, []);
+  const verificationRequired = !!firebaseUser && mustVerifyEmail(emailVerified, firebaseUser.metadata.creationTime);
+
   const signOutUser = useCallback(async () => {
     try {
       await signOut(auth);
@@ -216,6 +232,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     firebaseUser,
     loading,
     profileReady,
+    emailVerified,
+    verificationRequired,
+    refreshEmailVerified,
     signOutUser,
     rememberAccountSession,
     forgetAccountSession,
@@ -228,6 +247,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     firebaseUser,
     loading,
     profileReady,
+    emailVerified,
+    verificationRequired,
+    refreshEmailVerified,
     signOutUser,
     switchableAccounts,
     updateUserSettings,
@@ -263,6 +285,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const unsubscribeAuth = onAuthStateChanged(auth, (nextFirebaseUser) => {
       setFirebaseUser(nextFirebaseUser);
+      setEmailVerified(!!nextFirebaseUser?.emailVerified);
       unsubscribeUserDoc?.();
       unsubscribeUserDoc = undefined;
       setProfileReady(false);

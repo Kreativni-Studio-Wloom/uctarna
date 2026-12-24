@@ -105,4 +105,7 @@ Stav ke dni 19. 11. 2026. Z těchto faktů se píšou všechny právní dokument
 | Retence | 12–120 měsíců neaktivity (výchozí 36), upozornění 30 dní předem, pak anonymizace | `server/cron.ts` |
 | Cookie | jen `uct_karta` (přihlášení zákazníka), nezbytná | `server/customers.ts` |
 | Zpracovatelé | beze změny: Google (Firestore), Vercel, SMTP provozovatele; upozornění v telefonu doručuje služba výrobce prohlížeče | `server/notify.ts` |
+| Otisk po smazané kartě (24. 12. 2026) | klíčovaný otisk (HMAC) e-mailu + vyčerpané jednorázové bonusy a slevy, blokace a mínus; bez jména, čitelného e-mailu a nákupů; 12 měsíců, pak ho maže cron. Jiná data se po smazání neobnovují | `server/footprint.ts` |
+| Otisk: posouzení oprávněného zájmu | zájem: aby nešlo jednorázovou slevu čerpat opakovaně smazáním a novou registrací. Nezbytnost: bez otisku to poznat nejde, ukládá se jen u karet, které něco vyčerpaly. Vyvážení: údaj není čitelný, následkem je jen neposkytnutí druhé slevy, doba je omezená a člen se o tom dozví ze zásad i podmínek programu (čl. 6 odst. 1 písm. f a čl. 17 odst. 1 písm. c GDPR) | `terms.ts`, `vernostni-karty-podminky.md` čl. 4.3 |
+| Neověřený e-mail na pokladně | sleva bez předchozího nákupu čeká na potvrzení kódem; obsluha ji může povolit ručně, zapíše se do historie karty | `server/cards.ts` (`sale.unverified`) |
 | Smazání účtu podniku | smaže program i údaje členů, členovi zůstane jeho účet a karty jiných obchodů | `server/erase.ts` |

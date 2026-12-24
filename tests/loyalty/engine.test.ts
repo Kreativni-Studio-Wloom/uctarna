@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { configSchema, defaultConfig, emptyCardState, mergeConfig, type ProgramConfig } from '@/lib/loyalty/config';
-import { addMonths, allocate, convertUnit, credit, debit, debitFrom, evaluate, expireLots, hitSlots, nextSlot, refundLots, ruleApplies, ruleProgress, tierFor, type EngineLine, type EvaluateInput } from '@/lib/loyalty/engine';
+import { addMonths, allocate, convertUnit, credit, debit, debitFrom, evaluate, expireLots, hitSlots, nextSlot, usedOnce, refundLots, ruleApplies, ruleProgress, tierFor, type EngineLine, type EvaluateInput } from '@/lib/loyalty/engine';
 
 const cfg = (patch: object = {}): ProgramConfig => configSchema.parse(mergeConfig(defaultConfig('Test'), patch));
 const L = (index: number, productId: string, price: number, quantity = 1, category = 'jidlo'): EngineLine => ({ index, productId, price, quantity, category });
@@ -92,6 +92,38 @@ describe('N-tý nákup', () => {
   it('produkt zdarma, který není v košíku, se nabídne', () => {
     const c = cfg({ rules: [rule({ effect: { type: 'product', productId: 'x', productName: 'Káva' } })] });
     expect(run(c, [L(0, 'a', 99)], { counters: { r1: 9 } }).offers).toMatchObject([{ productId: 'x' }]);
+  });
+});
+
+describe('karta bez potvrzeného e-mailu', () => {
+  const ten = { type: 'percent', value: 10 };
+  const buy = [L(0, 'a', 100)];
+  it('stálá sleva se zadrží, po potvrzení platí', () => {
+    const c = cfg({ rules: [rule({ name: 'Sleva 10 %', everyN: 1, effect: ten })] });
+    const r = run(c, buy, { hold: true });
+    expect(r).toMatchObject({ discountTotal: 0, hits: [], held: [{ ruleId: 'r1', amount: 10 }], counts: { r1: 1 }, purchase: 1 });
+    expect(run(c, buy)).toMatchObject({ discountTotal: 10, held: [] });
+    expect(run(c, buy, { hold: true, removedRuleIds: ['r1'] }).held).toEqual([]);
+  });
+  it('sleva na první nákup se zadržením nevyčerpá', () => {
+    const c = cfg({ rules: [rule({ everyN: 1, repeat: false, effect: ten })] });
+    expect(run(c, buy, { hold: true })).toMatchObject({ discountTotal: 0, counts: {}, held: [{ amount: 10 }] });
+  });
+  it('vysloužená sleva se nezadržuje', () => {
+    expect(run(cfg({ rules: [rule()] }), buy, { hold: true, counters: { r1: 9 } })).toMatchObject({ discountTotal: 100, held: [] });
+  });
+  it('sleva na prvním políčku kartičky počká, ostatní políčka platí', () => {
+    const c = cfg({ mode: 'stamps', stamps: { goal: 5, per: 'receipt', slots: [{ at: 1, effect: ten }, { at: 5, effect: { type: 'percent', value: 100 } }] } });
+    expect(run(c, buy, { hold: true })).toMatchObject({ discountTotal: 0, held: [{ amount: 10 }] });
+    expect(run(c, buy, { hold: true, balance: 4, granted: { karticka: 1 } } as never).held).toEqual([]);
+  });
+  it('vyčerpané jednorázové slevy si nová karta pamatuje, opakované sbírání začíná znovu', () => {
+    const once = cfg({ rules: [rule({ everyN: 1, repeat: false, effect: ten })] });
+    expect(usedOnce(once, { granted: { r1: 1 }, counters: {} })).toEqual({ r1: 1 });
+    expect(usedOnce(once, { granted: {}, counters: {} })).toEqual({});
+    expect(evaluate({ config: once, lines: buy, storeId: 's1', now: NOW, card: { balance: 0, lifetime: 0, counters: {}, granted: { r1: 1 } } }).discountTotal).toBe(0);
+    expect(usedOnce(cfg({ rules: [rule()] }), { granted: { r1: 10 }, counters: { r1: 12 } })).toEqual({});
+    expect(usedOnce(cfg({ rules: [rule({ everyN: 1, effect: ten })] }), { granted: { r1: 3 }, counters: {} })).toEqual({});
   });
 });
 

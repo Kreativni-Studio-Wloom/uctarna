@@ -93,6 +93,8 @@ function Attached({ l, addProduct }: { l: PosLoyalty; addProduct: (productId: st
       {hasSlots(c) && <PunchRow l={l} c={c} />}
       {hint && <p className="px-3 pb-2.5 text-xs text-gray-600 dark:text-gray-300 md:px-4 md:pb-3">{hint}</p>}
 
+      {!!r?.held.length && <UnverifiedBox key={card.cardId} l={l} />}
+
       {!!r?.offers.length && (
         <div className="space-y-2 border-t border-gray-200 px-3 py-2.5 dark:border-gray-700 md:px-4">
           {r.offers.map((o) => (
@@ -146,6 +148,57 @@ function Attached({ l, addProduct }: { l: PosLoyalty; addProduct: (productId: st
   );
 }
 
+/** Sleva pro nového zákazníka čeká, až potvrdí e-mail. Obsluha ji může na vlastní odpovědnost povolit. */
+function UnverifiedBox({ l }: { l: PosLoyalty }) {
+  const card = l.customer!.card!;
+  const held = l.result!.held;
+  const [code, setCode] = useState('');
+  const [email, setEmail] = useState('');
+  const [edit, setEdit] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [note, setNote] = useState('');
+  const run = async (fn: () => Promise<unknown>) => {
+    setBusy(true);
+    setError('');
+    setNote('');
+    try { await fn(); } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  };
+  const send = (to = '') => run(async () => { const sent = await l.verifySend(to); setNote(`Odesláno na ${sent}`); setEdit(false); setEmail(''); setCode(''); });
+  const askEmail = !card.hasAccount && (edit || !card.emailHint);
+  return (
+    <div className="space-y-2.5 border-t border-amber-200 bg-amber-50 px-3 py-3 dark:border-amber-800 dark:bg-amber-900/20 md:px-4">
+      <div>
+        <p className="text-sm font-semibold text-gray-900 dark:text-white">Sleva čeká na potvrzení e-mailu</p>
+        <p className="text-xs text-gray-700 dark:text-gray-200">
+          {held.map((h) => `${h.name} (−${h.amount.toLocaleString('cs-CZ')} Kč)`).join(', ')}.{' '}
+          {askEmail ? 'Zadejte e-mail zákazníka, pošleme mu kód.' : card.hasAccount ? 'Zákazník potvrdí e-mail kódem na své kartě v telefonu.' : `Zákazníkovi přišel kód na ${card.emailHint}. Ať ho nadiktuje, nebo si kartu otevře z e-mailu. Když ho nemá, pošlete nový.`}
+        </p>
+      </div>
+      {askEmail ? (
+        <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (email.trim()) void send(email.trim()); }}>
+          <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" required maxLength={120} autoComplete="off" autoCapitalize="none" placeholder="E-mail zákazníka" aria-label="E-mail zákazníka" className={fieldCls} />
+          <button type="submit" disabled={busy || !email.trim()} className={primaryCls}>Poslat</button>
+        </form>
+      ) : !card.hasAccount && (
+        <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (code.length === 6) void run(() => l.verifyCode(code)); }}>
+          <input value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" autoComplete="off" placeholder="Kód z e-mailu" aria-label="Kód z e-mailu" className={`${fieldCls} tabular-nums`} />
+          <button type="submit" disabled={busy || code.length < 6} className={primaryCls}>Potvrdit</button>
+        </form>
+      )}
+      {error && <p role="alert" className="text-xs text-red-600 dark:text-red-400">{error}</p>}
+      {note && <p role="status" className="text-xs text-green-700 dark:text-green-300">{note}</p>}
+      {(card.emailHint || card.hasAccount) && (
+        <div className="flex flex-wrap gap-x-4">
+          <button type="button" disabled={busy} onClick={() => void send()} className="min-h-[36px] text-xs font-medium text-brand-700 underline disabled:opacity-50 dark:text-brand-300">Poslat kód znovu</button>
+          {!card.hasAccount && <button type="button" disabled={busy} onClick={() => { setEdit(!edit); setError(''); }} className="min-h-[36px] text-xs font-medium text-brand-700 underline disabled:opacity-50 dark:text-brand-300">{edit ? 'Zpět na kód' : 'Opravit e-mail'}</button>}
+        </div>
+      )}
+      <button type="button" onClick={l.acceptUnverified} className={`${quietCls} w-full bg-white py-2 text-left dark:bg-gray-800`}>{card.emailHint ? 'Rozumím, že e-mail může být falešný, pokračovat i se slevou' : 'Rozumím, že zákazník není ověřený, pokračovat i se slevou'}</button>
+    </div>
+  );
+}
+
 /** Program s proměnlivým QR: samotné číslo karty odměnu neuplatní. */
 function RedeemDialog({ l, reward, onClose }: { l: PosLoyalty; reward: { id: string; name: string }; onClose: () => void }) {
   const [pin, setPin] = useState('');
@@ -183,7 +236,7 @@ function nextHint(l: PosLoyalty, c: ProgramConfig): string {
     const n = nextSlot(stampRule(c)!, afterPurchase(l));
     return n ? `Další výhoda: ${describeSlot(n.slot, c.stamps.per === 'item')}, zbývá ${formatBalance(n.remaining, 'stamps')}.` : '';
   }
-  if (l.result?.hits.length) return '';
+  if (l.result?.hits.length || l.result?.held.length) return '';
   // Jeden řádek: sleva příštího nákupu, jinak nejbližší odměna, jinak nejbližší sleva.
   const p = ruleProgress(c, card.state, new Date()).sort((a, b) => a.remaining - b.remaining)[0];
   const next = activeRewards(c).filter((x) => x.cost > card.state.balance).sort((a, b) => a.cost - b.cost)[0];

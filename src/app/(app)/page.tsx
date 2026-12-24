@@ -2,6 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import { useAuth } from '@/contexts/AuthContext';
+import { VerifyEmail } from '@/components/auth/VerifyEmail';
 import { LoginForm } from '@/components/auth/LoginForm';
 import { LegalFooter } from '@/components/legal/LegalFooter';
 import { DashboardSkeleton } from '@/components/ui/Skeleton';
@@ -12,7 +13,7 @@ const Dashboard = dynamic(
 );
 
 export default function Home() {
-  const { user, loading } = useAuth();
+  const { user, loading, verificationRequired } = useAuth();
 
   if (loading) {
     return <DashboardSkeleton />;
@@ -28,6 +29,8 @@ export default function Home() {
       </div>
     );
   }
+
+  if (verificationRequired) return <VerifyEmail key={user.uid} />;
 
   return <Dashboard />;
 }

@@ -62,7 +62,9 @@ service cloud.firestore {
       match /stores/{storeId} {
         allow read, delete: if isOwner(userId);
         // eet.certificate klient nezakládá ani nemění (Duplikovat prodejnu ho vynechává).
-        allow create: if isOwner(userId) && eetCertificate(request.resource.data) == null
+        // Novou prodejnu založí jen účet s potvrzeným e-mailem (/api/account/verify-email).
+        allow create: if isOwner(userId) && request.auth.token.get('email_verified', false) == true
+          && eetCertificate(request.resource.data) == null
           && loyaltyLink(request.resource.data) == null;
         allow update: if isOwner(userId)
           && eetCertificate(request.resource.data) == eetCertificate(resource.data)
@@ -140,6 +142,10 @@ service cloud.firestore {
       allow read, write: if false;
     }
     match /oauthTokens/{tokenId} {
+      allow read, write: if false;
+    }
+    // Kódy pro potvrzení e-mailu účtu: jen server.
+    match /emailVerifications/{userId} {
       allow read, write: if false;
     }
 

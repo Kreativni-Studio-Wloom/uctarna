@@ -16,19 +16,20 @@ export const storedCode = (raw: string) => raw.trim().replace(/[^0-9A-Za-z]/g, '
 export const configOf = (card: PosCard) => card.config as unknown as ProgramConfig;
 export const balanceText = (card: PosCard) => formatBalance(Math.max(0, card.state.balance), card.state.unit);
 
-export function compute(i: { card: PosCard; cart: CartItem[]; products: Product[]; storeId: string; now: Date; rewardIds: string[]; removed: Removed[]; discount: { type: 'percentage' | 'amount'; value: number } | null }): EvaluateResult {
+export function compute(i: { card: PosCard; cart: CartItem[]; products: Product[]; storeId: string; now: Date; rewardIds: string[]; removed: Removed[]; accepted: boolean; discount: { type: 'percentage' | 'amount'; value: number } | null }): EvaluateResult {
   const cats = new Map(i.products.map((p) => [p.id, p.category]));
   const lines: EngineLine[] = i.cart.map((c, index) => ({ index, productId: c.productId, name: c.productName, price: c.price, quantity: c.quantity, category: cats.get(c.productId) ?? null }));
-  return evaluate({ config: configOf(i.card), card: i.card.state, lines, storeId: i.storeId, now: i.now, rewardIds: i.rewardIds, removedRuleIds: i.removed.map((r) => r.ruleId), manual: i.discount });
+  return evaluate({ config: configOf(i.card), card: i.card.state, lines, storeId: i.storeId, now: i.now, rewardIds: i.rewardIds, removedRuleIds: i.removed.map((r) => r.ruleId), manual: i.discount, hold: !i.card.verified && !i.accepted });
 }
 
-export function buildSale(card: PosCard, r: EvaluateResult, removed: Removed[]): SaleLoyalty {
+export function buildSale(card: PosCard, r: EvaluateResult, removed: Removed[], accepted: boolean): SaleLoyalty {
   // Do dokladu patří jen odebrané slevy, které by zákazník teď opravdu dostal.
   const cut = removed.filter((x) => r.hits.some((h) => h.ruleId === x.ruleId)).map(({ ruleId, reason }) => ({ ruleId, reason }));
   return {
     programId: card.programId, cardId: card.cardId, label: card.name, number: card.number, unit: card.state.unit,
     discounts: r.discounts, discountTotal: r.discountTotal, earned: r.earned, spent: r.spent, balanceAfter: card.state.balance + r.earned - r.spent,
     ...(cut.length ? { removed: cut } : {}),
+    ...(r.held.length ? { unverified: 'held' as const } : !card.verified && accepted && r.discounts.some((d) => d.kind === 'rule') ? { unverified: 'accepted' as const } : {}),
   };
 }
 export const buildOfflineSale = (programId: string, o: { code: string; number?: string }): SaleLoyalty => ({

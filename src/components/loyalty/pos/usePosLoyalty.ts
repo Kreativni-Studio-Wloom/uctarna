@@ -33,6 +33,8 @@ export function usePosLoyalty(p: { storeId: string; link: Store['loyalty']; cart
   const [customer, setCustomer] = useState<Customer | null>(null);
   const [rewardIds, setRewardIds] = useState<string[]>([]);
   const [removed, setRemoved] = useState<Removed[]>([]);
+  /** Obsluha u tohoto nákupu povolila slevu i bez potvrzeného e-mailu */
+  const [accepted, setAccepted] = useState(false);
   const [conflict, setConflict] = useState<Conflict | null>(null);
   const [sheet, setSheet] = useState<Sheet>(null);
   const [busy, setBusy] = useState(false);
@@ -63,6 +65,7 @@ export function usePosLoyalty(p: { storeId: string; link: Store['loyalty']; cart
     if (old && old.cardId !== c?.card?.cardId) void call('release', { cardId: old.cardId }).catch(() => undefined);
     current.current = c;
     setCustomer(c);
+    setAccepted(false);
     setRewardIds(keep?.rewardIds ?? []);
     setRemoved(keep?.removed ?? []);
     setConflict(null);
@@ -155,12 +158,12 @@ export function usePosLoyalty(p: { storeId: string; link: Store['loyalty']; cart
   }, [customer]);
 
   const result: EvaluateResult | null = useMemo(
-    () => (mod && customer?.card ? mod.compute({ card: customer.card, cart, products, storeId, now, rewardIds, removed, discount }) : null),
-    [mod, customer, cart, products, storeId, now, rewardIds, removed, discount]
+    () => (mod && customer?.card ? mod.compute({ card: customer.card, cart, products, storeId, now, rewardIds, removed, accepted, discount }) : null),
+    [mod, customer, cart, products, storeId, now, rewardIds, removed, accepted, discount]
   );
   const sale: Sale['loyalty'] = useMemo(
-    () => (customer && link ? (customer.card ? (mod && result ? mod.buildSale(customer.card, result, removed) : undefined) : mod?.buildOfflineSale(link.programId, customer.offline)) : undefined),
-    [customer, link, mod, result, removed]
+    () => (customer && link ? (customer.card ? (mod && result ? mod.buildSale(customer.card, result, removed, accepted) : undefined) : mod?.buildOfflineSale(link.programId, customer.offline)) : undefined),
+    [customer, link, mod, result, removed, accepted]
   );
 
   const toggleReward = useCallback((id: string) => setRewardIds((l) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id])), []);
@@ -174,10 +177,48 @@ export function usePosLoyalty(p: { storeId: string; link: Store['loyalty']; cart
     setCustomer({ card });
     setRewardIds((l) => (l.includes(id) ? l : [...l, id]));
   }, [call, accept]);
+  /* ——— Sleva čeká na potvrzený e-mail ——— */
+  /** Potvrzená karta; výběr odměn zůstává, sloučená karta má jiné ID. */
+  const confirmed = useCallback((card: PosCard) => {
+    if (card.heldBy) { accept(card); return; }
+    current.current = { card };
+    setCustomer({ card });
+  }, [accept]);
+  const verifyCode = useCallback(async (code: string) => {
+    const have = current.current?.card;
+    if (!have) return;
+    const { card } = await call<{ card: PosCard }>('verifyCode', { cardId: have.cardId, code });
+    if (current.current?.card?.cardId === have.cardId) confirmed(card);
+  }, [call, confirmed]);
+  const verifySend = useCallback(async (email = '') => {
+    const have = current.current?.card;
+    if (!have) return '';
+    const { to } = await call<{ to: string }>('verifySend', { cardId: have.cardId, email });
+    if (current.current?.card?.cardId === have.cardId) { const card = { ...have, emailHint: to }; current.current = { card }; setCustomer({ card }); }
+    return to;
+  }, [call]);
+  // Zákazník může potvrdit i v telefonu; pokladna to pozná sama.
+  const waitingFor = result?.held.length && customer?.card?.emailHint ? customer.card.cardId : null;
+  useEffect(() => {
+    if (!waitingFor) return;
+    const until = Date.now() + 10 * 60_000;
+    let busyCheck = false;
+    const t = window.setInterval(async () => {
+      if (Date.now() > until) { window.clearInterval(t); return; }
+      if (busyCheck || document.hidden) return;
+      busyCheck = true;
+      try {
+        const { card } = await call<{ card: PosCard | null }>('verifyCheck', { cardId: waitingFor });
+        if (card && current.current?.card?.cardId === waitingFor) confirmed(card);
+      } catch { /* výpadek sítě: zkusí se znovu */ } finally { busyCheck = false; }
+    }, 4000);
+    return () => window.clearInterval(t);
+  }, [waitingFor, call, confirmed]);
+
   const removeRule = useCallback((r: Removed) => setRemoved((l) => [...l.filter((x) => x.ruleId !== r.ruleId), r]), []);
   const restoreRule = useCallback((id: string) => setRemoved((l) => l.filter((x) => x.ruleId !== id)), []);
   const open = useCallback((s: Sheet) => { if (s) void load(); setSheet(s); }, [load]);
 
-  return { on, mod, customer, conflict, busy, sheet, result, sale, ref, removed, rewardIds, storeId, scan, attach, accept, clear, open, call, toggleReward, allowReward, removeRule, restoreRule, dismissConflict: () => setConflict(null) };
+  return { on, mod, customer, conflict, busy, sheet, result, sale, ref, removed, rewardIds, storeId, scan, attach, accept, clear, open, call, toggleReward, allowReward, acceptUnverified: () => setAccepted(true), verifyCode, verifySend, removeRule, restoreRule, dismissConflict: () => setConflict(null) };
 }
 export type PosLoyalty = ReturnType<typeof usePosLoyalty>;

@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import dynamic from 'next/dynamic';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
+import { VerifyEmail } from '@/components/auth/VerifyEmail';
 import { LoginRequiredModal } from '@/components/auth/LoginRequiredModal';
 import { StoreProvider } from '@/contexts/StoreContext';
 import { TestModeBanner } from '@/components/pos/TestModeBanner';
@@ -108,7 +109,7 @@ export default function StorePage() {
   const params = useParams();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { user, loading: authLoading } = useAuth();
+  const { user, loading: authLoading, verificationRequired } = useAuth();
   const storeId = params.id as string;
 
   const [store, setStore] = useState<Store | null>(null);
@@ -179,6 +180,8 @@ export default function StorePage() {
     const redirectPath = `/store/${storeId}${query ? `?${query}` : ''}`;
     return <LoginRequiredModal redirectPath={redirectPath} />;
   }
+
+  if (verificationRequired) return <VerifyEmail key={user.uid} />;
 
   if (!store) {
     // Neexistující prodejna – přesměrování na dashboard už běží

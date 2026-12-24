@@ -13,6 +13,7 @@ import { Plus, Store as StoreIcon, User, Trash2, Check, MoreHorizontal, Copy } f
 import { DashboardSkeleton } from '@/components/ui/Skeleton';
 import { StoreCard } from './StoreCard';
 import { AddStoreModal } from './AddStoreModal';
+import { VerifyEmail } from '@/components/auth/VerifyEmail';
 import { UserMenu } from './UserMenu';
 import { UserSettingsModal } from './UserSettingsModal';
 import { LegalFooter } from '@/components/legal/LegalFooter';
@@ -22,7 +23,7 @@ import { hasSeenOnboarding, markOnboardingSeen, startTour } from '@/lib/onboardi
 const FirstStore = dynamic(() => import('@/components/onboarding/FirstStore').then((m) => ({ default: m.FirstStore })));
 
 export const Dashboard: React.FC = () => {
-  const { user, profileReady } = useAuth();
+  const { user, profileReady, emailVerified } = useAuth();
   const router = useRouter();
   const [stores, setStores] = useState<Store[]>([]);
   const [loading, setLoading] = useState(true);
@@ -38,6 +39,9 @@ export const Dashboard: React.FC = () => {
   const [duplicating, setDuplicating] = useState(false);
   const [copySalesHistory, setCopySalesHistory] = useState(false);
   const [openingFirst, setOpeningFirst] = useState(false);
+  // Starší účet bez potvrzeného e-mailu: funguje dál, ale novou prodejnu založí až po ověření.
+  const [afterVerify, setAfterVerify] = useState<(() => void) | null>(null);
+  const whenVerified = (run: () => void) => (emailVerified ? run() : setAfterVerify(() => run));
   const [profileTimeout, setProfileTimeout] = useState(false);
   const userMenuContainerRef = useRef<HTMLDivElement | null>(null);
   const menuButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -211,11 +215,11 @@ export const Dashboard: React.FC = () => {
     }
   };
 
-  const handleDuplicateStore = (store: Store) => {
+  const handleDuplicateStore = (store: Store) => whenVerified(() => {
     setStoreToDuplicate(store);
     setCopySalesHistory(false);
     setShowDuplicateModal(true);
-  };
+  });
 
   const closeDuplicateModal = () => {
     if (duplicating) return;
@@ -385,7 +389,7 @@ export const Dashboard: React.FC = () => {
             {stores.length > 0 && (
               <div className="flex items-center gap-2 shrink-0">
                 <button
-                  onClick={() => setShowAddStore(true)}
+                  onClick={() => whenVerified(() => setShowAddStore(true))}
                   className="h-10 px-3 sm:px-4 rounded-lg bg-brand-600 text-white hover:bg-brand-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 transition-colors flex items-center gap-2 text-sm font-medium"
                 >
                   <Plus className="w-4 h-4" aria-hidden="true" />
@@ -429,7 +433,7 @@ export const Dashboard: React.FC = () => {
           )}
 
           {showFirstStore ? (
-            <FirstStore busy={openingFirst} onCreate={openFirstStore} />
+            <FirstStore busy={openingFirst} onCreate={(name, type, withTour) => whenVerified(() => openFirstStore(name, type, withTour))} />
           ) : stores.length === 0 ? (
             <motion.div
               initial={{ opacity: 0, y: 20 }}
@@ -446,7 +450,7 @@ export const Dashboard: React.FC = () => {
                 Vytvořte svou první prodejnu a začněte prodávat
               </p>
               <button
-                onClick={() => setShowAddStore(true)}
+                onClick={() => whenVerified(() => setShowAddStore(true))}
                 className="inline-flex items-center gap-2 bg-brand-600 text-white px-5 py-3 rounded-lg font-medium hover:bg-brand-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 transition-colors"
               >
                 <Plus className="w-4 h-4" aria-hidden="true" />
@@ -475,6 +479,7 @@ export const Dashboard: React.FC = () => {
 
       <LegalFooter className="px-4 pb-8 pt-2" />
       <TermsGate />
+      {afterVerify && <VerifyEmail onClose={() => setAfterVerify(null)} onVerified={() => { setAfterVerify(null); afterVerify(); }} />}
 
       {/* Add Store Modal */}
       <AnimatePresence>

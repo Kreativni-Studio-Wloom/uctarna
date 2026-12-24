@@ -139,7 +139,7 @@ export function posCard(p: ProgramDoc, card: CardDoc, holdBy: string | null = nu
     programId: p.id, cardId: card.id, name: card.name || 'Bez jména', number: card.number, verified: card.verified, status: card.status, blockedReason: card.blockedReason ?? null,
     // Proměnlivý QR: opsané nebo vyfocené číslo jen sbírá body. Odměna chce aktuální QR, nebo PIN vedoucího.
     needsPin: (p.published ?? p.draft).dynamicQr && !(card.hold?.qr && Date.parse(card.hold.until) > Date.now()),
-    contact: maskContact(card), state: { balance: state.balance, lifetime: state.lifetime, counters: state.counters, granted: state.granted, pending: state.pending ?? 0, purchases: state.purchases, unit: state.unit },
+    contact: maskContact(card), emailHint: maskContact({ email: card.email, phone: '' }), hasAccount: !!card.customerId, state: { balance: state.balance, lifetime: state.lifetime, counters: state.counters, granted: state.granted, pending: state.pending ?? 0, purchases: state.purchases, unit: state.unit },
     tierName: config.tiers.find((x) => x.id === tierFor(config, state.lifetime)?.id)?.name ?? null, config: posConfig(config), heldBy: holdBy,
   };
 }
@@ -326,7 +326,7 @@ export async function settleSale(uid: string, storeId: string, saleId: string, a
     const start = freshState(t, p, before, config);
     const ev = evaluate({ config, card: start.state, lines, storeId, now: saleAt, manual: manualValue > 0 ? { type: 'amount', value: manualValue } : null, recorded: gross < 0 ? undefined : sale.loyalty.discounts,
       // Bez načtené karty pokladna slevu z políčka dát nemohla; zákazník o ni nepřijde.
-      defer: !sale.loyalty.cardId || sale.loyalty.late === true });
+      defer: !sale.loyalty.cardId || sale.loyalty.late === true, hold: sale.loyalty.unverified === 'held' });
 
     const exp = expiryDay(config, saleAt);
     let state: CardState = start.state;
@@ -397,6 +397,7 @@ export async function settleSale(uid: string, storeId: string, saleId: string, a
     if (redeemed > 0 && paid <= 0) alert('Odměna uplatněna bez placeného nákupu');
     if (redeemed > 0 && start.state.balance < redeemed) alert('Odměna uplatněna při nedostatečném počtu bodů (souběh pokladen nebo pokladna bez internetu)');
     if (before.status === 'blocked') alert('Nákup na zablokovanou kartu');
+    if (sale.loyalty.unverified === 'accepted') audit(t, p.id, actor, 'sale.unverified', 'Sleva dána bez potvrzeného e-mailu, obsluha to odsouhlasila', { cardId: card.id, saleId });
     if (sale.loyalty.removed?.length) for (const r of sale.loyalty.removed) audit(t, p.id, actor, 'sale.discountRemoved', `Odebrána automatická sleva „${autoRules(config).find((x) => x.id === r.ruleId)?.name ?? r.ruleId}“: ${r.reason}`, { cardId: card.id, saleId });
     return { outcome: 'settled', cardId: card.id, earned: ev.earned, spent: ev.spent, balance: state.balance, eventIds, programId: p.id };
   });
@@ -575,7 +576,7 @@ export async function eraseCard(p: Pick<ProgramDoc, 'id'>, cardId: string, actor
     const c = (await t.get(ref)).data() as CardDoc | undefined;
     if (!c || c.status === 'deleted') return;
     const now = nowIso();
-    if (prog && keepsFootprint(prog)) leaveFootprint(t, p.id, c);
+    if (prog && keepsFootprint(prog)) leaveFootprint(t, prog, c);
     t.set(ref, compact({ ...c, status: 'deleted', customerId: null, name: 'Smazaný zákazník', nameKey: '', email: '', phone: '', birthday: null, birthdaySetAt: null, birthdayYear: null, token: '', authToken: '', number: '', marketing: false, hold: null, recent: [], referredBy: null, source: { type: c.source.type, storeId: c.source.storeId }, updatedAt: now }));
     t.update(codeRef(c.number), { replaced: true, cardId: null });
     t.update(codeRef(c.token), { replaced: true, cardId: null });

@@ -7,14 +7,14 @@ import type { PublicProgram } from '@/lib/loyalty/present';
 import { useAction, useWeb } from './ctx';
 import { amount } from './i18n';
 
-interface Props { p: PublicProgram; me: { name: string } | null; store?: string; referral?: string; claim?: string; claimName?: string }
+interface Props { p: PublicProgram; me: { name: string } | null; store?: string; referral?: string; claim?: string; claimName?: string; claimEmail?: string }
 
-export function RegisterForm({ p, me, store, referral, claim, claimName }: Props) {
+export function RegisterForm({ p, me, store, referral, claim, claimName, claimEmail }: Props) {
   const { t, lang, href } = useWeb();
   const router = useRouter();
   const { busy, error, run, api } = useAction();
   const [name, setName] = useState(claimName ?? '');
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(claimEmail ?? '');
   const [phone, setPhone] = useState('');
   const [byPhone, setByPhone] = useState(false);
   const [birthday, setBirthday] = useState('');

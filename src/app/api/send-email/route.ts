@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { adminAuth } from '@/lib/firebase-admin';
-import { authenticate } from '@/lib/eet/http';
+import { assertEmailVerified, authenticate } from '@/lib/eet/http';
 import { generateEmailContent, reportSubject, type EmailReportData } from '@/lib/email';
 import { HttpError, rateLimit } from '@/lib/loyalty/server/core';
 import { sendServiceEmail } from '@/lib/mailer';
@@ -36,8 +36,10 @@ export async function POST(request: NextRequest) {
 
     const parsed = schema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) return NextResponse.json({ error: 'Neplatná data uzávěrky' }, { status: 400 });
-    const to = (await adminAuth.getUser(uid)).email;
+    const user = await adminAuth.getUser(uid);
+    const to = user.email;
     if (!to) return NextResponse.json({ error: 'Účet nemá e-mail' }, { status: 400 });
+    assertEmailVerified(user);
     await rateLimit(`report-mail:${uid}`, PER_DAY, 86_400);
 
     if ('test' in parsed.data) {

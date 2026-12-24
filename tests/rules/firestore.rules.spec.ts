@@ -49,7 +49,9 @@ beforeEach(async () => {
   await env.clearFirestore();
 });
 
-const alice = (): Firestore => env.authenticatedContext(UID).firestore() as unknown as Firestore;
+const alice = (): Firestore => env.authenticatedContext(UID, { email_verified: true }).firestore() as unknown as Firestore;
+/** Tentýž účet, dokud nepotvrdí e-mail. */
+const aliceUnverified = (): Firestore => env.authenticatedContext(UID, { email_verified: false }).firestore() as unknown as Firestore;
 const bob = (): Firestore => env.authenticatedContext('bob').firestore() as unknown as Firestore;
 const anon = (): Firestore => env.unauthenticatedContext().firestore() as unknown as Firestore;
 
@@ -226,6 +228,18 @@ describe('prodejna: eet.certificate jen server', () => {
     await assertFails(updateDoc(doc(alice(), STORE_PATH), { eet: { enabled: false } }));
     await assertFails(setDoc(doc(alice(), `users/${UID}/stores/new`), { name: 'N', eet: { certificate: cert } }));
     await assertSucceeds(setDoc(doc(alice(), `users/${UID}/stores/new2`), { name: 'N', eet: { enabled: false } }));
+  });
+});
+
+describe('potvrzení e-mailu', () => {
+  it('bez potvrzení nejde založit prodejna, stávající funguje dál; kódy klient nevidí', async () => {
+    await assertFails(setDoc(doc(aliceUnverified(), `users/${UID}/stores/new`), { name: 'N' }));
+    await seed(STORE_PATH, { name: 'A' });
+    await assertSucceeds(updateDoc(doc(aliceUnverified(), STORE_PATH), { name: 'B' }));
+    await assertSucceeds(setDoc(doc(alice(), `users/${UID}/stores/new`), { name: 'N' }));
+    await seed(`emailVerifications/${UID}`, { codeHash: 'x' });
+    await assertFails(getDoc(doc(alice(), `emailVerifications/${UID}`)));
+    await assertFails(setDoc(doc(alice(), `emailVerifications/${UID}`), { codeHash: 'y' }));
   });
 });
 

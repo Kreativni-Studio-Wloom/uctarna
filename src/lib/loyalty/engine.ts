@@ -105,6 +105,32 @@ export function autoRules(c: RuleConfig): Auto[] {
   ];
 }
 
+/**
+ * Sleva bez zásluhy: dostane ji i úplně nová karta hned při prvním nákupu. Jen takovou jde získat
+ * opakovaně s vymyšlenými e-maily; na 5. nákup nebo vyšší úroveň si zákazník musí nakoupit.
+ */
+export const isUnearned = (rule: Pick<Auto, 'tierIds'>, slot: Pick<Slot, 'at'>, tier: Pick<Tier, 'threshold'> | null) => slot.at === 1 && !(rule.tierIds.length > 0 && (tier?.threshold ?? 0) > 0);
+
+/** Program dává slevu, která čeká na potvrzení e-mailu. */
+export const hasUnearned = (c: RuleConfig) => autoRules(c).some((r) => r.active && slotsOf(r).some((s) => s.at === 1) && (!r.tierIds.length || c.tiers.some((t) => r.tierIds.includes(t.id) && t.threshold <= 0)));
+
+/**
+ * Slevy, které zákazník vyčerpal a nová karta mu je znovu dát nesmí: jednorázová pravidla a sleva
+ * na první pozici. Vrací pořadí, na kterém nová karta začíná (`granted`).
+ */
+export function usedOnce(c: RuleConfig, state: Pick<CardState, 'granted' | 'counters'>): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const r of autoRules(c)) {
+    if (r.source === 'tier' || (r.repeat && r.everyN === 1)) continue;
+    // Kartička si po výměně plné karty pořadí nuluje, první políčko prozradí počítadlo.
+    const g = r.source === 'stamps' ? state.counters[r.id] ?? 0 : state.granted?.[r.id] ?? 0;
+    if (g <= 0) continue;
+    if (!r.repeat) out[r.id] = Math.min(g, r.everyN);
+    else if (slotsOf(r).some((s) => s.at === 1)) out[r.id] = 1;
+  }
+  return out;
+}
+
 /** Všechny pozice se slevou v jednom kole, od nejnižší. */
 export const slotsOf = (r: Cycle): Slot[] => [...(r.steps ?? []), ...(r.effect ? [{ at: r.everyN, effect: r.effect, name: '' }] : [])].sort((a, b) => a.at - b.at);
 const posIn = (r: Cycle, n: number) => (r.repeat ? ((n - 1) % r.everyN) + 1 : n);
@@ -229,6 +255,8 @@ export interface EvaluateInput {
   manual?: { type: 'percentage' | 'amount'; value: number } | null;
   /** Už uplatněné slevy z dokladu: nepočítají se znovu, jen body a pořadí (server po zaplacení) */
   recorded?: SaleLoyaltyDiscount[];
+  /** Karta nemá potvrzený e-mail: slevy, na které není potřeba nic nasbírat, se zadrží */
+  hold?: boolean;
   /** Pokladna slevu dát nemohla (karta bez internetu nebo připsaná zpětně): políčka počkají na další nákup */
   defer?: boolean;
 }
@@ -252,6 +280,8 @@ export interface EvaluateResult {
   offers: { ruleId: string; name: string; productId: string; productName: string }[];
   /** Pravidla, která právě vychází (i když je pokladní odebrala nebo prohrála s výhodnějším) */
   hits: { ruleId: string; name: string; order: number }[];
+  /** Slevy zadržené, dokud zákazník nepotvrdí e-mail */
+  held: { ruleId: string; name: string; amount: number }[];
   /** Odměny, které nešlo uplatnit, s důvodem */
   rejected: { rewardId: string; reason: string }[];
 }
@@ -260,7 +290,7 @@ export function evaluate(input: EvaluateInput): EvaluateResult {
   const { config, card, storeId, now } = input;
   const lines = input.lines.filter((l) => Number.isFinite(l.price) && Number.isFinite(l.quantity) && l.quantity !== 0);
   const gross = lines.reduce((s, l) => s + hal(l.price * l.quantity), 0);
-  const out: EvaluateResult = { discounts: [], discountTotal: 0, manualAmount: 0, counts: {}, purchase: 0, earned: 0, spent: 0, completed: 0, peaks: {}, offers: [], hits: [], rejected: [] };
+  const out: EvaluateResult = { discounts: [], discountTotal: 0, manualAmount: 0, counts: {}, purchase: 0, earned: 0, spent: 0, completed: 0, peaks: {}, offers: [], hits: [], held: [], rejected: [] };
   const rem: Remaining = new Map(lines.map((l) => [l.index, hal(l.price * l.quantity)]));
   const tier = tierFor(config, card.lifetime);
   const hasManual = !!input.manual && input.manual.value > 0;
@@ -275,6 +305,7 @@ export function evaluate(input: EvaluateInput): EvaluateResult {
   const eligible = lines.filter((l) => l.quantity > 0 && !isExcluded(l, config));
   if (eligible.some((l) => l.price > 0)) out.purchase = 1;
   const hits: { rule: Auto; slots: Slot[]; order: number }[] = [];
+  const held: typeof hits = [];
   for (const rule of autoRules(config)) {
     if (!ruleApplies(rule, now, storeId, tier)) continue;
     const inc = countIncrement(rule, lines, config);
@@ -285,8 +316,11 @@ export function evaluate(input: EvaluateInput): EvaluateResult {
       // Pořadí kartičky je přímo počet razítek. Plná karta bez výměny ještě čeká na svou slevu.
       count = Math.max(0, Math.min(card.balance - (card.pending ?? 0), rule.everyN - 1));
       const after = Math.max(0, card.balance) + inc;
-      const slots = hitSlots(rule, count, after - count, peak);
-      if (input.defer && slots.length) continue;
+      const all = hitSlots(rule, count, after - count, peak);
+      const slots = input.hold ? all.filter((s) => !isUnearned(rule, s, tier)) : all;
+      if (slots.length < all.length) held.push({ rule, slots: all.filter((s) => isUnearned(rule, s, tier)), order: 1 });
+      // Zadržená sleva z prvního políčka počká stejně jako u karty načtené bez internetu.
+      if (all.length && (input.defer || !slots.length)) continue;
       const full = Math.floor(after / rule.everyN);
       out.completed = full * rule.everyN;
       out.counts[rule.id] = inc;
@@ -296,9 +330,15 @@ export function evaluate(input: EvaluateInput): EvaluateResult {
       if (slots.length) hits.push({ rule, slots, order: slots[slots.length - 1].at });
       continue;
     }
+    const all = hitSlots(rule, count, inc, peak);
+    const slots = input.hold ? all.filter((s) => !isUnearned(rule, s, tier)) : all;
+    if (slots.length < all.length) {
+      held.push({ rule, slots: all.filter((s) => isUnearned(rule, s, tier)), order: count + inc });
+      // Jednorázová sleva na první nákup se nevyčerpá, zákazník ji dostane, až e-mail potvrdí.
+      if (!rule.repeat && rule.everyN === 1) continue;
+    }
     // Stálá sleva úrovně žádné pořadí nemá.
     if (rule.source === 'rule') out.counts[rule.id] = inc;
-    const slots = hitSlots(rule, count, inc, peak);
     if (!slots.length) continue;
     if (rule.source === 'rule') out.peaks[rule.id] = count + inc;
     hits.push({ rule, slots, order: count + inc });
@@ -348,6 +388,10 @@ export function evaluate(input: EvaluateInput): EvaluateResult {
         return slots.map((s) => applyEffect(s.effect, scoped, rem)).reduce((best, a) => (a.amount > best.amount ? a : best));
       };
       const candidates = hits.filter((h) => !removed.has(h.rule.id));
+      for (const h of held) {
+        const a = removed.has(h.rule.id) ? null : compute(h);
+        if (a && a.amount > 0) out.held.push({ ruleId: h.rule.id, name: hitName(h.rule, h.slots), amount: kcs(a.amount) });
+      }
       for (const h of candidates) for (const { effect: e } of h.slots) {
         if (e.type === 'product' && e.productId && !eligible.some((l) => isGift(l, e)))
           out.offers.push({ ruleId: h.rule.id, name: hitName(h.rule, h.slots), productId: e.productId, productName: e.productName });

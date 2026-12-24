@@ -52,6 +52,23 @@ ${OPERATOR.name}, Účtárna`,
   };
 }
 
+export function verificationEmail(p: { code: string }) {
+  return {
+    subject: `${p.code} je váš ověřovací kód do Účtárny`,
+    html: wrap(
+      `<p>Dobrý den,</p>
+<p>pro potvrzení e-mailu zadejte v Účtárně tento kód:</p>
+<p style="font-size:28px;font-weight:bold;letter-spacing:4px">${esc(p.code)}</p>
+<p>Platí 30 minut. Pokud jste si účet nezakládali, zprávu ignorujte.</p>`
+    ),
+    text: `Dobrý den,
+
+pro potvrzení e-mailu zadejte v Účtárně tento kód: ${p.code}
+
+Platí 30 minut. Pokud jste si účet nezakládali, zprávu ignorujte.`,
+  };
+}
+
 export function inactivityWarningEmail(p: { deleteOn: Date }) {
   const date = p.deleteOn.toLocaleDateString('cs-CZ', { timeZone: 'Europe/Prague' });
   return {

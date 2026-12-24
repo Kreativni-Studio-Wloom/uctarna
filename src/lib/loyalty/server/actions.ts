@@ -1,6 +1,6 @@
 import 'server-only';
 import { z, type ZodTypeAny } from 'zod';
-import { db as fdb, auditCol, cardsCol, compact, HttpError, storeDoc, type Actor, type CardDoc, type ProgramDoc } from './core';
+import { db as fdb, auditCol, cardsCol, compact, HttpError, normEmail, rateLimit, storeDoc, type Actor, type CardDoc, type ProgramDoc } from './core';
 import { formatBalance, mergeConfig, rewardSchema, ruleSchema, tierSchema, type ProgramConfig } from '../config';
 import { applyTemplate, TEMPLATES } from '../templates';
 import { designFromLogo, infoFromPalette } from '../logo';
@@ -10,7 +10,7 @@ import * as C from './cards';
 import * as S from './stats';
 import * as M from './campaigns';
 import { assertAssets, assetInfo, ASSET_KINDS, fetchImage, MAX_UPLOAD, saveAsset } from './assets';
-import { createClaim, rememberOrphan } from './customers';
+import { createClaim, createTillCode, getCustomer, rememberOrphan, requestOtp } from './customers';
 import { assertPublicUrl, processEvents, sendMail } from './notify';
 import { POSTERS } from './images';
 import { rid } from './core';
@@ -195,7 +195,7 @@ export const ACTIONS = {
     const card = await C.requireCard(ctx.program.id, a.cardId);
     if (card.customerId) throw new HttpError(409, 'has_account', 'Zákazník už kartu v telefonu má.');
     const url = await createClaim(ctx.program, card);
-    if (a.send && card.email) await inviteMail(ctx.program, card, url);
+    if (a.send && card.email) await inviteMail(ctx.program, card, await createClaim(ctx.program, card, true));
     return { url, sent: a.send && !!card.email };
   } }),
   'customer.adjust': def({ schema: z.object({ cardId: id, delta: z.number().int(), reason: z.string().trim().min(3, 'Napište důvod').max(300) }), write: true, run: async (ctx, a) => done(ctx, await C.adjustCard(ctx.program, a.cardId, a.delta, a.reason, ctx.actor)) }),
@@ -246,8 +246,10 @@ const done = (ctx: ActionContext & { program: ProgramDoc }, r: { card: CardDoc; 
   return { customer: cardRow(r.card, ctx.program.published ?? ctx.program.draft) };
 };
 
-async function inviteMail(p: ProgramDoc, card: CardDoc, url: string) {
+async function inviteMail(p: ProgramDoc, card: CardDoc, url: string, code?: string) {
   const name = (p.published ?? p.draft).name;
+  // Zákazník stojí u pokladny: kód stačí nadiktovat obsluze, kartu si otevře třeba až doma.
+  if (code) return sendMail(card.email, p, card.lang, { subject: `${code} – potvrďte svůj e-mail (${name})`, title: `${card.name}, potvrďte svůj e-mail`, paragraphs: [`V obchodě ${name} jsme vám založili věrnostní kartu. Řekněte tento kód obsluze, nebo si kartu rovnou otevřete v telefonu.`], code, button: { label: 'Otevřít kartu', url }, footnote: 'Kód platí hodinu. Pokud jste o kartu nežádali, zprávu ignorujte.' });
   await sendMail(card.email, p, card.lang, { subject: `Vaše věrnostní karta – ${name}`, title: `${card.name}, kartu máte připravenou`, paragraphs: [`V obchodě ${name} jsme vám založili věrnostní kartu. Otevřete ji v telefonu a příště ji jen ukažte na pokladně.`, card.state.balance > 0 ? `Už na ní máte ${formatBalance(card.state.balance, card.state.unit)}.` : 'Nic se neinstaluje, stačí potvrdit podmínky.'], button: { label: 'Otevřít kartu', url }, footnote: 'Pokud jste o kartu nežádali, zprávu ignorujte. Bez potvrzení ji po 90 dnech nepůjde převzít.' });
 }
 
@@ -262,8 +264,33 @@ export async function createAtTill(ctx: ActionContext & { program: ProgramDoc },
   if (r.card.email) await rememberOrphan(r.card.email, p.id, r.card.id);
   const url = await createClaim(p, r.card);
   let sent = false;
-  if (a.send && r.card.email) sent = await inviteMail(p, r.card, url).then(() => true, (e) => { console.error('Věrnostní karty: pozvánka', (e as Error).message); return false; });
+  if (a.send && r.card.email) sent = await (async () => inviteMail(p, r.card, await createClaim(p, r.card, true), ctx.actor.source === 'pos' ? await createTillCode(p, r.card) : undefined))().then(() => true, (e) => { console.error('Věrnostní karty: pozvánka', (e as Error).message); return false; });
   return { customer: cardRow(r.card, p.published ?? p.draft), inviteUrl: url, sent };
+}
+
+/** Pokladna pošle ověření znovu; kartě bez účtu jde při tom e-mail doplnit nebo opravit. */
+export async function sendTillVerification(p: ProgramDoc, cardId: string, newEmail: string, actor: Actor): Promise<{ to: string }> {
+  let card = await C.requireCard(p.id, cardId);
+  if (card.verified) throw new HttpError(409, 'verified', 'E-mail už je potvrzený.');
+  if (card.customerId) {
+    const c = await getCustomer(card.customerId);
+    if (!c?.pendingEmail) throw new HttpError(400, 'no_email', 'Zákazník si e-mail doplní ve svém účtu na kartě.');
+    await rateLimit(`otp:${c.pendingEmail}`, 5, 900);
+    await requestOtp(c.pendingEmail, { purpose: 'verify', customerId: c.id, program: p, lang: c.lang });
+    return { to: C.maskContact({ email: c.pendingEmail, phone: '' }) };
+  }
+  const email = normEmail(newEmail) || card.email;
+  if (!email) throw new HttpError(400, 'no_email', 'Vyplňte e-mail zákazníka.');
+  await rateLimit(`otp:${email}`, 5, 900);
+  await rateLimit(`till-mail:${p.id}`, 200, 3600);
+  if (email !== card.email) {
+    const dup = (await C.searchCards(p.id, email, 3)).find((c) => c.id !== card.id && c.email === email);
+    if (dup) throw new HttpError(409, 'exists', `S tímto e-mailem už kartu má: ${dup.name}.`);
+    card = (await C.mutateCard(p, card.id, (c) => ({ card: { ...c, email }, reason: 'profile', audit: ['card.email', c.email ? 'Obsluha opravila nepotvrzený e-mail' : 'Obsluha doplnila e-mail'] }), actor)).card;
+  }
+  await rememberOrphan(email, p.id, card.id);
+  await inviteMail(p, card, await createClaim(p, card, true), await createTillCode(p, card));
+  return { to: C.maskContact({ email, phone: '' }) };
 }
 
 /** Import, který rozdává počáteční body, chce v administraci PIN. */

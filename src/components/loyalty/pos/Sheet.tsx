@@ -164,7 +164,7 @@ export function CustomerSheet(p: {
               {p.number && <p className="text-sm text-gray-600 dark:text-gray-300">Karta <span className="font-mono">{p.number}</span> ještě nikomu nepatří. Vyplňte, čí bude, nebo <button type="button" onClick={() => setView('search')} className="font-medium text-brand-700 underline dark:text-brand-300">najděte zákazníka</button>, který už u vás je.</p>}
               <Field label="Jméno"><input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required autoFocus maxLength={80} autoComplete="off" className={fieldCls} /></Field>
               <Field label="Telefon"><input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} inputMode="tel" maxLength={30} autoComplete="off" className={fieldCls} /></Field>
-              <Field label="E-mail" hint="Pošleme na něj odkaz na kartu do telefonu."><input value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} type="email" maxLength={120} autoComplete="off" autoCapitalize="none" className={fieldCls} /></Field>
+              <Field label="E-mail" hint="Pošleme na něj kartu a kód. Sleva pro nové zákazníky platí po potvrzení."><input value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} type="email" maxLength={120} autoComplete="off" autoCapitalize="none" className={fieldCls} /></Field>
               {transfer ? (
                 <Field label="Stav z papírové kartičky" hint="Kolik razítek nebo bodů už zákazník má."><input value={form.balance} onChange={(e) => setForm({ ...form, balance: e.target.value.replace(/\D/g, '').slice(0, 6) })} inputMode="numeric" className={fieldCls} /></Field>
               ) : (
@@ -179,7 +179,7 @@ export function CustomerSheet(p: {
 
           {view === 'invite' && invite && (
             <div className="space-y-4 text-center">
-              <p className="text-sm text-gray-700 dark:text-gray-200">{invite.sent ? <>Odkaz na kartu jsme poslali na <strong>{invite.email}</strong>. </> : null}Kartu si může zákazník otevřít i hned: ať namíří foťák na tento kód.</p>
+              <p className="text-sm text-gray-700 dark:text-gray-200">{invite.sent ? <>Kartu a ověřovací kód jsme poslali na <strong>{invite.email}</strong>. </> : null}Kartu si může zákazník otevřít i hned: ať namíří foťák na tento kód.</p>
               <div className="mx-auto w-48 rounded-lg bg-white p-3 ring-1 ring-gray-200"><QRCode value={invite.url} size={168} style={{ width: '100%', height: 'auto' }} /></div>
               <p className="text-xs text-gray-600 dark:text-gray-300">Nákup se {invite.name} započítá i bez toho.</p>
               <button type="button" onClick={p.onClose} className={`${primaryCls} w-full`}>Pokračovat v nákupu</button>

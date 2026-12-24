@@ -197,7 +197,7 @@ describe.skipIf(!live)('věrnostní karty na serveru', { timeout: 30_000 }, asyn
     const email = `jana.${uid}@example.com`;
     // Na pokladně vznikla karta bez účtu a už má nákup.
     const till = (await act('customer.create', { name: 'Jana', email, send: true, initialBalance: 7 })) as unknown as { customer: { id: string }; inviteUrl: string };
-    expect(mails.some((m) => m.to === email && m.text.includes(till.inviteUrl))).toBe(true);
+    expect(mails.some((m) => m.to === email && /registrace\?pozvanka=/.test(m.text) && !m.text.includes(till.inviteUrl))).toBe(true);
     const reg = await U.register(p, null, { name: 'Jana N.', email, marketing: true, lang: 'cs', storeId: null });
     expect(reg.otpId).toBeTruthy();
     const code = /\b(\d{6})\b/.exec(mails.filter((m) => m.to === email).pop()!.subject)![1];
@@ -331,6 +331,55 @@ describe.skipIf(!live)('věrnostní karty na serveru', { timeout: 30_000 }, asyn
     const again = await U.register(await prog(), (await U.getCustomer(a.customer.id))!, { name: 'Eva', marketing: false, lang: 'cs', storeId: null });
     expect(await C.getCard(pid, again.card.id)).toMatchObject({ status: 'blocked', blockedReason: 'Smyšlené nákupy', welcome: 'done', state: { balance: -5 } });
     expect((await prints()).filter((d) => d.debt === 5)).toHaveLength(0);
+  });
+
+  it('pokladna: sleva na první nákup čeká na kód z e-mailu a po smazání karty se nevrátí', async () => {
+    const A = await import('@/lib/loyalty/server/actions');
+    await act('program.update', { patch: { welcome: { amount: 0 }, rules: [{ id: 'prvni', name: 'První nákup', everyN: 1, repeat: false, effect: { type: 'percent', value: 10 } }] } });
+    await act('program.publish', { acceptAgreement: true });
+    const pos = { uid, name: 'Pokladna', source: 'pos' as const };
+    const p = await prog();
+    const mail = `pokladna.${uid}@example.com`;
+    const create = async (email: string) => (await A.createAtTill({ program: p, actor: pos, events: [] } as never, { name: 'Iva', email, phone: '', initialBalance: 0, storeId: 's1', send: true } as never)) as unknown as { card?: { id: string }; customer?: { id: string } };
+    const first = await create(mail);
+    const id = (first.card ?? first.customer)!.id;
+    const buy = async (cardId: string) => {
+      const card = (await C.getCard(pid, cardId))!;
+      const v = C.posCard(p, card);
+      return evaluate({ config: { ...p.published!, ...v.config }, card: v.state, lines: [{ index: 0, productId: 'k', price: 100, quantity: 1 }], storeId: 's1', now: new Date(), hold: !card.verified });
+    };
+    expect(await buy(id)).toMatchObject({ discountTotal: 0, held: [{ ruleId: 'prvni', amount: 10 }] });
+    // Nákup bez slevy ji nevyčerpá.
+    await sell(id, 100, { extra: { loyalty: { programId: pid, cardId: id, label: 'Iva', unit: 'points', discounts: [], discountTotal: 0, earned: 10, spent: 0, balanceAfter: null, unverified: 'held' } } });
+    const right = code();
+    await expect(U.verifyAtTill(p, id, right === '000000' ? '111111' : '000000', pos)).rejects.toThrow(/neplatí/);
+    expect(await U.verifyAtTill(p, id, right, pos)).toBe(id);
+    await expect(U.verifyAtTill(p, id, right, pos)).rejects.toThrow(/neplatí/);
+    expect(await C.getCard(pid, id)).toMatchObject({ verified: true });
+    expect((await buy(id)).discountTotal).toBe(10);
+    await sell(id, 100);
+    expect((await buy(id)).discountTotal).toBe(0);
+    // Smazaná karta a nová se stejným e-mailem (i přes alias).
+    await act('customer.erase', { cardId: id });
+    expect((await prints()).filter((d) => d.granted?.prvni)).toHaveLength(1);
+    const again = await create(`pokladna.${uid}+znovu@example.com`);
+    const id2 = (again.card ?? again.customer)!.id;
+    expect((await buy(id2)).held).toHaveLength(1);
+    const live = await U.verifyAtTill(p, id2, code(), pos);
+    expect(await buy(live)).toMatchObject({ discountTotal: 0, held: [] });
+  });
+
+  it('registrace z odkazu v e-mailu už další kód nechce, z QR na pokladně ano', async () => {
+    const p = await prog();
+    const reg = async (mail: string, mailed: boolean) => {
+      const c = await newCard('Ela', { email: mail });
+      return U.register(p, null, { name: 'Ela', email: mail, marketing: false, lang: 'cs', storeId: null, claim: (await U.createClaim(p, c, mailed)).split('pozvanka=')[1] });
+    };
+    const a = await reg(`odkaz.${uid}@example.com`, true);
+    expect(a).toMatchObject({ otpId: null, customer: { emailVerified: true }, card: { verified: true } });
+    const b = await reg(`qr.${uid}@example.com`, false);
+    expect(b.otpId).toBeTruthy();
+    expect(b.card.verified).toBe(false);
   });
 
   it('podnik se starou doložkou otisky nevede', async () => {

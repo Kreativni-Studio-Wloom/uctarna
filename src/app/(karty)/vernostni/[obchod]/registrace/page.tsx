@@ -14,7 +14,8 @@ export default async function RegisterPage({ params, searchParams }: P) {
   const [{ obchod }, q, { base, lang }, user] = await Promise.all([params, searchParams, ctx(), me()]);
   const { program, view } = await shop(obchod, '/registrace');
   const t = DICT[lang];
-  const claim = q.pozvanka ? await claimInfo(program, q.pozvanka) : null;
+  const invite = q.pozvanka ? await claimInfo(program, q.pozvanka) : null;
+  const claim = invite?.card;
   if (user?.cards[program.id] && !claim) redirect(`${base}/${view.slug}/karta`);
   const start = claim?.state.balance ?? 0;
   return (
@@ -27,7 +28,7 @@ export default async function RegisterPage({ params, searchParams }: P) {
           {view.accepts || claim ? (
             <>
               <p>{claim ? t.claim : q.doporuceni && view.referral ? t.referredBy : user ? '' : t.registerLead}</p>
-              <RegisterForm p={view} me={user ? { name: user.name } : null} store={q.prodejna} referral={q.doporuceni && /^[A-Za-z0-9]{10,40}$/.test(q.doporuceni) ? q.doporuceni : undefined} claim={claim ? q.pozvanka : undefined} claimName={claim?.name} />
+              <RegisterForm p={view} me={user ? { name: user.name } : null} store={q.prodejna} referral={q.doporuceni && /^[A-Za-z0-9]{10,40}$/.test(q.doporuceni) ? q.doporuceni : undefined} claim={claim ? q.pozvanka : undefined} claimName={claim?.name} claimEmail={invite?.email} />
             </>
           ) : <p><b>{t.programOff}.</b> {t.programOffText}</p>}
           {user ? null : <p>{t.haveCard} <Link href={`${base}/prihlaseni?next=/${view.slug}/karta`}><b>{t.signIn}</b></Link></p>}

@@ -122,7 +122,8 @@ export async function register(p: ProgramDoc, current: CustomerDoc | null, input
     await col.customers().doc(current.id).update(patch);
     Object.assign(customer, patch);
   }
-  const claimed = input.claim ? await claimInfo(p, input.claim) : null;
+  const claim = input.claim ? await readClaim(p, input.claim) : null;
+  const claimed = claim?.card ?? null;
   let card: CardDoc;
   let eventIds: string[] = [];
   if (claimed && !customer.cards[p.id]) card = await linkCard(p, claimed.id, customer);
@@ -150,6 +151,12 @@ export async function register(p: ProgramDoc, current: CustomerDoc | null, input
   if (input.marketing) { await setMarketing(p, card.id, true, 'registrace'); card = { ...card, marketing: true }; }
   if (customer.emailVerified) { await applyFootprint(p, card.id, customer.email); await grantWelcome(p, card.id); }
   const pending = !customer.emailVerified && (customer.pendingEmail || email);
+  // Odkaz přišel do té schránky, kterou zákazník vyplnil: další kód už nic nového neprokáže.
+  if (pending && claim?.proven === pending) {
+    const c = await emailVerified(pending, customer.id, false);
+    processEvents(eventIds).catch((e) => console.error(e));
+    return { customer: c, card: (await getCard(p.id, c.cards[p.id])) ?? card, otpId: null };
+  }
   const otpId = pending ? await requestOtp(pending, { purpose: 'verify', customerId: customer.id, program: p, lang: input.lang, welcomeName: customer.name || input.name })
     // Karta už existuje; výpadek pošty ji nesmí zneplatnit. E-mail se dá potvrdit později z karty.
     .catch((e) => { console.error('Věrnostní karty: ověřovací e-mail', (e as Error).message); return null; }) : null;
@@ -177,7 +184,7 @@ async function linkCard(p: ProgramDoc, cardId: string, c: CustomerDoc): Promise<
   const r = await mutateCard(p, cardId, (card, t) => {
     if (card.customerId && card.customerId !== c.id) throw new HttpError(409, 'card_used', 'Karta už patří jinému účtu.');
     t.set(col.codes().doc(`c_${p.id}_${c.id}`), { programId: p.id, cardId, kind: 'customer', at: nowIso() });
-    return { card: { ...card, customerId: c.id, name: c.name || card.name, nameKey: normName(c.name || card.name), email: c.email || c.pendingEmail || card.email, phone: c.phone || card.phone, lang: c.lang, verified: c.emailVerified || card.verified, termsAt: nowIso(), termsVersion: p.version }, reason: 'link' };
+    return { card: { ...card, customerId: c.id, name: c.name || card.name, nameKey: normName(c.name || card.name), email: c.email || c.pendingEmail || card.email, phone: c.phone || card.phone, lang: c.lang, verified: c.emailVerified || (card.verified && (!c.pendingEmail || c.pendingEmail === card.email)), termsAt: nowIso(), termsVersion: p.version }, reason: 'link' };
   }, CUSTOMER);
   await col.customers().doc(c.id).update({ [`cards.${p.id}`]: cardId });
   return r.card;
@@ -185,17 +192,24 @@ async function linkCard(p: ProgramDoc, cardId: string, c: CustomerDoc): Promise<
 
 /* ————— Odkaz z pokladny ————— */
 
-export async function createClaim(p: ProgramDoc, card: CardDoc): Promise<string> {
+/** `mailed` = odkaz jde jen do e-mailu zákazníka (ne na displej pokladny), takže den prokazuje i adresu. */
+export async function createClaim(p: ProgramDoc, card: CardDoc, mailed = false): Promise<string> {
   const token = rid(24);
-  await col.claims().doc(sha256(token)).set({ programId: p.id, cardId: card.id, exp: new Date(Date.now() + 90 * DAY).toISOString() });
+  await col.claims().doc(sha256(token)).set({ programId: p.id, cardId: card.id, exp: new Date(Date.now() + 90 * DAY).toISOString(), ...(mailed && card.email ? { email: card.email, provenUntil: new Date(Date.now() + DAY).toISOString() } : {}) });
   return `${programUrl(p, '/registrace')}?pozvanka=${token}`;
 }
-export async function claimInfo(p: ProgramDoc, token: string): Promise<CardDoc | null> {
+async function readClaim(p: ProgramDoc, token: string): Promise<{ card: CardDoc; proven: string | null } | null> {
   if (!/^[A-Za-z0-9]{24}$/.test(token)) return null;
   const d = (await col.claims().doc(sha256(token)).get()).data();
   if (!d || d.programId !== p.id || d.exp < nowIso()) return null;
   const card = await getCard(p.id, d.cardId);
-  return card && !card.customerId && card.status === 'active' ? card : null;
+  if (!card || card.customerId || card.status !== 'active') return null;
+  return { card, proven: d.email && d.email === card.email && d.provenUntil > nowIso() ? d.email : null };
+}
+/** Karta z odkazu; `email` jen u odkazu, který přišel přímo do schránky zákazníka. */
+export async function claimInfo(p: ProgramDoc, token: string): Promise<{ card: CardDoc; email: string } | null> {
+  const c = await readClaim(p, token);
+  return c && { card: c.card, email: c.proven ?? '' };
 }
 /** Zapamatuje kartu bez účtu pod e-mailem; po ověření adresy se k účtu připojí sama. */
 export const rememberOrphan = (email: string, programId: string, cardId: string) =>
@@ -254,6 +268,47 @@ export async function verifyOtp(id: string, proof: { code?: string; link?: strin
   return c;
 }
 
+/* ————— Ověření na pokladně ————— */
+
+const TILL_MS = 60 * 60_000;
+const tillOtp = (cardId: string) => col.otps().doc(`till_${cardId}`);
+
+/** Kód do pozvánky: zákazník ho z e-mailu nadiktuje obsluze. */
+export async function createTillCode(p: ProgramDoc, card: CardDoc): Promise<string> {
+  const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
+  await tillOtp(card.id).set({ kind: 'till', email: card.email, programId: p.id, codeHash: sha256(`${card.id}:${code}`), attempts: 0, exp: new Date(Date.now() + TILL_MS).toISOString() });
+  return code;
+}
+
+/** Potvrdí e-mail karty bez účtu kódem z pokladny. Vrací ID karty (může se sloučit s kartou z účtu). */
+export async function verifyAtTill(p: ProgramDoc, cardId: string, code: string, actor: Actor): Promise<string> {
+  const ref = tillOtp(cardId);
+  const email = await db.runTransaction(async (t) => {
+    const s = (await t.get(ref)).data();
+    if (!s || s.kind !== 'till' || s.programId !== p.id || s.exp < nowIso() || s.attempts >= 5) return null;
+    if (s.codeHash !== sha256(`${cardId}:${code}`)) { t.update(ref, { attempts: s.attempts + 1 }); return null; }
+    t.delete(ref);
+    return s.email as string;
+  });
+  if (!email) throw new HttpError(400, 'bad_code', 'Kód neplatí nebo vypršel. Zkontrolujte ho, nebo pošlete nový.');
+  const card = await getCard(p.id, cardId);
+  if (!card || card.status !== 'active' || card.customerId || card.email !== email) throw new HttpError(409, 'card_changed', 'Karta se mezitím změnila. Načtěte zákazníka znovu.');
+  const idx = (await col.emails().doc(emailKey(email)).get()).data();
+  if (idx?.customerId && (await getCustomer(idx.customerId))) await emailVerified(email, null, false);
+  else {
+    // Otisk dřívější karty se přenese dřív, než pokladna slevu uvolní.
+    await applyFootprint(p, cardId, email);
+    await mutateCard(p, cardId, (c) => ({ card: { ...c, verified: true }, reason: 'verified', audit: ['card.verified', 'E-mail potvrzen kódem na pokladně'] }), actor);
+    await grantWelcome(p, cardId);
+  }
+  return liveCardId(p.id, cardId);
+}
+/** Sloučená karta vede na tu, do které se slila. */
+export async function liveCardId(pid: string, cardId: string): Promise<string> {
+  const c = await getCard(pid, cardId);
+  return c?.status === 'merged' && c.mergedInto ? c.mergedInto : cardId;
+}
+
 /** E-mail je prokázaný: připojí ho k účtu, sloučí duplicitní účty a převezme karty z pokladny. */
 async function emailVerified(email: string, customerId: string | null, change: boolean): Promise<CustomerDoc> {
   const ref = col.emails().doc(emailKey(email));
@@ -274,7 +329,7 @@ async function emailVerified(email: string, customerId: string | null, change: b
   if (change && old && old !== email) {
     await col.emails().doc(emailKey(old)).delete();
     // Bonusy vyčerpané pod starou adresou by jinak šlo získat znovu na nové kartě s ní.
-    for (const [pid, cardId] of Object.entries(c.cards)) { const [p, card] = await Promise.all([getProgram(pid), getCard(pid, cardId)]); if (p && card && keepsFootprint(p)) { const b = db.batch(); leaveFootprint(b, pid, card, old, { debt: false }); await b.commit(); } }
+    for (const [pid, cardId] of Object.entries(c.cards)) { const [p, card] = await Promise.all([getProgram(pid), getCard(pid, cardId)]); if (p && card && keepsFootprint(p)) { const b = db.batch(); leaveFootprint(b, p, card, old, { debt: false }); await b.commit(); } }
   }
   for (const o of idx?.orphans ?? []) {
     const [pid, cardId] = o.split('/');

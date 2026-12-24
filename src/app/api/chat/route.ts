@@ -7,8 +7,8 @@ import {
   type UIMessage,
 } from 'ai';
 import { z } from 'zod';
-import { saveChat } from '@/lib/firebase-admin';
-import { authenticate } from '@/lib/eet/http';
+import { adminAuth, saveChat } from '@/lib/firebase-admin';
+import { assertEmailVerified, authenticate } from '@/lib/eet/http';
 import { HttpError, rateLimit } from '@/lib/loyalty/server/core';
 import {
   executeAddExtra,
@@ -86,9 +86,11 @@ export async function POST(req: Request) {
     }
 
     try {
+      assertEmailVerified(await adminAuth.getUser(userId));
       await rateLimit(`chat:${userId}`, CHAT_PER_DAY, 86_400);
     } catch (e) {
       if (!(e instanceof HttpError)) throw e;
+      if (e.code === 'email_unverified') return new Response(e.message, { status: 403, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
       return new Response(`Dnešní limit ${CHAT_PER_DAY} zpráv asistentovi je vyčerpaný. Zítra můžete pokračovat.`, { status: 429, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
     }
 

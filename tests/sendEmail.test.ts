@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
 const h = vi.hoisted(() => ({ sent: [] as { to: string; subject: string; html: string; text: string }[], limited: false }));
-vi.mock('@/lib/eet/http', () => ({ authenticate: async (r: Request) => (r.headers.has('authorization') ? 'u1' : null) }));
+vi.mock('@/lib/eet/http', () => ({ authenticate: async (r: Request) => (r.headers.has('authorization') ? 'u1' : null), assertEmailVerified: () => undefined }));
 vi.mock('@/lib/firebase-admin', () => ({ adminDb: {}, adminAuth: { getUser: async () => ({ email: 'majitel@example.com' }) } }));
 vi.mock('@/lib/mailer', () => ({ sendServiceEmail: async (m: (typeof h.sent)[number]) => void h.sent.push(m) }));
 vi.mock('@/lib/loyalty/server/core', async () => { const { HttpError } = await import('@/lib/eet/db'); return { HttpError, rateLimit: async () => { if (h.limited) throw new HttpError(429, 'rate_limited', 'x'); } }; });
