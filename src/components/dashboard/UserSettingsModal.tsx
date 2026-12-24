@@ -11,15 +11,17 @@ import {
   updatePassword,
   updateProfile,
 } from 'firebase/auth';
-import { X, Save, Lock, User as UserIcon, Download, Trash2 } from 'lucide-react';
+import { X, Save, Lock, User as UserIcon, Download, Trash2, Play } from 'lucide-react';
 import { authHeaders } from '@/lib/authHeaders';
 import { McpAccessSection } from './McpAccessSection';
 
 interface UserSettingsModalProps {
   onClose: () => void;
+  /** Přehraje průvodce pokladnou v první prodejně. Bez prodejny chybí. */
+  onReplayTour?: () => void;
 }
 
-export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({ onClose }) => {
+export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({ onClose, onReplayTour }) => {
   const { user, signOutUser, forgetAccountSession } = useAuth();
   const [displayName, setDisplayName] = useState(user?.displayName || '');
   const [currentPassword, setCurrentPassword] = useState('');
@@ -271,6 +273,21 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({ onClose })
               )}
             </button>
           </div>
+
+          {onReplayTour && (
+            <div className="space-y-3 pt-2 border-t border-gray-200 dark:border-gray-700">
+              <div className="flex items-center text-sm font-medium text-gray-700 dark:text-gray-300">
+                <Play className="w-4 h-4 mr-2 text-brand-600 dark:text-brand-400" />
+                Průvodce pokladnou
+              </div>
+              <button
+                onClick={onReplayTour}
+                className="w-full bg-gray-50 dark:bg-gray-700/50 text-gray-700 dark:text-gray-200 py-2 px-3 rounded-lg font-medium border border-gray-200 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors flex items-center justify-center"
+              >
+                Přehrát znovu
+              </button>
+            </div>
+          )}
 
           <McpAccessSection />
 

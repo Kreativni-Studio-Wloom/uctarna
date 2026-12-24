@@ -5,6 +5,8 @@ export interface User {
   displayName?: string | null; // Změněno pro kompatibilitu s Firestore
   createdAt: Date;
   settings: UserSettings;
+  /** Průvodce pokladnou už se účtu ukázal (viz `src/lib/onboarding.ts`). */
+  onboarding?: { seenAt: FirestoreTime | null };
 }
 
 export interface UserSettings {

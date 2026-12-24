@@ -118,7 +118,7 @@ export const DispatchView: React.FC<DispatchViewProps> = ({ storeId }) => {
 
 	return (
 		<div className="space-y-6">
-			<div className="flex items-center justify-between">
+			<div data-tour="vydej" className="flex items-center justify-between">
 				<h2 className="text-2xl font-bold text-gray-900 dark:text-white">Objednávky</h2>
 				<div className="text-sm text-gray-500 dark:text-gray-400">
 					Připravené: {orders.filter(o => o.prepared && !o.served).length} | 

@@ -26,6 +26,9 @@ import {
   Skeleton,
 } from '@/components/ui/Skeleton';
 import { rememberStorePreview } from '@/lib/storePreview';
+import { startTour } from '@/lib/onboarding';
+import { TourHost } from '@/components/onboarding/TourHost';
+import type { SettingsTabId } from '@/components/pos/SettingsView';
 
 const ReportsLoading = () => (
   <div className="space-y-6">
@@ -115,6 +118,8 @@ export default function StorePage() {
     return isViewType(v) ? v : 'pos';
   });
 
+  const [requestedTab, setRequestedTab] = useState<{ tab: SettingsTabId } | null>(null);
+
   // Prodej (POS) se připojí až při první návštěvě a pak zůstane připojený (košík, odběry).
   // Kdo otevře rovnou Doklady/Uzávěrky, nečeká na načítání produktů a košíku na pozadí.
   const [posMounted, setPosMounted] = useState(currentView === 'pos');
@@ -125,6 +130,7 @@ export default function StorePage() {
   // Aktuální pohled držet v URL – obnovení stránky nebo sdílený odkaz otevře stejnou záložku.
   const changeView = (view: ViewType) => {
     setCurrentView(view);
+    setRequestedTab(null);
     const url = new URL(window.location.href);
     if (view === 'pos') url.searchParams.delete('view');
     else url.searchParams.set('view', view);
@@ -188,7 +194,7 @@ export default function StorePage() {
         {currentView === 'aichat' && <AICopilotView storeId={storeId} storeName={store.name} />}
         {currentView === 'reports' && <ReportsView storeId={storeId} />}
         {currentView === 'vernost' && <LoyaltyAdmin storeId={storeId} />}
-        {currentView === 'settings' && <SettingsView storeId={storeId} onOpenLoyalty={() => changeView('vernost')} />}
+        {currentView === 'settings' && <SettingsView storeId={storeId} onOpenLoyalty={() => changeView('vernost')} requestedTab={requestedTab} onReplayTour={() => startTour(storeId)} />}
       </>
     );
   };
@@ -313,6 +319,20 @@ export default function StorePage() {
             )}
           </AnimatePresence>
         </main>
+
+        <TourHost
+          store={store}
+          onNavigate={(view, tab) => {
+            if (view !== currentView) changeView(view);
+            setRequestedTab(tab ? { tab } : null);
+            if (!tab) {
+              // Po průvodci nenechat v adrese záložku nastavení, kterou si uživatel nevybral.
+              const url = new URL(window.location.href);
+              url.searchParams.delete('tab');
+              window.history.replaceState(window.history.state, '', url.toString());
+            }
+          }}
+        />
       </div>
       </BrandColorProvider>
     </StoreProvider>

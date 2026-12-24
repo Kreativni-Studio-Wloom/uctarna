@@ -629,7 +629,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ storeId }) => {
 
       {/* Period Selection */}
       <div className="bg-white dark:bg-gray-800 rounded-xl shadow-lg border border-gray-200 dark:border-gray-700 p-6">
-        <div className="flex flex-wrap gap-2 mb-4">
+        <div data-tour="uzaverky" className="flex flex-wrap gap-2 mb-4">
           <button
             onClick={() => handlePeriodChange('day')}
             className={`px-3 py-2 sm:px-4 rounded-lg font-medium transition-colors text-sm sm:text-base ${

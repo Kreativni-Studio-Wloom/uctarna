@@ -1269,6 +1269,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
         <button
             onClick={() => setShowMenu(!showMenu)}
             ref={menuButtonRef}
+            data-tour="pos-menu"
             className="w-10 h-10 md:w-auto md:h-10 md:px-3 rounded-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700 active:bg-gray-100 dark:active:bg-gray-600 transition-colors flex items-center justify-center md:gap-2 text-gray-600 dark:text-gray-300 text-xs md:text-sm lg:text-base"
           >
             <svg className="h-4 w-4 md:h-5 md:w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -1573,6 +1574,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
             whileHover={{ scale: 1.02 }}
             whileTap={{ scale: 0.98 }}
             onClick={() => setShowCheckout(true)}
+            data-tour="pos-zaplatit"
             className="w-full bg-gradient-to-r from-brand-500 to-brand-700 text-white py-2.5 md:py-3 px-3 md:px-4 lg:px-6 rounded-lg font-medium hover:from-brand-600 hover:to-brand-800 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 transition-all duration-200 shadow-brand-lg flex items-center justify-center text-xs md:text-sm lg:text-base"
           >
             <CreditCard className="h-3 w-3 md:h-4 md:w-4 lg:h-5 lg:w-5 mr-2 flex-shrink-0" />
@@ -1585,7 +1587,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
         {/* Left Column - Products (na mobilu dole, na desktopu vlevo) */}
         <div className="lg:col-span-2 lg:order-1 space-y-3 md:space-y-4 lg:space-y-6">
           {/* Search */}
-          <div className="relative" ref={searchContainerRef}>
+          <div className="relative" ref={searchContainerRef} data-tour="pos-hledani">
             <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-5 w-5" />
             <input
               type="text"

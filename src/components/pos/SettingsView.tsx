@@ -21,6 +21,7 @@ import {
   Wallet,
   Percent,
   WalletCards,
+  Play,
 } from 'lucide-react';
 import { db } from '@/lib/firebase';
 import { doc, updateDoc, serverTimestamp } from 'firebase/firestore';
@@ -38,9 +39,13 @@ import type { Store } from '@/types';
 interface SettingsViewProps {
   storeId: string;
   onOpenLoyalty?: () => void;
+  /** Záložka vyžádaná zvenku (průvodce). Nový objekt = přepnout. */
+  requestedTab?: { tab: SettingsTabId } | null;
+  onReplayTour?: () => void;
 }
 
-type TabId = 'prodejna' | 'platby' | 'tisk' | 'eet' | 'pokrocile';
+export type SettingsTabId = 'prodejna' | 'platby' | 'tisk' | 'eet' | 'pokrocile';
+type TabId = SettingsTabId;
 
 const TABS: { id: TabId; label: string; icon: React.ElementType }[] = [
   { id: 'prodejna', label: 'Prodejna', icon: StoreIcon },
@@ -106,15 +111,18 @@ function Section({
   icon: Icon,
   title,
   description,
+  tour,
   children,
 }: {
   icon: React.ElementType;
   title: string;
   description?: React.ReactNode;
+  /** Značka pro průvodce (`data-tour`). */
+  tour?: string;
   children: React.ReactNode;
 }) {
   return (
-    <section className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-5 sm:p-6">
+    <section data-tour={tour} className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-5 sm:p-6">
       <div className="flex items-start mb-4">
         <div className="w-10 h-10 shrink-0 bg-brand-50 dark:bg-brand-900/20 rounded-lg flex items-center justify-center mr-4">
           <Icon className="h-5 w-5 text-brand-600 dark:text-brand-400" aria-hidden="true" />
@@ -154,7 +162,7 @@ function ToggleRow({
   );
 }
 
-export const SettingsView: React.FC<SettingsViewProps> = ({ storeId, onOpenLoyalty }) => {
+export const SettingsView: React.FC<SettingsViewProps> = ({ storeId, onOpenLoyalty, requestedTab, onReplayTour }) => {
   const { user } = useAuth();
   const storeDoc = useStore();
   const savedForm = useMemo(() => formFromStore(storeDoc), [storeDoc]);
@@ -218,6 +226,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ storeId, onOpenLoyal
     else url.searchParams.set('tab', next);
     window.history.replaceState(window.history.state, '', url.toString());
   };
+
+  const changeTabRef = useRef(changeTab);
+  changeTabRef.current = changeTab;
+  useEffect(() => {
+    if (requestedTab) changeTabRef.current(requestedTab.tab);
+  }, [requestedTab]);
 
   const handleSave = async () => {
     if (!user) return;
@@ -294,6 +308,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ storeId, onOpenLoyal
           <button
             type="button"
             onClick={onOpenLoyalty}
+            data-tour="vernostni-karty"
             className="flex-1 min-w-fit flex items-center justify-center gap-2 px-3 sm:px-4 py-2 rounded-lg text-sm font-medium whitespace-nowrap text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white transition-colors"
           >
             <WalletCards className="h-4 w-4" aria-hidden="true" />
@@ -330,7 +345,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ storeId, onOpenLoyal
               />
             </Section>
 
-            <Section icon={Building2} title="Údaje na dokladu" description="Tisknou se v hlavičce účtenky a v PDF dokladech.">
+            <Section tour="udaje-dokladu" icon={Building2} title="Údaje na dokladu" description="Tisknou se v hlavičce účtenky a v PDF dokladech.">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="sm:col-span-2">
                   <label htmlFor="companyName" className={labelClass}>
@@ -449,12 +464,24 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ storeId, onOpenLoyal
                 )}
               </div>
             </Section>
+
+            {onReplayTour && (
+              <Section icon={Play} title="Průvodce pokladnou" description="Ukáže prodej, platby, tisk, věrnostní karty i uzávěrky.">
+                <button
+                  type="button"
+                  onClick={onReplayTour}
+                  className="px-4 py-2.5 rounded-lg text-sm font-medium border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
+                >
+                  Přehrát znovu
+                </button>
+              </Section>
+            )}
           </>
         )}
 
         {tab === 'platby' && (
           <>
-            <Section icon={CreditCard} title="Platba kartou">
+            <Section tour="sumup" icon={CreditCard} title="Platba kartou">
               <ToggleRow
                 title="Otevřít SumUp"
                 hint={
@@ -468,7 +495,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ storeId, onOpenLoyal
               />
             </Section>
 
-            <Section icon={QrCode} title="Platba QR kódem" description="Po vyplnění IBAN se v pokladně objeví platba QR kódem.">
+            <Section tour="qr-platba" icon={QrCode} title="Platba QR kódem" description="Po vyplnění IBAN se v pokladně objeví platba QR kódem.">
               <label htmlFor="iban" className={labelClass}>
                 IBAN
               </label>

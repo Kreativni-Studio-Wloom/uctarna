@@ -1,8 +1,10 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
+import dynamic from 'next/dynamic';
+import { useRouter } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
-import { collection, query, where, onSnapshot, addDoc, serverTimestamp, doc, deleteDoc, updateDoc, getDocs, writeBatch, getDoc } from 'firebase/firestore';
+import { collection, query, where, onSnapshot, addDoc, setDoc, serverTimestamp, doc, deleteDoc, updateDoc, getDocs, writeBatch, getDoc } from 'firebase/firestore';
 import { duplicateSaleData, duplicateStoreData } from '@/lib/storeDuplicate';
 import { db } from '@/lib/firebase';
 import { Store } from '@/types';
@@ -15,9 +17,13 @@ import { UserMenu } from './UserMenu';
 import { UserSettingsModal } from './UserSettingsModal';
 import { LegalFooter } from '@/components/legal/LegalFooter';
 import { TermsGate } from '@/components/legal/TermsGate';
+import { hasSeenOnboarding, markOnboardingSeen, startTour } from '@/lib/onboarding';
+
+const FirstStore = dynamic(() => import('@/components/onboarding/FirstStore').then((m) => ({ default: m.FirstStore })));
 
 export const Dashboard: React.FC = () => {
-  const { user, signOutUser } = useAuth();
+  const { user, profileReady } = useAuth();
+  const router = useRouter();
   const [stores, setStores] = useState<Store[]>([]);
   const [loading, setLoading] = useState(true);
   const [showAddStore, setShowAddStore] = useState(false);
@@ -31,6 +37,8 @@ export const Dashboard: React.FC = () => {
   const [storeToDuplicate, setStoreToDuplicate] = useState<Store | null>(null);
   const [duplicating, setDuplicating] = useState(false);
   const [copySalesHistory, setCopySalesHistory] = useState(false);
+  const [openingFirst, setOpeningFirst] = useState(false);
+  const [profileTimeout, setProfileTimeout] = useState(false);
   const userMenuContainerRef = useRef<HTMLDivElement | null>(null);
   const menuButtonRef = useRef<HTMLButtonElement | null>(null);
   const menuDropdownRef = useRef<HTMLDivElement | null>(null);
@@ -135,6 +143,33 @@ export const Dashboard: React.FC = () => {
     } catch (error) {
       console.error('Error adding store:', error);
     }
+  };
+
+  // Bez profilu nevíme, jestli účet průvodce už viděl. Offline se na něj ale nečeká věčně.
+  useEffect(() => {
+    const t = setTimeout(() => setProfileTimeout(true), 3000);
+    return () => clearTimeout(t);
+  }, []);
+
+  /** První prodejna nového účtu: rovnou se otevře, volitelně s průvodcem. Znovu se už nenabídne. */
+  const openFirstStore = (storeName: string, type: 'prodejna' | 'bistro', withTour: boolean) => {
+    if (!user) return;
+    setOpeningFirst(true);
+    const ref = doc(collection(db, 'users', user.uid, 'stores'));
+    // Na potvrzení serverem se nečeká, prodejna se otevře z místních dat i bez internetu.
+    setDoc(ref, {
+      name: storeName,
+      type,
+      companyName: '',
+      ico: '',
+      companyAddress: '',
+      isActive: true,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    }).catch((error) => console.error('Error adding store:', error));
+    markOnboardingSeen(user.uid);
+    if (withTour) startTour(ref.id);
+    router.push(`/store/${ref.id}`);
   };
 
   const handleDeleteSelectedStores = async () => {
@@ -290,9 +325,12 @@ export const Dashboard: React.FC = () => {
     }
   };
 
-  if (loading) {
+  if (loading || (stores.length === 0 && !profileReady && !profileTimeout && !openingFirst)) {
     return <DashboardSkeleton />;
   }
+
+  const showFirstStore =
+    openingFirst || (stores.length === 0 && profileReady && !!user && !hasSeenOnboarding(user));
 
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-gradient-to-br dark:from-gray-900 dark:to-gray-800">
@@ -332,6 +370,7 @@ export const Dashboard: React.FC = () => {
       {/* Main Content */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-8">
         <div className="mb-8">
+          {!showFirstStore && (
           <div className="flex justify-between items-end mb-6 gap-3">
             <div className="min-w-0">
               <h2 className="text-2xl sm:text-3xl font-bold text-gray-900 dark:text-white">
@@ -387,8 +426,11 @@ export const Dashboard: React.FC = () => {
               </div>
             )}
           </div>
+          )}
 
-          {stores.length === 0 ? (
+          {showFirstStore ? (
+            <FirstStore busy={openingFirst} onCreate={openFirstStore} />
+          ) : stores.length === 0 ? (
             <motion.div
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
@@ -446,7 +488,17 @@ export const Dashboard: React.FC = () => {
 
       <AnimatePresence>
         {showUserSettings && (
-          <UserSettingsModal onClose={() => setShowUserSettings(false)} />
+          <UserSettingsModal
+            onClose={() => setShowUserSettings(false)}
+            onReplayTour={
+              stores.length > 0
+                ? () => {
+                    startTour(stores[0].id);
+                    router.push(`/store/${stores[0].id}`);
+                  }
+                : undefined
+            }
+          />
         )}
       </AnimatePresence>
 

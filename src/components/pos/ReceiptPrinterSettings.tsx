@@ -167,7 +167,7 @@ export const ReceiptPrinterSettings: React.FC<{ store: ReceiptStoreData }> = ({ 
           )}
         </div>
 
-        <div className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-700 rounded-lg">
+        <div data-tour="automaticky-tisk" className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-700 rounded-lg">
           <div>
             <div className="text-sm font-medium text-gray-900 dark:text-white mb-1">
               Automatický tisk dokladů

@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Store as StoreIcon, UtensilsCrossed } from 'lucide-react';
 
-const TYPES = [
+export const STORE_TYPES = [
   { id: 'prodejna' as const, label: 'Prodejna', hint: 'Pokladna a doklady', icon: StoreIcon },
   { id: 'bistro' as const, label: 'Bistro', hint: 'Navíc výdej objednávek a jméno zákazníka', icon: UtensilsCrossed },
 ];
@@ -84,7 +84,7 @@ export const AddStoreModal: React.FC<AddStoreModalProps> = ({ onClose, onAdd }) 
                   Typ
                 </label>
                 <div className="grid grid-cols-2 gap-3">
-                  {TYPES.map(({ id, label, hint, icon: Icon }) => (
+                  {STORE_TYPES.map(({ id, label, hint, icon: Icon }) => (
                     <button
                       key={id}
                       type="button"

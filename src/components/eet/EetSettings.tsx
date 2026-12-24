@@ -155,6 +155,7 @@ export const EetSettings: React.FC<EetSettingsProps> = ({ storeId }) => {
 
       <div className="space-y-4">
         <div
+          data-tour="eet"
           className={`flex items-center justify-between gap-4 p-4 rounded-lg border ${
             enabled ? 'bg-green-50 dark:bg-green-900/20 border-green-300 dark:border-green-700' : 'bg-gray-50 dark:bg-gray-700 border-transparent'
           }`}

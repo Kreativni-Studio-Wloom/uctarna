@@ -25,6 +25,8 @@ interface AuthContextType {
   user: User | null;
   firebaseUser: FirebaseUser | null;
   loading: boolean;
+  /** Profil je načtený z databáze (do té doby je `user` jen náhradní z přihlášení). */
+  profileReady: boolean;
   signOutUser: () => Promise<void>;
   rememberAccountSession: (email: string, password: string) => void;
   forgetAccountSession: (email: string) => void;
@@ -80,6 +82,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [user, setUser] = useState<ExtendedUser | null>(null);
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [loading, setLoading] = useState(true);
+  const [profileReady, setProfileReady] = useState(false);
   const [switchableAccounts, setSwitchableAccounts] = useState<SwitchableAccount[]>([]);
   const creatingUserRef = useRef(false);
 
@@ -212,6 +215,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     user,
     firebaseUser,
     loading,
+    profileReady,
     signOutUser,
     rememberAccountSession,
     forgetAccountSession,
@@ -223,6 +227,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     user,
     firebaseUser,
     loading,
+    profileReady,
     signOutUser,
     switchableAccounts,
     updateUserSettings,
@@ -260,6 +265,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setFirebaseUser(nextFirebaseUser);
       unsubscribeUserDoc?.();
       unsubscribeUserDoc = undefined;
+      setProfileReady(false);
 
       if (!nextFirebaseUser?.uid) {
         setUser(null);
@@ -280,6 +286,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           if (snapshot.exists()) {
             const userData = snapshot.data() as User;
             setUser({ ...userData, stores: [] });
+            setProfileReady(true);
             touchStoredSession((nextFirebaseUser.email || '').toLowerCase(), userData.displayName || null);
             return;
           }
