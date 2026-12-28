@@ -4,8 +4,8 @@
   'use strict';
   const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
   if (document.cookie.split(';').some(part => part.trim() === 'uctarna_app=1')) {
-    $('a[href="/?login"]')?.remove();
-    $$('a[href="/?registrace"]').forEach(link => {
+    $('a[href="/?login=1"]')?.remove();
+    $$('a[href="/?registrace=1"]').forEach(link => {
       link.href = 'https://app.uctarna.eu/';
       link.textContent = 'Otevřít pokladnu';
     });

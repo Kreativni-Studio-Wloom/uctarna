@@ -15,7 +15,7 @@ describe('Vstup do Účtárny', () => {
       expect(visit(host, '/', true).get('location')).toBe('https://app.uctarna.eu/')
       expect(visit(host, '/predstaveni', true).get('x-middleware-next')).toBe('1')
     })
-    for (const path of ['/?login', '/?registrace', '/?redirect=%2Fstore%2F123', '/store/123?view=katalog']) {
+    for (const path of ['/?login=1', '/?registrace=1', '/?redirect=%2Fstore%2F123', '/store/123?view=katalog']) {
       it(host + path + ' zachová cíl', () => {
         expect(visit(host, path).get('location')).toBe('https://app.uctarna.eu' + path)
       })
