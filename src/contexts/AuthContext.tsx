@@ -284,6 +284,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
 
     const unsubscribeAuth = onAuthStateChanged(auth, (nextFirebaseUser) => {
+      if (window.location.hostname === 'app.uctarna.eu') {
+        document.cookie = `uctarna_app=1; Domain=uctarna.eu; Path=/; Secure; SameSite=Lax; Max-Age=${nextFirebaseUser ? 31536000 : 0}`;
+      }
       setFirebaseUser(nextFirebaseUser);
       setEmailVerified(!!nextFirebaseUser?.emailVerified);
       unsubscribeUserDoc?.();

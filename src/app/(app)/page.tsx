@@ -1,5 +1,7 @@
 'use client';
 
+import { hasLoginIntent } from '@/lib/site';
+import { useEffect } from 'react';
 import dynamic from 'next/dynamic';
 import { useAuth } from '@/contexts/AuthContext';
 import { VerifyEmail } from '@/components/auth/VerifyEmail';
@@ -14,6 +16,16 @@ const Dashboard = dynamic(
 
 export default function Home() {
   const { user, loading, verificationRequired } = useAuth();
+
+  useEffect(() => {
+    if (loading || location.hostname !== 'app.uctarna.eu') return;
+    const params = new URLSearchParams(location.search);
+    if (user && (params.has('login') || params.has('registrace'))) {
+      window.history.replaceState(window.history.state, '', '/');
+    } else if (!user && !hasLoginIntent(params)) {
+      location.replace('https://uctarna.eu/predstaveni');
+    }
+  }, [loading, user]);
 
   if (loading) {
     return <DashboardSkeleton />;

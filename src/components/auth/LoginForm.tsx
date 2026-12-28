@@ -19,7 +19,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess }) => {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { rememberAccountSession } = useAuth();
-  const [isLogin, setIsLogin] = useState(true);
+  const [isLogin, setIsLogin] = useState(!searchParams.has('registrace'));
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);

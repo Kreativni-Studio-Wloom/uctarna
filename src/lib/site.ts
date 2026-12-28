@@ -10,6 +10,7 @@ export const CANONICAL_SITE_URL = 'https://uctarna.eu'
 export const SITE_HOSTS = [
   'uctarna.eu',
   'www.uctarna.eu',
+  'app.uctarna.eu',
   'uctarna.vercel.app',
 ] as const
 
@@ -35,4 +36,8 @@ export function getCanonicalSiteUrl(): string {
 export function getRequestOrigin(requestUrl: string | URL): string {
   const url = typeof requestUrl === 'string' ? new URL(requestUrl) : requestUrl
   return url.origin
+}
+
+export function hasLoginIntent(params: URLSearchParams): boolean {
+  return ['login', 'registrace', 'redirect', 'email'].some(key => params.has(key))
 }

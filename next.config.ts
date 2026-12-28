@@ -3,7 +3,7 @@ import type { NextConfig } from 'next'
 /** Zákaznické stránky věrnostních karet běží na vlastní doméně, soubory mají pod /vernostni. */
 const CARDS_HOST = 'vernostni.uctarna.eu'
 /** Domény pokladny (regulární výraz pro `has`). */
-const POS_HOSTS = '(www\\.)?uctarna\\.eu|uctarna\\.vercel\\.app'
+const POS_HOSTS = '((?:www|app)\\.)?uctarna\\.eu|uctarna\\.vercel\\.app'
 const LOYALTY_FONTS = ['./public/fonts/loyalty/*.woff']
 
 const nextConfig: NextConfig = {

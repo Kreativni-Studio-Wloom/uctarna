@@ -1,0 +1,65 @@
+.catalog { container-type: inline-size; }
+.catalog table { width: 100%; }
+.catalog td { overflow-wrap: anywhere; }
+.catalog [data-field="name"] { min-width: 12rem; }
+.catalog [data-field="price"] { font-weight: 650; }
+.catalog [data-field="actions"] button { width: 2.75rem; height: 2.75rem; }
+.catalog input, .catalog select { min-height: 44px; }
+.catalog [data-label]::before { display: none; }
+
+@container (width < 68rem) {
+  .catalog table { display: block; }
+  .catalog thead { display: none; }
+  .catalog tbody {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+    gap: .75rem;
+  }
+  .catalog tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-content: start;
+    align-items: center;
+    gap: .5rem;
+    padding: .875rem;
+    border: 1px solid rgb(148 163 184 / .32);
+    border-radius: .875rem;
+  }
+  .catalog td { padding: 0; min-width: 0; white-space: normal; text-align: left; }
+  .catalog [data-field="name"], .catalog td[colspan] {
+    grid-column: 1 / -1;
+    min-width: 0;
+    font-size: 1rem;
+    font-weight: 600;
+  }
+  .catalog td[colspan] { text-align: center; padding: 1rem; font-size: .875rem; }
+  .catalog [data-field="category"] { grid-column: 1 / -1; }
+  .catalog [data-empty="true"] { display: none; }
+  .catalog [data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-size: .75rem;
+    font-weight: 400;
+    opacity: .8;
+    margin-bottom: .125rem;
+  }
+  .catalog [data-field="price"] { font-size: 1.125rem; }
+  .catalog [data-field="margin"] span { white-space: normal; }
+  .catalog [data-field="actions"] {
+    grid-column: 1 / -1;
+    border-top: 1px solid rgb(148 163 184 / .25);
+    margin-top: .25rem;
+    padding-top: .5rem;
+  }
+  .catalog [data-field="actions"] button {
+    width: auto;
+    flex: 1;
+    gap: .375rem;
+    font-weight: 500;
+    background: rgb(148 163 184 / .12);
+    color: inherit;
+  }
+  .catalog [data-field="actions"] button:first-child { background: #7322ae; color: white; }
+  .catalog [data-field="actions"] button::after { content: attr(title); }
+  .catalog input, .catalog select { width: 100%; min-width: 0; text-align: left; font-size: 1rem; }
+}

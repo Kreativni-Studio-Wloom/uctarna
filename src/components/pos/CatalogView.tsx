@@ -1,5 +1,6 @@
 'use client';
 
+import styles from './Catalog.module.css';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { db } from '@/lib/firebase';
@@ -152,7 +153,7 @@ interface LeaderboardCardProps {
 function LeaderboardCard({ title, icon, entries, loading }: LeaderboardCardProps) {
   const medalColors = ['text-amber-500', 'text-gray-400', 'text-orange-500'];
   return (
-    <div className="bg-white dark:bg-gray-800 rounded-xl shadow-lg border border-gray-200 dark:border-gray-700 p-4">
+    <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-4">
       <div className="flex items-center gap-2 mb-3">
         <span className="text-brand-600 dark:text-brand-400">{icon}</span>
         <h3 className="text-sm font-semibold text-gray-900 dark:text-white">{title}</h3>
@@ -248,7 +249,7 @@ function CatalogTable({
 }: CatalogTableProps) {
   const showVat = isVatPayer(vatStore);
   const inputClass =
-    'w-full px-2 py-1.5 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-transparent bg-white dark:bg-gray-700 text-sm text-gray-900 dark:text-white';
+    'w-full px-2 py-1.5 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-transparent bg-white dark:bg-gray-700 text-base md:text-sm text-gray-900 dark:text-white';
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter') onSaveEdit();
@@ -256,10 +257,10 @@ function CatalogTable({
   };
 
   return (
-    <div className="bg-white dark:bg-gray-800 rounded-xl shadow-lg border border-gray-200 dark:border-gray-700 overflow-hidden">
-      <div className="overflow-x-auto">
+    <div className={styles.catalog}>
+      <div className="xl:overflow-x-auto">
         <table className="min-w-full text-sm">
-          <thead>
+          <thead className="bg-gray-50 dark:bg-gray-900">
             <tr className="border-b border-gray-200 dark:border-gray-700">
               <th className="text-left py-3 px-4 font-semibold text-gray-600 dark:text-gray-300">
                 Název
@@ -302,12 +303,13 @@ function CatalogTable({
                 return (
                   <tr
                     key={product.id}
-                    className="border-b border-gray-100 dark:border-gray-700/60 last:border-b-0 hover:bg-gray-50 dark:hover:bg-gray-700/40 transition-colors"
+                    className="bg-white dark:bg-gray-800 border-b border-gray-100 dark:border-gray-700/60 last:border-b-0 hover:bg-gray-50 dark:hover:bg-gray-700/40 transition-colors"
                   >
-                    <td className="py-2.5 px-4 text-gray-900 dark:text-white font-medium">
+                    <td data-field="name" className="py-2.5 px-4 text-gray-900 dark:text-white font-medium">
                       {isEditing ? (
                         <>
                           <input
+                            aria-label="Název"
                             value={editing.name}
                             onChange={(e) => onEditChange({ name: e.target.value })}
                             onKeyDown={handleKeyDown}
@@ -372,7 +374,7 @@ function CatalogTable({
                       )}
                     </td>
                     {showCategory && (
-                      <td className="py-2.5 px-4">
+                      <td data-field="category" data-empty={!product.category} className="py-2.5 px-4">
                         {product.category ? (
                           <span className="inline-block px-2 py-0.5 rounded-full text-xs bg-brand-100 dark:bg-brand-900/40 text-brand-700 dark:text-brand-300">
                             {product.category}
@@ -382,12 +384,13 @@ function CatalogTable({
                         )}
                       </td>
                     )}
-                    <td className="py-2.5 px-4 text-right text-gray-900 dark:text-white whitespace-nowrap">
+                    <td data-field="price" data-label={showVat ? 'Cena vč. DPH' : 'Prodejní cena'} className="py-2.5 px-4 text-right text-gray-900 dark:text-white whitespace-nowrap">
                       {isEditing ? (
                         <input
                           type="number"
                           inputMode="decimal"
                           min={0}
+                          aria-label="Prodejní cena"
                           value={editing.price}
                           onChange={(e) => onEditChange({ price: e.target.value })}
                           onKeyDown={handleKeyDown}
@@ -398,7 +401,7 @@ function CatalogTable({
                       )}
                     </td>
                     {showVat && (
-                      <td className="py-2.5 px-4 text-right text-gray-600 dark:text-gray-300 whitespace-nowrap">
+                      <td data-field="vat" data-label="DPH" className="py-2.5 px-4 text-right text-gray-600 dark:text-gray-300 whitespace-nowrap">
                         {isEditing ? (
                           <select
                             value={editing.vatRate}
@@ -420,12 +423,13 @@ function CatalogTable({
                         )}
                       </td>
                     )}
-                    <td className="py-2.5 px-4 text-right text-gray-600 dark:text-gray-300 whitespace-nowrap">
+                    <td data-field="cost" data-label={showVat ? 'Nákupní bez DPH' : 'Nákupní cena'} className="py-2.5 px-4 text-right text-gray-600 dark:text-gray-300 whitespace-nowrap">
                       {isEditing ? (
                         <input
                           type="number"
                           inputMode="decimal"
                           min={0}
+                          aria-label="Nákupní cena"
                           value={editing.cost}
                           onChange={(e) => onEditChange({ cost: e.target.value })}
                           onKeyDown={handleKeyDown}
@@ -438,14 +442,14 @@ function CatalogTable({
                         <span className="text-gray-400 dark:text-gray-500">—</span>
                       )}
                     </td>
-                    <td className="py-2.5 px-4 text-right whitespace-nowrap">
+                    <td data-field="margin" data-label="Marže" className="py-2.5 px-4 text-right whitespace-nowrap">
                       <MarginCell
                         price={product.price}
                         cost={product.cost}
                         vatRate={showVat ? productVatRate(product, vatStore) : null}
                       />
                     </td>
-                    <td className="py-2.5 px-4">
+                    <td data-field="actions" className="py-2.5 px-4">
                       <div className="flex items-center justify-end gap-1">
                         {isEditing ? (
                           <>
@@ -509,6 +513,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
   const [allProducts, setAllProducts] = useState<Product[]>([]);
   const [productsLoading, setProductsLoading] = useState(true);
 
+  const [showStats, setShowStats] = useState(false);
   const [sales, setSales] = useState<SaleForStats[]>([]);
   const [salesLoading, setSalesLoading] = useState(true);
 
@@ -556,7 +561,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
 
   // Prodeje pro žebříčky – posledních 30 dní (pokrývá i 7denní okno)
   useEffect(() => {
-    if (!user || !storeId) return;
+    if (!showStats || activeTab !== 'products' || !user || !storeId) return;
     setSalesLoading(true);
     const now = new Date();
     const since = startOfLastNDays(now, 30);
@@ -578,7 +583,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
       setSalesLoading(false);
     });
     return unsubscribe;
-  }, [user, storeId]);
+  }, [user, storeId, showStats, activeTab]);
 
   const mainProducts = useMemo(() => allProducts.filter((p) => !p.isExtra), [allProducts]);
   const extras = useMemo(() => allProducts.filter((p) => p.isExtra), [allProducts]);
@@ -638,7 +643,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
   const [scanTarget, setScanTarget] = useState<'edit' | null>(null);
 
   const saveEdit = async () => {
-    if (!user || !storeId || !editing || !editing.name.trim()) return;
+    if (saving || !user || !storeId || !editing || !editing.name.trim()) return;
     const eanCheck = validateProductBarcode(editing.ean);
     if (!eanCheck.ok) {
       setEditing({ ...editing, eanError: eanCheck.error });
@@ -714,15 +719,15 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
   };
 
   const searchInputClass =
-    'w-full pl-10 pr-4 py-2.5 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-transparent bg-white dark:bg-gray-700 text-sm text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500';
+    'w-full pl-10 pr-4 py-2.5 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-transparent bg-white dark:bg-gray-700 text-base md:text-sm text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500';
 
   const selectClass =
-    'px-3 py-2.5 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-transparent bg-white dark:bg-gray-700 text-sm text-gray-900 dark:text-white';
+    'px-3 py-2.5 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-transparent bg-white dark:bg-gray-700 text-base md:text-sm text-gray-900 dark:text-white';
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-3">
       {/* Taby Produkty / Extras */}
-      <div className="bg-white dark:bg-gray-800 rounded-xl shadow-lg border border-gray-200 dark:border-gray-700 overflow-hidden">
+      <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 overflow-hidden">
         <div className="flex">
           {(
             [
@@ -736,7 +741,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
                 setActiveTab(tab.id);
                 setEditing(null);
               }}
-              className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-6 py-3.5 text-sm font-medium border-b-2 transition-colors ${
+              className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-2 sm:px-6 py-3.5 text-sm font-medium border-b-2 transition-colors ${
                 activeTab === tab.id
                   ? 'border-brand-500 text-brand-600 dark:text-brand-400 bg-brand-50/50 dark:bg-brand-900/10'
                   : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300'
@@ -758,52 +763,22 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
           transition={{ duration: 0.15 }}
         >
           {activeTab === 'products' ? (
-            <div className="space-y-6">
-              {/* Žebříčky */}
-              <section>
-                <div className="flex items-center gap-2 mb-3">
-                  <Trophy className="h-5 w-5 text-brand-600 dark:text-brand-400" />
-                  <h2 className="text-base font-semibold text-gray-900 dark:text-white">
-                    Nejprodávanější produkty
-                  </h2>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  <LeaderboardCard
-                    title="Top Dnes"
-                    icon={<Calendar className="h-4 w-4" />}
-                    entries={leaderboards.day}
-                    loading={salesLoading}
-                  />
-                  <LeaderboardCard
-                    title="Top Posledních 7 dní"
-                    icon={<CalendarDays className="h-4 w-4" />}
-                    entries={leaderboards.last7Days}
-                    loading={salesLoading}
-                  />
-                  <LeaderboardCard
-                    title="Top Posledních 30 dní"
-                    icon={<CalendarRange className="h-4 w-4" />}
-                    entries={leaderboards.last30Days}
-                    loading={salesLoading}
-                  />
-                </div>
-              </section>
-
+            <div className="space-y-3">
               {/* Ovládání */}
-              <div className="flex flex-col sm:flex-row gap-3">
-                <div className="relative flex-1">
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 md:flex">
+                <div className="relative col-span-2 min-w-0 flex-1">
                   <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400 dark:text-gray-500" />
                   <input
                     value={productSearch}
                     onChange={(e) => setProductSearch(e.target.value)}
-                    placeholder="Hledat produkt…"
+                    type="search" aria-label="Hledat produkt" placeholder="Název nebo EAN…"
                     className={searchInputClass}
                   />
                 </div>
                 <select
                   value={categoryFilter}
                   onChange={(e) => setCategoryFilter(e.target.value)}
-                  className={`${selectClass} sm:w-56`}
+                  aria-label="Kategorie" className={`${selectClass} min-w-0 md:w-52`}
                 >
                   <option value="">Všechny kategorie</option>
                   {categories.map((category) => (
@@ -815,12 +790,45 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
                 <button
                   data-tour="novy-produkt"
                   onClick={() => setAddModal('product')}
-                  className="flex items-center justify-center gap-2 px-4 py-2.5 bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium rounded-lg transition-colors whitespace-nowrap"
+                  className="flex items-center justify-center gap-2 px-2 sm:px-4 min-h-11 py-2.5 bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium rounded-lg transition-colors whitespace-nowrap"
                 >
                   <Plus className="h-4 w-4" />
                   Nový produkt
                 </button>
               </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-gray-600 dark:text-gray-300">
+                <span>Produktů: {filteredProducts.length} / {mainProducts.length}</span>
+                {(productSearch || categoryFilter) && (
+                  <button className="min-h-11 underline" onClick={() => { setProductSearch(''); setCategoryFilter(''); }}>Zrušit filtry</button>
+                )}
+                <button aria-expanded={showStats} onClick={() => setShowStats(!showStats)}
+                  className="flex min-h-11 items-center gap-2 font-medium text-brand-700 dark:text-brand-300">
+                  <Trophy className="h-4 w-4" /> {showStats ? 'Skrýt žebříčky' : 'Nejprodávanější'}
+                </button>
+              </div>
+              {showStats && (
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <LeaderboardCard
+                    title="Dnes"
+                    icon={<Calendar className="h-4 w-4" />}
+                    entries={leaderboards.day}
+                    loading={salesLoading}
+                  />
+                  <LeaderboardCard
+                    title="Posledních 7 dní"
+                    icon={<CalendarDays className="h-4 w-4" />}
+                    entries={leaderboards.last7Days}
+                    loading={salesLoading}
+                  />
+                  <LeaderboardCard
+                    title="Posledních 30 dní"
+                    icon={<CalendarRange className="h-4 w-4" />}
+                    entries={leaderboards.last30Days}
+                    loading={salesLoading}
+                  />
+                </div>
+              )}
 
               {/* Tabulka produktů */}
               {productsLoading ? (
@@ -853,20 +861,19 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
                         }
                   />
                   <p className="text-xs text-gray-500 dark:text-gray-400 mt-2">
-                    {filteredProducts.length} z {mainProducts.length} produktů
-                    {vatPayer && ' · Ceny jsou včetně DPH, marže ze základu bez DPH. * = výchozí sazba prodejny (Nastavení).'}
+                    {vatPayer && ' Ceny jsou včetně DPH, marže ze základu bez DPH. * = výchozí sazba prodejny (Nastavení).'}
                   </p>
                 </>
               )}
             </div>
           ) : (
-            <div className="space-y-6">
+            <div className="space-y-3">
               {/* Ovládání extras */}
-              <div className="flex flex-col sm:flex-row gap-3">
-                <div className="relative flex-1">
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <div className="relative min-w-0 flex-1">
                   <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400 dark:text-gray-500" />
                   <input
-                    value={extrasSearch}
+                    type="search" aria-label="Hledat extras" value={extrasSearch}
                     onChange={(e) => setExtrasSearch(e.target.value)}
                     placeholder="Hledat extra…"
                     className={searchInputClass}
@@ -874,7 +881,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
                 </div>
                 <button
                   onClick={() => setAddModal('extra')}
-                  className="flex items-center justify-center gap-2 px-4 py-2.5 bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium rounded-lg transition-colors whitespace-nowrap"
+                  className="flex items-center justify-center gap-2 px-2 sm:px-4 min-h-11 py-2.5 bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium rounded-lg transition-colors whitespace-nowrap"
                 >
                   <Plus className="h-4 w-4" />
                   Nové extra
@@ -908,7 +915,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
                   />
                   <p className="text-xs text-gray-500 dark:text-gray-400 mt-2">
                     {filteredExtras.length} z {extras.length} extras
-                    {vatPayer && ' · Ceny jsou včetně DPH, marže ze základu bez DPH. * = výchozí sazba prodejny (Nastavení).'}
+                    {vatPayer && ' Ceny jsou včetně DPH, marže ze základu bez DPH. * = výchozí sazba prodejny (Nastavení).'}
                   </p>
                 </>
               )}

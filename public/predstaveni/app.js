@@ -3,6 +3,13 @@
 (() => {
   'use strict';
   const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  if (document.cookie.split(';').some(part => part.trim() === 'uctarna_app=1')) {
+    $('a[href="/?login"]')?.remove();
+    $$('a[href="/?registrace"]').forEach(link => {
+      link.href = 'https://app.uctarna.eu/';
+      link.textContent = 'Otevřít pokladnu';
+    });
+  }
   const film = $('.film'), stage = $('.stage'), safe = $('.safe'), cam = $('#cam');
   if (!film || !stage) return;
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
