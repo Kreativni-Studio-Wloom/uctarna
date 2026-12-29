@@ -59,7 +59,7 @@
     background: rgb(148 163 184 / .12);
     color: inherit;
   }
-  .catalog [data-field="actions"] button:first-child { background: #7322ae; color: white; }
+  .catalog [data-field="actions"] button:first-child { background: rgb(var(--brand-600)); color: white; }
   .catalog [data-field="actions"] button::after { content: attr(title); }
   .catalog input, .catalog select { width: 100%; min-width: 0; text-align: left; font-size: 1rem; }
 }
