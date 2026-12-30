@@ -412,4 +412,18 @@ describe('QuickSaleKeypad renderování (plátce / neplátce / vratka)', () => {
     expect(html).toContain('Rychlá vratka · volná částka');
     expect(html).toContain('Přidat vratku a vyplatit');
   });
+
+  it('při neprázdném košíku zpřesní popisek přímého tlačítka platby', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(QuickSaleKeypad, {
+        store: { vatPayer: false },
+        isReturnMode: false,
+        cartItemCount: 2,
+        keyboardEnabled: false,
+        onAdd: noop,
+        onAddAndCheckout: noop,
+      })
+    );
+    expect(html).toContain('Přidat a zaplatit košík');
+  });
 });

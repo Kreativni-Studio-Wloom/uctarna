@@ -69,6 +69,13 @@
   ],
   "fieldOverrides": [
     {
+      "collectionGroup": "sales",
+      "fieldPath": "catalogSyncPending",
+      "indexes": [
+        { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }
+      ]
+    },
+    {
       "collectionGroup": "stores",
       "fieldPath": "eet.enabled",
       "indexes": [

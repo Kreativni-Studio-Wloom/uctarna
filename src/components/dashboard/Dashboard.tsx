@@ -39,7 +39,7 @@ export const Dashboard: React.FC = () => {
   const [showAddStore, setShowAddStore] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [switchEmail, setSwitchEmail] = useState<string | null>(null);
-  const [showUserSettings, setShowUserSettings] = useState(false);
+  const [userSettingsTab, setUserSettingsTab] = useState<number | null>(null);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
   const [selectedStores, setSelectedStores] = useState<string[]>([]);
@@ -425,7 +425,8 @@ export const Dashboard: React.FC = () => {
                   <UserMenu
                     onClose={() => setShowUserMenu(false)}
                     onSwitch={setSwitchEmail}
-                    onOpenSettings={() => setShowUserSettings(true)}
+                    onOpenSettings={() => setUserSettingsTab(0)}
+                    onOpenBilling={() => setUserSettingsTab(4)}
                   />
                 )}
               </div>
@@ -620,9 +621,10 @@ export const Dashboard: React.FC = () => {
       </AnimatePresence>
 
       <AnimatePresence>
-        {showUserSettings && (
+        {userSettingsTab !== null && (
           <UserSettingsModal
-            onClose={() => setShowUserSettings(false)}
+            initialTab={userSettingsTab}
+            onClose={() => setUserSettingsTab(null)}
             onReplayTour={
               stores.length > 0
                 ? () => {

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Users,
   UserPlus,
@@ -20,19 +20,21 @@ import {
 import {
   ASSIGNABLE_PRESETS,
   PERMISSION_GROUPS,
-  PERMISSION_META,
   PRESET_META,
   ROLE_LABELS,
   clonePresetPermissions,
   detectPreset,
   enabledPermissionLabels,
   hasAnyPermission,
+  togglePermission,
+  visiblePermissionMeta,
   type AssignablePreset,
-  type StorePermissionKey,
   type StorePermissions,
+  type StoreType,
 } from '@/lib/employees/permissions';
 import type { StoreInviteRecord, StoreMemberRecord } from '@/lib/employees/types';
 import {
+  EmployeeApiError,
   cancelInviteRequest,
   fetchStoreStaff,
   resendInviteRequest,
@@ -40,10 +42,14 @@ import {
   sendStoreInvite,
   updateMemberRequest,
 } from '@/lib/employees/client';
+import { useAuth } from '@/contexts/AuthContext';
+import { VerifyEmail } from '@/components/auth/VerifyEmail';
 import { Switch } from '@/components/eet/Switch';
 
 interface EmployeesSettingsProps {
   storeId: string;
+  storeName?: string;
+  storeType?: StoreType;
 }
 
 const inputClass =
@@ -63,27 +69,21 @@ function formatDate(iso: string | null): string {
 function PermissionMatrix({
   permissions,
   onChange,
+  storeType,
   disabled,
 }: {
   permissions: StorePermissions;
   onChange: (next: StorePermissions) => void;
+  storeType?: StoreType;
   disabled?: boolean;
 }) {
-  const toggle = (key: StorePermissionKey, val: boolean) => {
-    const next = { ...permissions, [key]: val };
-    // Správa katalogu automaticky zapíná i jeho zobrazení
-    if (key === 'catalogManage' && val) next.catalogView = true;
-    if (key === 'catalogDelete' && val) next.catalogManage = next.catalogView = true;
-    if (key === 'catalogManage' && !val) next.catalogDelete = false;
-    if (key === 'reportsClose' && val) next.reportsView = true;
-    if (key === 'reportsView' && !val) next.reportsClose = false;
-    onChange(next);
-  };
+  const visibleItems = visiblePermissionMeta(storeType);
 
   return (
     <div className="space-y-4">
       {PERMISSION_GROUPS.map((group) => {
-        const items = PERMISSION_META.filter((m) => m.group === group.id);
+        const items = visibleItems.filter((m) => m.group === group.id);
+        if (items.length === 0) return null;
         return (
           <div key={group.id} className="space-y-2">
             <h4 className="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
@@ -105,7 +105,7 @@ function PermissionMatrix({
                   </div>
                   <Switch
                     checked={permissions[item.key]}
-                    onChange={(v) => toggle(item.key, v)}
+                    onChange={(v) => onChange(togglePermission(permissions, item.key, v))}
                     disabled={disabled}
                     label={item.label}
                   />
@@ -122,13 +122,15 @@ function PermissionMatrix({
 function PresetPicker({
   permissions,
   onSelectPreset,
+  storeType,
   disabled,
 }: {
   permissions: StorePermissions;
   onSelectPreset: (preset: AssignablePreset) => void;
+  storeType?: StoreType;
   disabled?: boolean;
 }) {
-  const detected = detectPreset(permissions);
+  const detected = detectPreset(permissions, { storeType });
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between">
@@ -177,7 +179,12 @@ function PresetPicker({
   );
 }
 
-export const EmployeesSettings: React.FC<EmployeesSettingsProps> = ({ storeId }) => {
+export const EmployeesSettings: React.FC<EmployeesSettingsProps> = ({
+  storeId,
+  storeName,
+  storeType,
+}) => {
+  const { emailVerified } = useAuth();
   const [members, setMembers] = useState<StoreMemberRecord[]>([]);
   const [revokedMembers, setRevokedMembers] = useState<StoreMemberRecord[]>([]);
   const [invites, setInvites] = useState<StoreInviteRecord[]>([]);
@@ -191,12 +198,15 @@ export const EmployeesSettings: React.FC<EmployeesSettingsProps> = ({ storeId })
   const [showGranular, setShowGranular] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
+  const [showVerifyModal, setShowVerifyModal] = useState(false);
   const [lastCreatedLink, setLastCreatedLink] = useState<{
     email: string;
     url: string;
     emailSent: boolean;
   } | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
+  const linkCardRef = useRef<HTMLDivElement | null>(null);
+  const linkInputRef = useRef<HTMLInputElement | null>(null);
 
   // Editace existujícího zaměstnance
   const [editingUid, setEditingUid] = useState<string | null>(null);
@@ -204,12 +214,25 @@ export const EmployeesSettings: React.FC<EmployeesSettingsProps> = ({ storeId })
   const [editNote, setEditNote] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
   const [editError, setEditError] = useState('');
+  const [saveSuccess, setSaveSuccess] = useState('');
 
   // Potvrzení odebrání a akce u pozvánek
   const [confirmRevokeUid, setConfirmRevokeUid] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [actionError, setActionError] = useState('');
   const [showRevoked, setShowRevoked] = useState(false);
+
+  const visibleCount = visiblePermissionMeta(storeType).length;
+
+  useEffect(() => {
+    setLastCreatedLink(null);
+    setEditingUid(null);
+    setEditPermissions(null);
+    setConfirmRevokeUid(null);
+    setFormError('');
+    setActionError('');
+    setSaveSuccess('');
+  }, [storeId]);
 
   const load = useCallback(async () => {
     setLoadError('');
@@ -238,14 +261,14 @@ export const EmployeesSettings: React.FC<EmployeesSettingsProps> = ({ storeId })
       setFormError('Zadejte e-mail zaměstnance.');
       return;
     }
-    if (!hasAnyPermission(permissions)) {
+    if (!hasAnyPermission(permissions, { storeType })) {
       setFormError('Vyberte alespoň jedno oprávnění.');
       return;
     }
 
     setSubmitting(true);
     try {
-      const detected = detectPreset(permissions);
+      const detected = detectPreset(permissions, { storeType });
       const res = await sendStoreInvite({
         storeId,
         email: trimmed,
@@ -259,6 +282,9 @@ export const EmployeesSettings: React.FC<EmployeesSettingsProps> = ({ storeId })
       setNote('');
       await load();
     } catch (err) {
+      if (err instanceof EmployeeApiError && err.code === 'email_unverified') {
+        setShowVerifyModal(true);
+      }
       setFormError(err instanceof Error ? err.message : 'Pozvánku se nepodařilo odeslat.');
     } finally {
       setSubmitting(false);
@@ -267,12 +293,21 @@ export const EmployeesSettings: React.FC<EmployeesSettingsProps> = ({ storeId })
 
   const copyInviteUrl = async () => {
     if (!lastCreatedLink) return;
+    let copied = false;
     try {
       await navigator.clipboard.writeText(lastCreatedLink.url);
+      copied = true;
+    } catch {
+      const input = linkInputRef.current;
+      if (input) {
+        input.focus();
+        input.select();
+        copied = document.execCommand('copy');
+      }
+    }
+    if (copied) {
       setCopiedLink(true);
       setTimeout(() => setCopiedLink(false), 2500);
-    } catch {
-      // Clipboard nemusí být dostupný bez HTTPS
     }
   };
 
@@ -281,19 +316,21 @@ export const EmployeesSettings: React.FC<EmployeesSettingsProps> = ({ storeId })
     setEditPermissions({ ...member.permissions });
     setEditNote(member.note ?? '');
     setEditError('');
+    setSaveSuccess('');
     setConfirmRevokeUid(null);
   };
 
   const saveEditMember = async () => {
     if (!editingUid || !editPermissions) return;
-    if (!hasAnyPermission(editPermissions)) {
+    if (!hasAnyPermission(editPermissions, { storeType })) {
       setEditError('Zaměstnanec musí mít alespoň jedno oprávnění. Pokud chcete přístup odebrat, použijte tlačítko Odebrat přístup.');
       return;
     }
     setSavingEdit(true);
     setEditError('');
     try {
-      const detected = detectPreset(editPermissions);
+      const targetMember = members.find((m) => m.uid === editingUid);
+      const detected = detectPreset(editPermissions, { storeType });
       await updateMemberRequest(editingUid, {
         storeId,
         preset: detected === 'custom' ? undefined : detected,
@@ -302,6 +339,7 @@ export const EmployeesSettings: React.FC<EmployeesSettingsProps> = ({ storeId })
       });
       setEditingUid(null);
       setEditPermissions(null);
+      setSaveSuccess(`Oprávnění pro ${targetMember?.displayName || targetMember?.email || 'zaměstnance'} byla uložena.`);
       await load();
     } catch (err) {
       setEditError(err instanceof Error ? err.message : 'Změny se nepodařilo uložit.');
@@ -333,6 +371,9 @@ export const EmployeesSettings: React.FC<EmployeesSettingsProps> = ({ storeId })
       setLastCreatedLink({ email: res.invite.email, url: res.inviteUrl, emailSent: res.emailSent });
       setCopiedLink(false);
       await load();
+      requestAnimationFrame(() => {
+        linkCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Pozvánku se nepodařilo znovu odeslat.');
     } finally {
@@ -357,7 +398,7 @@ export const EmployeesSettings: React.FC<EmployeesSettingsProps> = ({ storeId })
     setEmail(member.email);
     setNote(member.note ?? '');
     setPermissions({ ...member.permissions });
-    setShowGranular(detectPreset(member.permissions) === 'custom');
+    setShowGranular(detectPreset(member.permissions, { storeType }) === 'custom');
     setFormError('');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -372,13 +413,26 @@ export const EmployeesSettings: React.FC<EmployeesSettingsProps> = ({ storeId })
           </div>
           <div className="min-w-0">
             <h3 className="text-base font-semibold text-gray-900 dark:text-white">
-              Pozvat zaměstnance do této prodejny
+              {storeName ? `Pozvat zaměstnance do prodejny „${storeName}“` : 'Pozvat zaměstnance do této prodejny'}
             </h3>
             <p className="text-sm text-gray-600 dark:text-gray-400 mt-0.5">
               Pozvánka platí jen pro tuto prodejnu a vybraná oprávnění. Zaměstnanec nepotřebuje vlastní předplatné.
             </p>
           </div>
         </div>
+
+        {!emailVerified && (
+          <div className="mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 text-sm text-amber-900 dark:text-amber-200">
+            <span>Pro odeslání pozvánky zaměstnancům nejprve ověřte svůj e-mail.</span>
+            <button
+              type="button"
+              onClick={() => setShowVerifyModal(true)}
+              className="px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-medium shrink-0 self-start sm:self-auto"
+            >
+              Ověřit e-mail
+            </button>
+          </div>
+        )}
 
         <form onSubmit={handleInviteSubmit} className="space-y-5">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -420,6 +474,7 @@ export const EmployeesSettings: React.FC<EmployeesSettingsProps> = ({ storeId })
           <PresetPicker
             permissions={permissions}
             onSelectPreset={(p) => setPermissions(clonePresetPermissions(p))}
+            storeType={storeType}
             disabled={submitting}
           />
 
@@ -432,7 +487,7 @@ export const EmployeesSettings: React.FC<EmployeesSettingsProps> = ({ storeId })
             >
               <span className="inline-flex items-center gap-2">
                 <Sliders className="h-4 w-4 text-brand-600 dark:text-brand-400" />
-                Podrobná oprávnění ({enabledPermissionLabels(permissions).length} z {PERMISSION_META.length})
+                Podrobná oprávnění ({enabledPermissionLabels(permissions, { storeType }).length} z {visibleCount})
               </span>
               {showGranular ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
             </button>
@@ -441,6 +496,7 @@ export const EmployeesSettings: React.FC<EmployeesSettingsProps> = ({ storeId })
                 <PermissionMatrix
                   permissions={permissions}
                   onChange={setPermissions}
+                  storeType={storeType}
                   disabled={submitting}
                 />
               </div>
@@ -467,7 +523,10 @@ export const EmployeesSettings: React.FC<EmployeesSettingsProps> = ({ storeId })
         </form>
 
         {lastCreatedLink && (
-          <div className="mt-5 p-4 rounded-xl bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 space-y-2.5">
+          <div
+            ref={linkCardRef}
+            className="mt-5 p-4 rounded-xl bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 space-y-2.5"
+          >
             <div className="flex items-start justify-between gap-3">
               <div className="text-sm text-green-900 dark:text-green-100">
                 <strong>
@@ -489,6 +548,7 @@ export const EmployeesSettings: React.FC<EmployeesSettingsProps> = ({ storeId })
             </div>
             <div className="flex flex-col sm:flex-row gap-2">
               <input
+                ref={linkInputRef}
                 type="text"
                 readOnly
                 value={lastCreatedLink.url}
@@ -513,6 +573,22 @@ export const EmployeesSettings: React.FC<EmployeesSettingsProps> = ({ storeId })
         <div role="alert" className="flex items-start gap-2 p-3.5 rounded-xl bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-sm text-red-700 dark:text-red-300">
           <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
           <span>{actionError}</span>
+        </div>
+      )}
+
+      {saveSuccess && (
+        <div role="status" className="flex items-center justify-between gap-2 p-3.5 rounded-xl bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 text-sm text-green-800 dark:text-green-200">
+          <span className="inline-flex items-center gap-2">
+            <Check className="h-4 w-4 shrink-0" />
+            {saveSuccess}
+          </span>
+          <button
+            type="button"
+            onClick={() => setSaveSuccess('')}
+            className="text-xs text-green-700 dark:text-green-300 hover:underline shrink-0"
+          >
+            Skrýt
+          </button>
         </div>
       )}
 
@@ -564,7 +640,7 @@ export const EmployeesSettings: React.FC<EmployeesSettingsProps> = ({ storeId })
             {members.map((member) => {
               const isEditing = editingUid === member.uid && editPermissions !== null;
               const isConfirmingRevoke = confirmRevokeUid === member.uid;
-              const permLabels = enabledPermissionLabels(member.permissions);
+              const permLabels = enabledPermissionLabels(member.permissions, { storeType });
 
               return (
                 <div
@@ -660,11 +736,13 @@ export const EmployeesSettings: React.FC<EmployeesSettingsProps> = ({ storeId })
                       <PresetPicker
                         permissions={editPermissions}
                         onSelectPreset={(p) => setEditPermissions(clonePresetPermissions(p))}
+                        storeType={storeType}
                         disabled={savingEdit}
                       />
                       <PermissionMatrix
                         permissions={editPermissions}
                         onChange={setEditPermissions}
+                        storeType={storeType}
                         disabled={savingEdit}
                       />
                       {editError && (
@@ -736,6 +814,9 @@ export const EmployeesSettings: React.FC<EmployeesSettingsProps> = ({ storeId })
                   </div>
                   <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
                     Platí do {formatDate(inv.expiresAt)}
+                  </p>
+                  <p className="text-xs text-gray-600 dark:text-gray-300 mt-1 line-clamp-2">
+                    {enabledPermissionLabels(inv.permissions, { storeType }).join(' · ')}
                   </p>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
@@ -809,6 +890,15 @@ export const EmployeesSettings: React.FC<EmployeesSettingsProps> = ({ storeId })
             </div>
           )}
         </section>
+      )}
+      {showVerifyModal && (
+        <VerifyEmail
+          onClose={() => setShowVerifyModal(false)}
+          onVerified={() => {
+            setShowVerifyModal(false);
+            setFormError('');
+          }}
+        />
       )}
     </div>
   );

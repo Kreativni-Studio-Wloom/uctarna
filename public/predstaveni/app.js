@@ -24,8 +24,13 @@
   };
   let selectedPlan = 'year';
   try {
-    const saved = localStorage.getItem('billingPlan');
-    if (saved === 'month' || saved === 'year') selectedPlan = saved;
+    const urlPlan = new URLSearchParams(location.search).get('plan');
+    if (urlPlan === 'month' || urlPlan === 'year') {
+      selectedPlan = urlPlan;
+    } else {
+      const saved = localStorage.getItem('billingPlan');
+      if (saved === 'month' || saved === 'year') selectedPlan = saved;
+    }
   } catch {}
   const savePlan = (plan) => {
     try { localStorage.setItem('billingPlan', plan); } catch {}

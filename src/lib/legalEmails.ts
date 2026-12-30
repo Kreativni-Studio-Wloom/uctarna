@@ -66,7 +66,7 @@ export function welcomeEmail(p: { ico: string; companyName: string | null; accep
 <p>děkujeme za registraci do pokladní aplikace <strong>Účtárna</strong>. Účet je založen pro podnikatele ${esc(who)}.</p>
 <p>Dne ${esc(when)} jste odsouhlasili <strong>Podmínky užívání služby ve verzi ${TERMS_VERSION}</strong> včetně Zpracovatelské smlouvy. Znění, které pro vás platí, najdete zde:</p>
 ${docLinksHtml()}
-<p>Svá data si můžete kdykoli stáhnout nebo účet smazat v aplikaci v nabídce účtu → Nastavení uživatele.</p>
+<p>Svá data si můžete kdykoli stáhnout nebo účet smazat v aplikaci v nabídce účtu → Nastavení účtu.</p>
 <p>S pozdravem<br>${esc(OPERATOR.name)}, Účtárna</p>`
     ),
     text: `Dobrý den,
@@ -76,7 +76,7 @@ děkujeme za registraci do pokladní aplikace Účtárna. Účet je založen pro
 Dne ${when} jste odsouhlasili Podmínky užívání služby ve verzi ${TERMS_VERSION} včetně Zpracovatelské smlouvy:
 ${docLinksText()}
 
-Svá data si můžete kdykoli stáhnout nebo účet smazat v aplikaci v nabídce účtu → Nastavení uživatele.
+Svá data si můžete kdykoli stáhnout nebo účet smazat v aplikaci v nabídce účtu → Nastavení účtu.
 
 S pozdravem
 ${OPERATOR.name}, Účtárna`,
@@ -107,14 +107,14 @@ export function inactivityWarningEmail(p: { deleteOn: Date }) {
     html: wrap(
       `<p>Dobrý den,</p>
 <p>k vašemu účtu v pokladní aplikaci <strong>Účtárna</strong> se nikdo nepřihlásil ${RETENTION_YEARS} let. Podle čl. 3.6 Podmínek užívání ho <strong>${esc(date)}</strong> i se všemi daty smažeme.</p>
-<p>Pokud chcete účet zachovat, stačí se do té doby <a href="${OPERATOR.web}" style="color:#7e22ce">přihlásit</a>. Pokud ho nepotřebujete, nemusíte nic dělat. Před smazáním si můžete data stáhnout v nabídce účtu → Nastavení uživatele → Stáhnout moje data.</p>
+<p>Pokud chcete účet zachovat, stačí se do té doby <a href="${OPERATOR.web}" style="color:#7e22ce">přihlásit</a>. Pokud ho nepotřebujete, nemusíte nic dělat. Před smazáním si můžete data stáhnout v nabídce účtu → Nastavení účtu → Data → Stáhnout moje data.</p>
 <p>S pozdravem<br>${esc(OPERATOR.name)}, Účtárna</p>`
     ),
     text: `Dobrý den,
 
 k vašemu účtu v pokladní aplikaci Účtárna se nikdo nepřihlásil ${RETENTION_YEARS} let. Podle čl. 3.6 Podmínek užívání ho ${date} i se všemi daty smažeme.
 
-Pokud chcete účet zachovat, stačí se do té doby přihlásit na ${OPERATOR.web}. Před smazáním si můžete data stáhnout v nabídce účtu → Nastavení uživatele → Stáhnout moje data.
+Pokud chcete účet zachovat, stačí se do té doby přihlásit na ${OPERATOR.web}. Před smazáním si můžete data stáhnout v nabídce účtu → Nastavení účtu → Data → Stáhnout moje data.
 
 S pozdravem
 ${OPERATOR.name}, Účtárna`,

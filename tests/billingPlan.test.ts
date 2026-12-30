@@ -4,6 +4,10 @@ import {
   BILLING_PLAN_STORAGE_KEY,
   DEFAULT_BILLING_PLAN,
   TRIAL_DAYS,
+  canChooseBillingPlan,
+  describeBillingState,
+  isBillingActive,
+  isTrialEligible,
   parseBillingPlan,
   readSavedBillingPlan,
   resolveInitialBillingPlan,
@@ -79,5 +83,73 @@ describe('billingPlan', () => {
     expect(resolveInitialBillingPlan(null)).toBe('month');
     expect(resolveInitialBillingPlan('year')).toBe('year');
     expect(resolveInitialBillingPlan('invalid')).toBe('month');
+  });
+
+  it('správně vyhodnocuje aktivitu, výběr tarifu a nárok na zkoušku', () => {
+    const now = Date.UTC(2027, 0, 10, 12, 0, 0);
+    const future = now + 7 * 86_400_000;
+    const past = now - 60_000;
+
+    expect(isBillingActive(null, now)).toBe(false);
+    expect(canChooseBillingPlan(null)).toBe(true);
+    expect(isTrialEligible(null)).toBe(true);
+
+    expect(isBillingActive({ status: 'trialing', until: future, canceling: false, yearly: true, used: true }, now)).toBe(true);
+    expect(isBillingActive({ status: 'active', until: future, canceling: false, yearly: false, used: true }, now)).toBe(true);
+    expect(isBillingActive({ status: 'active', until: past, canceling: false, yearly: false, used: true }, now)).toBe(false);
+    expect(isBillingActive({ status: 'past_due', until: future, canceling: false, yearly: false, used: true }, now)).toBe(false);
+
+    expect(canChooseBillingPlan({ status: 'canceled', until: past, canceling: false, yearly: false, used: true })).toBe(true);
+    expect(isTrialEligible({ status: 'canceled', until: past, canceling: false, yearly: false, used: true })).toBe(false);
+    expect(canChooseBillingPlan({ status: 'past_due', until: past, canceling: false, yearly: false, used: true })).toBe(false);
+  });
+
+  it('popisuje české stavy zkušebního období, aktivního předplatného, zrušení i neúspěšné platby', () => {
+    const now = Date.UTC(2027, 0, 10, 12, 0, 0);
+    const future = now + 10 * 86_400_000;
+
+    const trialing = describeBillingState(
+      { status: 'trialing', until: future, canceling: false, yearly: true, used: true },
+      now,
+    );
+    expect(trialing.tone).toBe('trial');
+    expect(trialing.badge).toContain('14 dní zdarma');
+    expect(trialing.planLabel).toContain('2 490 Kč ročně');
+    expect(trialing.planLabel).toContain('neplátce DPH');
+    expect(trialing.detail).toContain('První platba');
+    expect(trialing.footnote).toContain('nic neplatíte');
+
+    const canceledTrial = describeBillingState(
+      { status: 'trialing', until: future, canceling: true, yearly: true, used: true },
+      now,
+    );
+    expect(canceledTrial.tone).toBe('canceling');
+    expect(canceledTrial.badge).toContain('Zkušební období zrušeno');
+    expect(canceledTrial.footnote).toContain('nic se vám nebude účtovat');
+
+    const active = describeBillingState(
+      { status: 'active', until: future, canceling: false, yearly: false, used: true },
+      now,
+    );
+    expect(active.tone).toBe('active');
+    expect(active.planLabel).toContain('249 Kč měsíčně');
+    expect(active.detail).toContain('Další platba');
+    expect(active.footnote).toContain('automaticky obnovuje');
+
+    const cancelingActive = describeBillingState(
+      { status: 'active', until: future, canceling: true, yearly: false, used: true },
+      now,
+    );
+    expect(cancelingActive.tone).toBe('canceling');
+    expect(cancelingActive.badge).toContain('Předplatné zrušeno');
+    expect(cancelingActive.footnote).toContain('Další platba se už nestrhne');
+
+    const pastDue = describeBillingState(
+      { status: 'past_due', until: future, canceling: false, yearly: false, used: true },
+      now,
+    );
+    expect(pastDue.tone).toBe('warning');
+    expect(pastDue.badge).toContain('Platba vyžaduje kontrolu');
+    expect(pastDue.footnote).toContain('exportu dat');
   });
 });

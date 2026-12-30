@@ -23,7 +23,7 @@ it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)(
     const plan = db.doc('billing/' + ownerUid);
     await plan.set({ status: 'trialing', until: Timestamp.fromMillis(Date.now() + 3600000) });
     for (const id of [storeId, 'two'])
-      await db.doc('users/' + ownerUid + '/stores/' + id).set({ name: id, isActive: true });
+      await db.doc('users/' + ownerUid + '/stores/' + id).set({ name: id, type: 'prodejna', isActive: true });
     const result = await createStoreInvite(
       { ownerUid, storeId, email, preset: 'temp', origin: 'https://example.com' },
       { getUser, sendEmail, skipRateLimit: true },
@@ -43,6 +43,8 @@ it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)(
     await expect(
       resolveStoreAccess(memberUid, storeId, ownerUid, { requireAll: ['catalogManage'] }),
     ).resolves.toMatchObject({ isOwner: false });
+    await expect(resolveStoreAccess(memberUid, storeId, ownerUid, { requireAll: ['dispatchManage'] }))
+      .rejects.toMatchObject({ status: 403 });
     await plan.update({ status: 'canceled' });
     await expect(access()).rejects.toMatchObject({ status: 402 });
     await plan.update({ status: 'active' });
@@ -134,3 +136,28 @@ it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)(
   },
   30000,
 );
+
+it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('offline doklad při souběhu klienta a fronty započítá množství i cenu jen jednou', async () => {
+  const { adminDb: db } = await import('@/lib/firebase-admin');
+  const { syncPendingSale, syncPendingCatalog } = await import('@/lib/employees/catalogSync');
+  const uid = 'offline' + Date.now();
+  const base = 'users/' + uid + '/stores/store';
+  const product = db.doc(base + '/products/p1');
+  const sale = db.doc(base + '/sales/s1');
+  await product.set({ purchasePrice: 21, soldCount: 3 });
+  await sale.set({
+    catalogSyncPending: true,
+    items: [
+      { productId: 'p1', quantity: 3, cost: 999 },
+      { productId: 'p1', quantity: -1 },
+      { productId: 'quick-sale-123', quantity: 1 },
+    ],
+  });
+  await Promise.all([syncPendingSale(db, uid, 'store', 's1'), syncPendingCatalog(db)]);
+  await product.update({ purchasePrice: 42 });
+  expect(await syncPendingSale(db, uid, 'store', 's1')).toBe(false);
+  expect((await product.get()).data()?.soldCount).toBe(5);
+  expect((await sale.get()).data()).toMatchObject({
+    catalogSyncPending: false, items: [{ cost: 21 }, { cost: 21 }, { cost: null }],
+  });
+});

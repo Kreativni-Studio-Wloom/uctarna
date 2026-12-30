@@ -26,7 +26,8 @@ import { auth } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
 import { VerifyEmail } from '@/components/auth/VerifyEmail';
 import { authMessage, loginKey, useSecondFactor } from '@/components/auth/security';
-import { acceptInviteRequest, previewInviteRequest } from '@/lib/employees/client';
+import { requestReset } from '@/lib/accountMailClient';
+import { EmployeeApiError, acceptInviteRequest, previewInviteRequest } from '@/lib/employees/client';
 import { ROLE_LABELS, enabledPermissionLabels } from '@/lib/employees/permissions';
 import type { StoreInvitePreview } from '@/lib/employees/types';
 
@@ -47,7 +48,7 @@ export default function AcceptInvitePage() {
   const params = useParams();
   const router = useRouter();
   const token = typeof params.token === 'string' ? params.token : '';
-  const { user, loading: authLoading, verificationRequired, signOutUser } = useAuth();
+  const { user, loading: authLoading, emailVerified, verificationRequired, signOutUser } = useAuth();
 
   const [invite, setInvite] = useState<StoreInvitePreview | null>(null);
   const [loadingInvite, setLoadingInvite] = useState(true);
@@ -60,10 +61,14 @@ export default function AcceptInvitePage() {
   const [showPassword, setShowPassword] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState('');
+  const [suggestLogin, setSuggestLogin] = useState(false);
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resetNotice, setResetNotice] = useState('');
 
   // Přijetí pozvánky
   const [accepting, setAccepting] = useState(false);
   const [acceptError, setAcceptError] = useState('');
+  const [forceVerify, setForceVerify] = useState(false);
 
   const mfa = useSecondFactor(invite?.email ?? '');
 
@@ -95,6 +100,8 @@ export default function AcceptInvitePage() {
     e.preventDefault();
     if (!invite || authBusy) return;
     setAuthError('');
+    setSuggestLogin(false);
+    setResetNotice('');
 
     if (authMode === 'register' && password.length < 12) {
       setAuthError('Heslo musí mít alespoň 12 znaků.');
@@ -113,9 +120,28 @@ export default function AcceptInvitePage() {
       }
       setPassword('');
     } catch (err) {
+      const code = (err as { code?: string })?.code;
+      if (authMode === 'register' && code === 'auth/email-already-in-use') {
+        setSuggestLogin(true);
+      }
       setAuthError(authMessage(err));
     } finally {
       setAuthBusy(false);
+    }
+  };
+
+  const handlePasswordReset = async () => {
+    if (!invite || resetBusy || authBusy) return;
+    setResetBusy(true);
+    setAuthError('');
+    setResetNotice('');
+    try {
+      await requestReset(invite.email);
+      setResetNotice('Pokud účet existuje, poslali jsme odkaz pro nastavení nového hesla. Zkontrolujte i spam.');
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Odkaz pro obnovu hesla se nepodařilo odeslat.');
+    } finally {
+      setResetBusy(false);
     }
   };
 
@@ -141,6 +167,9 @@ export default function AcceptInvitePage() {
       const res = await acceptInviteRequest(token);
       router.replace(`/store/${res.storeId}?owner=${encodeURIComponent(res.ownerUid)}`);
     } catch (err) {
+      if (err instanceof EmployeeApiError && err.code === 'email_unverified') {
+        setForceVerify(true);
+      }
       setAcceptError(err instanceof Error ? err.message : 'Pozvánku se nepodařilo přijmout.');
     } finally {
       setAccepting(false);
@@ -180,14 +209,26 @@ export default function AcceptInvitePage() {
     );
   }
 
-  // Ověření e-mailu u nově zaregistrovaného zaměstnance před přijetím pozvánky
-  if (user && verificationRequired && user.email.toLowerCase() === invite.email.toLowerCase() && invite.status === 'pending') {
-    return <VerifyEmail key={user.uid} />;
+  const emailMatches = !!user && user.email.trim().toLowerCase() === invite.email.trim().toLowerCase();
+  const needsEmailVerification = forceVerify || verificationRequired || !emailVerified;
+
+  // Ověření e-mailu u zaměstnance před přijetím pozvánky (vyžadováno i serverem).
+  if (user && emailMatches && needsEmailVerification && invite.status === 'pending') {
+    return (
+      <VerifyEmail
+        key={user.uid}
+        flow="invite"
+        nextStepText={`Po potvrzení e-mailu dokončíte přijetí pozvánky do prodejny ${invite.storeName}. Nepotřebujete vlastní předplatné.`}
+        onVerified={() => {
+          setForceVerify(false);
+          setAcceptError('');
+        }}
+      />
+    );
   }
 
   const StoreBadgeIcon = invite.storeType === 'bistro' ? UtensilsCrossed : StoreIcon;
-  const permLabels = enabledPermissionLabels(invite.permissions);
-  const emailMatches = !!user && user.email.trim().toLowerCase() === invite.email.trim().toLowerCase();
+  const permLabels = enabledPermissionLabels(invite.permissions, { storeType: invite.storeType });
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gradient-to-br dark:from-gray-900 dark:to-gray-800 p-4 py-8">
@@ -251,7 +292,7 @@ export default function AcceptInvitePage() {
           {invite.status !== 'pending' ? (
             <div className="space-y-4 text-center py-2">
               <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 text-sm text-amber-900 dark:text-amber-200">
-                {invite.status === 'accepted' && 'Tato pozvánka už byla přijata.'}
+                {invite.status === 'accepted' && 'Tato pozvánka už byla přijata. Prodejnu najdete po přihlášení v přehledu sdílených prodejen.'}
                 {invite.status === 'revoked' && 'Tato pozvánka byla zrušena majitelem prodejny.'}
                 {invite.status === 'expired' && 'Platnost této pozvánky vypršela. Požádejte majitele o novou.'}
               </div>
@@ -270,6 +311,8 @@ export default function AcceptInvitePage() {
                   onClick={() => {
                     setAuthMode('login');
                     setAuthError('');
+                    setSuggestLogin(false);
+                    setResetNotice('');
                   }}
                   className={`py-2 px-3 rounded-lg text-sm font-medium transition-colors ${
                     authMode === 'login'
@@ -284,6 +327,8 @@ export default function AcceptInvitePage() {
                   onClick={() => {
                     setAuthMode('register');
                     setAuthError('');
+                    setSuggestLogin(false);
+                    setResetNotice('');
                   }}
                   className={`py-2 px-3 rounded-lg text-sm font-medium transition-colors ${
                     authMode === 'register'
@@ -353,8 +398,27 @@ export default function AcceptInvitePage() {
                 </div>
 
                 {authError && (
-                  <p role="alert" className="text-sm text-red-600 dark:text-red-400">
-                    {authError}
+                  <div role="alert" className="text-sm text-red-600 dark:text-red-400 space-y-1.5">
+                    <p>{authError}</p>
+                    {suggestLogin && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAuthMode('login');
+                          setAuthError('');
+                          setSuggestLogin(false);
+                        }}
+                        className="text-xs font-medium text-brand-600 dark:text-brand-400 hover:underline"
+                      >
+                        Přepnout na přihlášení
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {resetNotice && (
+                  <p role="status" className="text-sm text-green-700 dark:text-green-400">
+                    {resetNotice}
                   </p>
                 )}
 
@@ -371,15 +435,27 @@ export default function AcceptInvitePage() {
                 </button>
 
                 {authMode === 'login' && (
-                  <button
-                    type="button"
-                    onClick={() => void handlePasskey()}
-                    disabled={authBusy}
-                    className="w-full py-2.5 px-4 rounded-lg border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 text-sm font-medium inline-flex items-center justify-center gap-2"
-                  >
-                    <Fingerprint className="h-4 w-4" />
-                    Přihlásit klíčem (Passkey)
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => void handlePasskey()}
+                      disabled={authBusy}
+                      className="w-full py-2.5 px-4 rounded-lg border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 text-sm font-medium inline-flex items-center justify-center gap-2"
+                    >
+                      <Fingerprint className="h-4 w-4" />
+                      Přihlásit klíčem (Passkey)
+                    </button>
+                    <div className="text-center">
+                      <button
+                        type="button"
+                        onClick={() => void handlePasswordReset()}
+                        disabled={resetBusy || authBusy}
+                        className="text-xs font-medium text-brand-600 dark:text-brand-400 hover:underline disabled:opacity-50"
+                      >
+                        {resetBusy ? 'Posílám odkaz…' : 'Zapomenuté heslo?'}
+                      </button>
+                    </div>
+                  </>
                 )}
               </form>
               {mfa.dialog}

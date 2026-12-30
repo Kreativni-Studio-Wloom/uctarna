@@ -446,6 +446,11 @@ describe('zaměstnanci prodejny: předvolby, pozvánky, odebrání a izolace pro
 
     // Nový prodej (např. offline záloha) bez slev a vratek projde (create nemá přístup k existujícím cost)
     await assertSucceeds(setDoc(doc(db, salePath('sTemp')), { ...legacySale(), createdByUid: 'temp1' }));
+    const pending = { ...legacySale(), createdByUid: 'temp1', catalogSyncPending: true };
+    await assertSucceeds(setDoc(doc(db, salePath(pending.documentId)), pending));
+    await assertFails(setDoc(doc(db, salePath(pending.documentId)), pending));
+    await assertFails(setDoc(doc(db, salePath('wrongId')), pending));
+    await assertFails(setDoc(doc(db, salePath('forged')), { ...pending, documentId: 'forged', createdByUid: UID }));
     await assertFails(setDoc(doc(db, salePath('sDisc')), { ...legacySale(), discountAmount: 10 }));
     await assertFails(setDoc(doc(db, salePath('sRef')), { ...legacySale(), isRefund: true, totalAmount: -50 }));
 

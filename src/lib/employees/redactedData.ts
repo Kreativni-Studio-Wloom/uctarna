@@ -7,7 +7,7 @@ import { isEetEnabled } from '@/lib/eet/flags';
 import { incrementSoldCounts, saleDraftSchema } from '@/lib/eet/finalize';
 import { saleRemovalPolicy } from '@/lib/eetUi';
 import { loyaltyOutboxPath, outboxEntry } from '@/lib/loyalty/server/sale';
-import { hydrateSaleItemCosts } from './saleCosts';
+import { prepareCatalogSync } from './catalogSync';
 export { hydrateSaleItemCosts } from './saleCosts';
 import { isValidVatRate, type VatRate } from '@/lib/vat';
 import { assertStorePermission, resolveStoreAccess } from './server';
@@ -553,13 +553,12 @@ export async function createLegacyEmployeeSale(
     throw new HttpError(409, 'eet_enabled', 'Prodejna má zapnuté EET; použijte /api/sales/finalize.');
   }
 
-  const hydratedItems = await hydrateSaleItemCosts(db, access.ownerUid, input.storeId, input.sale.items);
   const col = salesCol(db, access.ownerUid, input.storeId);
   const saleRef = input.documentId ? col.doc(input.documentId) : col.doc();
 
   const saleDoc = compact({
     ...input.sale,
-    items: hydratedItems,
+    items: input.sale.items,
     ...(input.documentId ? { documentId: input.documentId } : {}),
     createdAt: Timestamp.fromDate(now),
     storeId: input.storeId,
@@ -573,7 +572,9 @@ export async function createLegacyEmployeeSale(
     if (existing.exists) {
       throw new HttpError(409, 'sale_exists', 'Doklad s tímto ID už existuje.');
     }
-    tx.set(saleRef, saleDoc);
+    const sync = await prepareCatalogSync(tx, db, access.ownerUid, input.storeId, input.sale.items, true);
+    sync.apply();
+    tx.set(saleRef, { ...saleDoc, items: sync.items });
     if (input.sale.loyalty && !input.isTest) {
       tx.set(
         db.doc(loyaltyOutboxPath(access.ownerUid, input.storeId, saleRef.id)),
@@ -581,8 +582,6 @@ export async function createLegacyEmployeeSale(
       );
     }
   });
-
-  await incrementSoldCounts(db, access.ownerUid, input.storeId, input.sale.items);
 
   return {
     saleId: saleRef.id,
@@ -690,7 +689,7 @@ export async function deleteStoreSales(
       await ref.delete();
     }
 
-    if (opts.adjustSoldCount !== false && Array.isArray(data.items)) {
+    if (!data.catalogSyncPending && opts.adjustSoldCount !== false && Array.isArray(data.items)) {
       const items = data.items
         .filter((i): i is { productId: string; quantity: number } =>
           !!i && typeof i === 'object' && typeof (i as { productId?: unknown }).productId === 'string' && typeof (i as { quantity?: unknown }).quantity === 'number'

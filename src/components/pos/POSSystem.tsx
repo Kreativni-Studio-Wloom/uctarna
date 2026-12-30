@@ -1727,6 +1727,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
             <QuickSaleKeypad
               store={storeDoc}
               isReturnMode={isReturnMode}
+              cartItemCount={cart.length}
               keyboardEnabled={
                 posInputMode === 'keypad' &&
                 !showCheckout &&
@@ -1793,9 +1794,23 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
                         {searchTerm ? `Žádné produkty neodpovídají vyhledávání "${searchTerm}"` : 'Žádné produkty nebyly nalezeny'}
                       </p>
                       {products.length === 0 && (
-                        <p className="text-xs text-gray-400 mt-2">
-                          Vytvořte svůj první produkt kliknutím na "Nový produkt"
-                        </p>
+                        <div className="mt-3 space-y-2">
+                          <p className="text-xs text-gray-400">
+                            Produkty přidáte v záložce Katalog, nebo můžete rovnou zadat volnou částku.
+                          </p>
+                          <button
+                            type="button"
+                            onPointerDown={keepSearchKeyboardOpen}
+                            onClick={() => {
+                              setShowAllProducts(false);
+                              setPosInputMode('keypad');
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-50 dark:bg-brand-900/30 text-brand-700 dark:text-brand-300 hover:bg-brand-100 dark:hover:bg-brand-900/50 text-xs font-medium transition-colors"
+                          >
+                            <Calculator className="h-3.5 w-3.5" />
+                            Prodat volnou částku
+                          </button>
+                        </div>
                       )}
                     </div>
                   ) : (
@@ -1835,7 +1850,83 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
             )}
           </div>
 
-          {/* Odložené nákupy */}
+          {/* Prázdný katalog – rychlý přechod na prodej volnou částkou bez produktu */}
+          {products.length === 0 && (
+            <div className="bg-white dark:bg-gray-800 rounded-xl border border-dashed border-gray-300 dark:border-gray-600 p-6 text-center space-y-3">
+              <div className="w-11 h-11 rounded-xl bg-brand-50 dark:bg-brand-900/20 text-brand-600 dark:text-brand-400 flex items-center justify-center mx-auto">
+                <Calculator className="h-5 w-5" />
+              </div>
+              <div className="space-y-1">
+                <h3 className="text-sm font-semibold text-gray-900 dark:text-white">
+                  Prodej bez produktu
+                </h3>
+                <p className="text-xs text-gray-500 dark:text-gray-400 max-w-sm mx-auto">
+                  V katalogu zatím nejsou žádné položky. Částku můžete namarkovat rovnou přes číselnou klávesnici.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowAllProducts(false);
+                  setPosInputMode('keypad');
+                }}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium transition-colors"
+              >
+                <Calculator className="h-4 w-4" />
+                Otevřít číselnou klávesnici
+              </button>
+            </div>
+          )}
+
+          {/* Připnuté položky */}
+          {pinnedProducts.length > 0 && (
+            <PinnedProductsGrid
+              products={pinnedProducts}
+              highlightedProductId={addedHighlight?.productId ?? null}
+              renderBadge={() =>
+                addedHighlight ? <ProductAddedBadge count={addedHighlight.count} /> : null
+              }
+              pickButtonClass={productPickButtonClass}
+              onProductClick={addToCart}
+              onReorder={reorderPinnedProducts}
+            />
+          )}
+
+          {/* Top 20 Nejprodávanějších */}
+          {topSellingProducts.length > 0 && (
+            <div>
+              <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
+                Nejprodávanější
+              </h3>
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+                {topSellingProducts.map((product) => {
+                  const isHighlighted = addedHighlight?.productId === product.id;
+                  return (
+                    <motion.button
+                      key={product.id}
+                      type="button"
+                      onClick={() => addToCart(product)}
+                      className={`bg-white dark:bg-gray-800 p-4 rounded-lg border border-gray-200 dark:border-gray-700 hover:border-brand-300 dark:hover:border-brand-600 text-left ${productPickButtonClass(isHighlighted)}`}
+                    >
+                      {isHighlighted && addedHighlight && (
+                        <ProductAddedBadge count={addedHighlight.count} />
+                      )}
+                      <h4 className="font-medium text-gray-900 dark:text-white text-sm mb-2">
+                        {product.name}
+                      </h4>
+                      <p className="text-lg font-bold text-brand-600 dark:text-brand-400">
+                        {product.price} Kč
+                      </p>
+                    </motion.button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+            </>
+          )}
+
+          {/* Odložené nákupy – dostupné v režimu produktů i klávesnice */}
           {pendingPurchases.length > 0 && (
             <div>
               <div className={`flex items-center justify-between ${pendingPurchasesExpanded ? 'mb-4' : 'mb-0'}`}>
@@ -1943,54 +2034,6 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
               </div>
               </motion.div>
             </div>
-          )}
-
-          {/* Připnuté položky */}
-          {pinnedProducts.length > 0 && (
-            <PinnedProductsGrid
-              products={pinnedProducts}
-              highlightedProductId={addedHighlight?.productId ?? null}
-              renderBadge={() =>
-                addedHighlight ? <ProductAddedBadge count={addedHighlight.count} /> : null
-              }
-              pickButtonClass={productPickButtonClass}
-              onProductClick={addToCart}
-              onReorder={reorderPinnedProducts}
-            />
-          )}
-
-          {/* Top 20 Nejprodávanějších */}
-          {topSellingProducts.length > 0 && (
-            <div>
-              <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
-                Nejprodávanější
-              </h3>
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-                {topSellingProducts.map((product) => {
-                  const isHighlighted = addedHighlight?.productId === product.id;
-                  return (
-                    <motion.button
-                      key={product.id}
-                      type="button"
-                      onClick={() => addToCart(product)}
-                      className={`bg-white dark:bg-gray-800 p-4 rounded-lg border border-gray-200 dark:border-gray-700 hover:border-brand-300 dark:hover:border-brand-600 text-left ${productPickButtonClass(isHighlighted)}`}
-                    >
-                      {isHighlighted && addedHighlight && (
-                        <ProductAddedBadge count={addedHighlight.count} />
-                      )}
-                      <h4 className="font-medium text-gray-900 dark:text-white text-sm mb-2">
-                        {product.name}
-                      </h4>
-                      <p className="text-lg font-bold text-brand-600 dark:text-brand-400">
-                        {product.price} Kč
-                      </p>
-                    </motion.button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-            </>
           )}
         </div>
       </div>

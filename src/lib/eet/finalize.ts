@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { HttpError, ID_RE, allocateReceiptNo, compact, paths, ts, type Db } from './db';
 import { isEetEnabled, resolveEetSettings } from './flags';
 import { registerSale, type RegisterOptions, type RegisterOutcome } from './register';
-import { hydrateSaleItemCosts } from '@/lib/employees/saleCosts';
+import { prepareCatalogSync } from '@/lib/employees/catalogSync';
 import { saleLoyaltySchema } from '@/lib/loyalty/config';
 import { loyaltyOutboxPath, outboxEntry } from '@/lib/loyalty/server/sale';
 import type { CartItem, SaleEet, Store } from '@/types';
@@ -13,7 +13,7 @@ import type { CartItem, SaleEet, Store } from '@/types';
 /*
  * Uložení prodeje u prodejny se zapnutým EET (/api/sales/finalize a SumUp callback).
  * V JEDNÉ transakci: kontrola duplicity (doc id = documentId), číslo dokladu z čítače,
- * zápis dokladu s `receiptNo` a `eet`. Po commitu best-effort `soldCount` a `registerSale`.
+ * zápis dokladu s `receiptNo` a `eet`. Počet kusů se mění ve stejné transakci. Po commitu následuje `registerSale`.
  */
 
 /** Jak dlouho čeká 'pending' doklad, než ho převezme fronta (kdyby odeslání po uložení neproběhlo). */
@@ -163,10 +163,6 @@ export async function finalizeSale(db: Db, uid: string, input: FinalizeInput, op
   const { storeId, documentId } = input;
   const storeRef = db.doc(paths.store(uid, storeId));
   const saleRef = db.doc(paths.sale(uid, storeId, documentId));
-  // Doplníme případně chybějící `cost` z katalogu na serveru (zaměstnanci bez `reportsProfit`
-  // ani sdílený košík nákupní ceny nedrží); do odpovědi klientovi se náklady nikdy nevrací.
-  const hydratedItems = await hydrateSaleItemCosts(db, uid, storeId, input.sale.items);
-
   const written = await db.runTransaction(async (tx) => {
     const storeSnap = await tx.get(storeRef);
     if (!storeSnap.exists) throw new HttpError(404, 'store_not_found', 'Prodejna nenalezena');
@@ -179,6 +175,8 @@ export async function finalizeSale(db: Db, uid: string, input: FinalizeInput, op
       return { duplicate: true, receiptNo: d.receiptNo, eet: d.eet };
     }
 
+    const catalog = await prepareCatalogSync(tx, db, uid, storeId, input.sale.items,
+      !!opts.actorUid && opts.actorUid !== uid);
     const prepared = await prepareNewSaleEet(tx, db, uid, storeId, store, {
       isTest: input.isTest === true,
       notRequiredReason: !input.isTest && input.eetSend === false ? input.nonEvidenceReason : undefined,
@@ -186,7 +184,7 @@ export async function finalizeSale(db: Db, uid: string, input: FinalizeInput, op
     });
     const doc = compact({
       ...input.sale,
-      items: hydratedItems,
+      items: catalog.items,
       documentId,
       createdAt: ts(now),
       storeId,
@@ -196,12 +194,11 @@ export async function finalizeSale(db: Db, uid: string, input: FinalizeInput, op
       ...prepared.fields,
     });
     prepared.commit();
+    catalog.apply();
     tx.set(saleRef, doc);
     if (input.sale.loyalty && !input.isTest) tx.set(db.doc(loyaltyOutboxPath(uid, storeId, documentId)), outboxEntry('settle', documentId));
     return { duplicate: false, receiptNo: prepared.fields.receiptNo, eet: prepared.fields.eet };
   });
-
-  if (!written.duplicate) await incrementSoldCounts(db, uid, storeId, input.sale.items);
 
   let registration: RegisterOutcome | undefined;
   let eet = written.eet;

@@ -595,7 +595,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ storeId, onOpenLoyal
 
         {tab === 'eet' && <EetSettings storeId={storeId} />}
 
-        {tab === 'zamestnanci' && isOwner && <EmployeesSettings storeId={storeId} />}
+        {tab === 'zamestnanci' && isOwner && (
+          <EmployeesSettings
+            storeId={storeId}
+            storeName={storeDoc?.name}
+            storeType={storeDoc?.type}
+          />
+        )}
 
         {tab === 'pokrocile' && (
           <>

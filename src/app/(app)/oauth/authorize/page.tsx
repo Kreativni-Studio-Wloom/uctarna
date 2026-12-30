@@ -207,7 +207,7 @@ function Consent() {
                 </div>
               </label>
               <p className="text-xs text-gray-500 dark:text-gray-400">
-                Další účty ke klíči připojíte v Nastavení uživatele → MCP přístup. Odpojit aplikaci můžete zrušením klíče.
+                Další účty ke klíči připojíte v Nastavení účtu → Zařízení. Odpojit aplikaci můžete zrušením klíče.
               </p>
             </fieldset>
 

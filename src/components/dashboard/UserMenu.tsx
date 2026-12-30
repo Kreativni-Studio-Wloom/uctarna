@@ -5,15 +5,16 @@ import { motion, AnimatePresence } from 'framer-motion';
 import Link from 'next/link';
 import { useAuth } from '@/contexts/AuthContext';
 import { LEGAL_FOOTER_LINKS } from '@/lib/legal';
-import { LogOut, User as UserIcon, Users, Settings } from 'lucide-react';
+import { LogOut, User as UserIcon, Users, Settings, CreditCard } from 'lucide-react';
 
 interface UserMenuProps {
   onClose: () => void;
   onSwitch: (email: string) => void;
   onOpenSettings: () => void;
+  onOpenBilling?: () => void;
 }
 
-export const UserMenu: React.FC<UserMenuProps> = ({ onClose, onOpenSettings, onSwitch }) => {
+export const UserMenu: React.FC<UserMenuProps> = ({ onClose, onOpenSettings, onOpenBilling, onSwitch }) => {
   const { user, signOutUser, switchableAccounts } = useAuth();
 
   const handleSignOut = async () => {
@@ -60,8 +61,20 @@ export const UserMenu: React.FC<UserMenuProps> = ({ onClose, onOpenSettings, onS
             className="w-full px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-xl flex items-center justify-center transition-colors border border-gray-200 dark:border-gray-600"
           >
             <Settings className="h-4 w-4 mr-3" />
-            Nastavení uživatele
+            Nastavení účtu
           </button>
+          {onOpenBilling && (
+            <button
+              onClick={() => {
+                onOpenBilling();
+                onClose();
+              }}
+              className="w-full px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-xl flex items-center justify-center transition-colors border border-gray-200 dark:border-gray-600"
+            >
+              <CreditCard className="h-4 w-4 mr-3" />
+              Předplatné a faktury
+            </button>
+          )}
           {switchableAccounts.filter(a => a.email !== user?.email?.toLowerCase()).length > 0 && (
             <div className="mt-3 pt-3 border-t border-gray-200 dark:border-gray-700">
               <div className="flex items-center justify-center text-xs uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-3">

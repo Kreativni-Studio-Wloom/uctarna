@@ -82,7 +82,7 @@ export default function Confirm() {
   return (
     <main className={styles.main}>
       <section>
-        <a href="https://uctarna.eu" className={styles.logo}>
+        <a href="/predstaveni" className={styles.logo}>
           Účtárna<span>.</span>
         </a>
         <h1>

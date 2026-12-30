@@ -43,6 +43,8 @@ service cloud.firestore {
     function hasPerm(ownerId, storeId, perm) {
       let m = activeMember(ownerId, storeId);
       return request.auth != null && hasPlan(ownerId) && m != null
+        && (perm != 'dispatchManage'
+            || get(/databases/$(database)/documents/users/$(ownerId)/stores/$(storeId)).data.get('type', '') != 'prodejna')
         && m.permissions is map
         && m.permissions.get(perm, false) == true;
     }
@@ -186,6 +188,14 @@ service cloud.firestore {
                         && resource.data.get('createdByUid', '') == request.auth.uid)));
 
           allow create: if (hasNoEetFields(request.resource.data) || isOfflineSale(request.resource.data))
+            && (!('catalogSyncPending' in request.resource.data)
+                || (request.resource.data.catalogSyncPending == true
+                    && hasNoEetFields(request.resource.data)
+                    && request.resource.data.createdByUid == request.auth.uid
+                    && request.resource.data.documentId == saleId
+                    && request.resource.data.items is list
+                    && request.resource.data.items.size() > 0
+                    && request.resource.data.items.size() <= 500))
             && (
               isOwnerWithPlan(userId)
               || (

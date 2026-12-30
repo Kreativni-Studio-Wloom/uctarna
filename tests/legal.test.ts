@@ -46,7 +46,10 @@ describe('patička e-mailů', () => {
     expect(w.html).toContain('Firma &lt;s.r.o.&gt;');
     expect(w.text).toContain(`verzi ${TERMS_VERSION}`);
     expect(w.text).toContain('https://uctarna.eu/zpracovatelska-smlouva');
-    expect(inactivityWarningEmail({ deleteOn: new Date('2031-01-01T12:00:00Z') }).text).toContain('1. 1. 2031');
+    expect(w.text).toContain('Nastavení účtu');
+    const warn = inactivityWarningEmail({ deleteOn: new Date('2031-01-01T12:00:00Z') });
+    expect(warn.text).toContain('1. 1. 2031');
+    expect(warn.text).toContain('Nastavení účtu → Data → Stáhnout moje data');
   });
 });
 

@@ -15,3 +15,9 @@ Tato verze přijímá jen testovací klíč. Ceny i portál patří účtu Účt
 - [MYOB](https://www.appcues.com/customer-stories/how-myob-increased-new-user-activation-by-21-with-thoughtful-personalized-onboarding) přizpůsobuje první kroky zaměření uživatele. V Účtárně má po výběru prodejny nebo bistra následovat první testovací prodej.
 - [Stripe](https://docs.stripe.com/billing/subscriptions/trials) popisuje přechod ze zkoušky, připomínky a požadavky karetních asociací.
 - [ČOI](https://coi.gov.cz/tlacitko/) vysvětluje povinnosti pro spotřebitelské objednávky. Před veřejným prodejem rozhodnout, zda je služba výhradně pro podnikatele, a podle toho nechat ověřit smluvní dokumentaci, fakturaci a odstoupení.
+
+## Kontrola synchronizace dokladů v sandboxu
+
+- Při výpadku spojení má zaměstnanecký prodej bez EET stejné ID jako pokus přes API. Pokladna čeká na potvrzení zápisu Firestore. Při nejistém výsledku před opakováním zkontrolujte doklady a stav platby.
+- Nákupní cenu doplňuje server z katalogu při synchronizaci. Pokud se cena během výpadku změnila, použije se cena platná v okamžiku synchronizace. Smazané produkty a volné částky nemají katalogový záznam.
+- U dokladů čekajících na synchronizaci je nastaveno `catalogSyncPending`. Server v jedné transakci doplní nákupní ceny, upraví počty kusů a příznak vypne. Po zavření pokladny zůstává jako záloha denní úloha `/api/eet/retry` s limitem 50 dokladů bez EET na běh. Vyžaduje index skupiny kolekcí `sales` pro `catalogSyncPending`. Doklady s EET se zpracují při očíslování.

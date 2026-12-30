@@ -33,7 +33,7 @@ export async function hydrateSaleItemCosts<T extends { productId?: string; cost?
     Array.from(missingIds).map(async (pid) => {
       const snap = await db.doc(`users/${ownerUid}/stores/${storeId}/products/${pid}`).get();
       if (!snap.exists) return;
-      const c = snap.data()?.cost;
+      const c = snap.data()?.cost ?? snap.data()?.purchasePrice;
       if (typeof c === 'number' && Number.isFinite(c)) {
         costMap.set(pid, c);
       }

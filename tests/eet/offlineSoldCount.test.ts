@@ -52,7 +52,7 @@ const soldCount = (m: MockFirestore) => m.read(`${STORE_PATH}/products/p1`)!.sol
 let s: ReturnType<typeof setup>;
 beforeEach(() => {
   s = setup();
-  s.mock.seed(`${STORE_PATH}/products/p1`, { name: 'Káva', soldCount: 10 });
+  s.mock.seed(`${STORE_PATH}/products/p1`, { name: 'Káva', soldCount: 10, cost: 23 });
   h.mock = s.mock;
   h.rules = false;
   h.updateDoc.mockClear();
@@ -76,6 +76,7 @@ describe('offline záloha: soldCount právě jednou', () => {
     expect(h.updateDoc).not.toHaveBeenCalled();
     expect(soldCount(s.mock)).toBe(10);
     await register();
+    expect(s.mock.read(salePath(DOC_ID))?.items).toMatchObject([{ cost: 23 }]);
     expect(s.mock.read(salePath(DOC_ID))).toMatchObject({ receiptNo: '2026-000001', pendingNumber: false });
     expect(soldCount(s.mock)).toBe(12);
     await register();

@@ -73,3 +73,92 @@ export function saveBillingPlan(plan: BillingPlan): void {
 export function resolveInitialBillingPlan(urlPlan?: string | null): BillingPlan {
   return parseBillingPlan(urlPlan) ?? readSavedBillingPlan() ?? DEFAULT_BILLING_PLAN;
 }
+
+export interface BillingState {
+  status: string;
+  until: number;
+  canceling: boolean;
+  yearly: boolean;
+  used: boolean;
+}
+
+export function isBillingActive(state: BillingState | null | undefined, now = Date.now()): boolean {
+  return Boolean(state && (state.status === 'trialing' || state.status === 'active') && state.until > now);
+}
+
+export function canChooseBillingPlan(state: BillingState | null | undefined): boolean {
+  return !state || state.status === 'none' || state.status === 'canceled' || state.status === 'incomplete_expired';
+}
+
+export function isTrialEligible(state: BillingState | null | undefined): boolean {
+  return canChooseBillingPlan(state) && !state?.used;
+}
+
+export interface BillingStatusSummary {
+  badge: string;
+  tone: 'trial' | 'active' | 'canceling' | 'warning';
+  planLabel: string;
+  detail: string;
+  footnote: string;
+}
+
+export function formatBillingDate(timestampMs: number): string {
+  return new Intl.DateTimeFormat('cs-CZ', {
+    dateStyle: 'long',
+    timeStyle: 'short',
+  }).format(new Date(timestampMs));
+}
+
+export function describeBillingState(state: BillingState, now = Date.now()): BillingStatusSummary {
+  const plan = state.yearly ? BILLING_PLANS.year : BILLING_PLANS.month;
+  const planLabel = `${plan.renewalPhrase} (neplátce DPH)`;
+  const active = isBillingActive(state, now);
+
+  if (active && state.status === 'trialing') {
+    const untilText = formatBillingDate(state.until);
+    if (state.canceling) {
+      return {
+        badge: 'Zkušební období zrušeno',
+        tone: 'canceling',
+        planLabel,
+        detail: `Přístup k pokladně skončí ${untilText}.`,
+        footnote: 'Předplatné se neobnoví a nic se vám nebude účtovat.',
+      };
+    }
+    return {
+      badge: `Zkušební období (${TRIAL_DAYS} dní zdarma)`,
+      tone: 'trial',
+      planLabel,
+      detail: `První platba (${plan.renewalPhrase}) proběhne ${untilText}.`,
+      footnote: 'Pokud předplatné zrušíte před tímto datem, nic neplatíte.',
+    };
+  }
+
+  if (active && state.status === 'active') {
+    const untilText = formatBillingDate(state.until);
+    if (state.canceling) {
+      return {
+        badge: 'Předplatné zrušeno',
+        tone: 'canceling',
+        planLabel,
+        detail: `Přístup k pokladně skončí ${untilText}.`,
+        footnote: 'Další platba se už nestrhne. Do té doby můžete předplatné kdykoli obnovit.',
+      };
+    }
+    return {
+      badge: 'Aktivní předplatné',
+      tone: 'active',
+      planLabel,
+      detail: `Další platba (${plan.renewalPhrase}) proběhne ${untilText}.`,
+      footnote: 'Předplatné se automaticky obnovuje. Zrušit ho můžete kdykoli před datem další platby.',
+    };
+  }
+
+  return {
+    badge: 'Platba vyžaduje kontrolu',
+    tone: 'warning',
+    planLabel,
+    detail: 'Opakovaná platba se nezdařila nebo čeká na dokončení. Zkontrolujte prosím platební kartu ve Stripe.',
+    footnote: 'Přístup k nastavení předplatného a exportu dat zůstává zachován.',
+  };
+}

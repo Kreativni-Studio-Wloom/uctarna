@@ -17,14 +17,16 @@ import { McpAccessSection } from './McpAccessSection';
 
 interface UserSettingsModalProps {
   onClose: () => void;
+  /** Výchozí záložka (0 = Profil, …, 4 = Předplatné). */
+  initialTab?: number;
   /** Přehraje průvodce pokladnou v první prodejně. Bez prodejny chybí. */
   onReplayTour?: () => void;
 }
 
-export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({ onClose, onReplayTour }) => {
+export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({ onClose, initialTab = 0, onReplayTour }) => {
   const mfa = useSecondFactor();
   const tabs = ['Profil', 'Zabezpečení', 'Zařízení', 'Data', 'Předplatné'];
-  const [page, setPage] = useState(0);
+  const [page, setPage] = useState(initialTab);
   const { user, signOutUser, forgetAccountSession } = useAuth();
   const [displayName, setDisplayName] = useState(user?.displayName || '');
   const [currentPassword, setCurrentPassword] = useState('');
@@ -399,6 +401,17 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({ onClose, o
                   <Trash2 className="w-4 h-4 mr-2 text-red-600 dark:text-red-400" />
                   Smazání účtu
                 </div>
+                <p className="text-xs text-gray-500 dark:text-gray-400">
+                  Pokud chcete jen zrušit předplatné a zachovat přístup do konce období, udělejte to v záložce{' '}
+                  <button
+                    type="button"
+                    onClick={() => setPage(4)}
+                    className="font-medium text-brand-700 dark:text-brand-300 underline underline-offset-2"
+                  >
+                    Předplatné
+                  </button>
+                  .
+                </p>
                 {deleteStep === 0 ? (
                   <button
                     onClick={() => setDeleteStep(1)}

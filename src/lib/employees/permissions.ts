@@ -279,17 +279,59 @@ export function normalizePermissions(raw: unknown): StorePermissions {
   return out;
 }
 
-export function hasAnyPermission(perms: StorePermissions): boolean {
-  return PERMISSION_KEYS.some((k) => perms[k] === true);
+export type StoreType = 'prodejna' | 'bistro';
+
+export function visiblePermissionMeta(storeType?: StoreType): PermissionMeta[] {
+  if (storeType === 'prodejna') {
+    return PERMISSION_META.filter((m) => m.key !== 'dispatchManage');
+  }
+  return PERMISSION_META;
 }
 
-export function permissionsEqual(a: StorePermissions, b: StorePermissions): boolean {
-  return PERMISSION_KEYS.every((k) => a[k] === b[k]);
+export function togglePermission(
+  permissions: StorePermissions,
+  key: StorePermissionKey,
+  value: boolean
+): StorePermissions {
+  const next: StorePermissions = { ...permissions, [key]: value };
+  if (key === 'posDiscount' && value) next.posSell = true;
+  if (key === 'posSell' && !value) next.posDiscount = false;
+  if (key === 'catalogManage' && value) next.catalogView = true;
+  if (key === 'catalogDelete' && value) {
+    next.catalogManage = true;
+    next.catalogView = true;
+  }
+  if (key === 'catalogManage' && !value) next.catalogDelete = false;
+  if (key === 'catalogView' && !value) {
+    next.catalogManage = false;
+    next.catalogDelete = false;
+  }
+  if (key === 'reportsClose' && value) next.reportsView = true;
+  if (key === 'reportsView' && !value) next.reportsClose = false;
+  return next;
 }
 
-export function detectPreset(perms: StorePermissions): EmployeePreset {
+export function hasAnyPermission(
+  perms: StorePermissions,
+  opts?: { storeType?: StoreType }
+): boolean {
+  return visiblePermissionMeta(opts?.storeType).some((m) => perms[m.key] === true);
+}
+
+export function permissionsEqual(
+  a: StorePermissions,
+  b: StorePermissions,
+  opts?: { storeType?: StoreType }
+): boolean {
+  return visiblePermissionMeta(opts?.storeType).every((m) => a[m.key] === b[m.key]);
+}
+
+export function detectPreset(
+  perms: StorePermissions,
+  opts?: { storeType?: StoreType }
+): EmployeePreset {
   for (const preset of ASSIGNABLE_PRESETS) {
-    if (permissionsEqual(perms, PRESET_PERMISSIONS[preset])) return preset;
+    if (permissionsEqual(perms, PRESET_PERMISSIONS[preset], opts)) return preset;
   }
   return 'custom';
 }
@@ -360,6 +402,11 @@ export function defaultViewForAccess(opts: {
   return 'pos';
 }
 
-export function enabledPermissionLabels(perms: StorePermissions): string[] {
-  return PERMISSION_META.filter((m) => perms[m.key]).map((m) => m.label);
+export function enabledPermissionLabels(
+  perms: StorePermissions,
+  opts?: { storeType?: StoreType }
+): string[] {
+  return visiblePermissionMeta(opts?.storeType)
+    .filter((m) => perms[m.key])
+    .map((m) => m.label);
 }

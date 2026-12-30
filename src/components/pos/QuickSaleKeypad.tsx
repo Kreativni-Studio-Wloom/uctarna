@@ -25,6 +25,8 @@ import {
 interface QuickSaleKeypadProps {
   store: QuickSaleVatStore;
   isReturnMode: boolean;
+  /** Počet položek už přidaných v košíku (zpřesní popisek přímého tlačítka platby). */
+  cartItemCount?: number;
   /** Aktivní stav klávesnice pro odchyt fyzické klávesnice (vypne se, když je otevřený modál). */
   keyboardEnabled: boolean;
   onAdd: (payload: { amount: number; label: string; vatRate?: VatRate }) => void;
@@ -46,6 +48,7 @@ const VAT_HINTS: Record<VatRate, string> = {
 export const QuickSaleKeypad: React.FC<QuickSaleKeypadProps> = ({
   store,
   isReturnMode,
+  cartItemCount = 0,
   keyboardEnabled,
   onAdd,
   onAddAndCheckout,
@@ -398,11 +401,17 @@ export const QuickSaleKeypad: React.FC<QuickSaleKeypadProps> = ({
         <span className="truncate">
           {parsedAmount !== null
             ? isReturnMode
-              ? `Přidat vratku a vyplatit ${formatPosCzk(parsedAmount)}`
-              : `Přidat a zaplatit ${formatPosCzk(parsedAmount)}`
+              ? cartItemCount > 0
+                ? `Přidat vratku ${formatPosCzk(parsedAmount)} a vyplatit`
+                : `Přidat vratku a vyplatit ${formatPosCzk(parsedAmount)}`
+              : cartItemCount > 0
+                ? `Přidat ${formatPosCzk(parsedAmount)} a zaplatit košík`
+                : `Přidat a zaplatit ${formatPosCzk(parsedAmount)}`
             : isReturnMode
               ? 'Přidat vratku a vyplatit'
-              : 'Přidat a zaplatit'}
+              : cartItemCount > 0
+                ? 'Přidat a zaplatit košík'
+                : 'Přidat a zaplatit'}
         </span>
       </motion.button>
     </div>

@@ -8,6 +8,7 @@ import { auth } from '@/lib/firebase';
 import { MailCheck } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { authHeaders } from '@/lib/authHeaders';
+import { TRIAL_DAYS } from '@/lib/billingPlan';
 
 async function post(body: object): Promise<{ verified: boolean; sent?: boolean; link?: boolean }> {
   let res: Response;
@@ -34,7 +35,17 @@ async function post(body: object): Promise<{ verified: boolean; sent?: boolean; 
  * Potvrzení e-mailu kódem. Bez `onClose` je to celá stránka (nový účet dál nepustí),
  * s ním okno nad přehledem prodejen.
  */
-export function VerifyEmail({ onVerified, onClose }: { onVerified?: () => void; onClose?: () => void }) {
+export function VerifyEmail({
+  onVerified,
+  onClose,
+  nextStepText,
+  flow = 'onboarding',
+}: {
+  onVerified?: () => void;
+  onClose?: () => void;
+  nextStepText?: string;
+  flow?: 'onboarding' | 'invite';
+}) {
   const { firebaseUser, refreshEmailVerified, signOutUser } = useAuth();
   const [code, setCode] = useState('');
   const [fallback, setFallback] = useState(false);
@@ -85,7 +96,11 @@ export function VerifyEmail({ onVerified, onClose }: { onVerified?: () => void; 
       }}
       className="uc-panel space-y-4"
     >
-      {!onClose && <span className="uc-step-pill">Krok 2 z 2 · Ověření e-mailu</span>}
+      {!onClose && (
+        <span className="uc-step-pill">
+          {flow === 'invite' ? 'Ověření e-mailu' : 'Krok 2 z 3 · Ověření e-mailu'}
+        </span>
+      )}
       <MailCheck size={36} color="#5a189a" aria-hidden />
       <h1 id="verify-email-title">Potvrďte e-mail</h1>
       <p>
@@ -94,7 +109,10 @@ export function VerifyEmail({ onVerified, onClose }: { onVerified?: () => void; 
       </p>
       {!onClose && (
         <p className="uc-verify-next">
-          Po potvrzení e-mailu dokončíte aktivaci 14denního zkušebního období zdarma a otevřete svou první prodejnu.
+          {nextStepText ??
+            (flow === 'invite'
+              ? 'Po potvrzení e-mailu dokončíte přijetí pozvánky do prodejny.'
+              : `Po potvrzení e-mailu v dalším kroku aktivujete ${TRIAL_DAYS}denní zkušební období zdarma a otevřete svou první prodejnu.`)}
         </p>
       )}
       {!linkSent && <div>

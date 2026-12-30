@@ -25,7 +25,7 @@ import { applySaleVat, type VatRate } from '@/lib/vat';
 import { formatBalance } from '@/lib/loyalty/units';
 import { settleSale } from '@/components/loyalty/pos/api';
 import { filterCatalogCartItems, formatPosCzk, roundCzk } from './quickSale';
-import { createRedactedLegacySale, notifyStoreSalesChanged } from '@/lib/employees/storeDataClient';
+import { StoreDataApiError, createRedactedLegacySale, fetchRedactedSingleSale, notifyStoreSalesChanged, syncOfflineCatalog } from '@/lib/employees/storeDataClient';
 
 interface CheckoutModalProps {
   onClose: () => void;
@@ -336,22 +336,33 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
             autoPrintReceipt({ ...draft, id: saleId, createdAt: new Date() } as unknown as Sale, storeDoc);
             return;
           } catch (err) {
+            // Explicit API rejections must never be retried as direct client writes.
+            if (err instanceof StoreDataApiError) throw err;
             console.warn('⚠️ Serverové uložení prodeje selhalo, zkouším offline zálohu:', err);
           }
         }
         const salesRef = collection(db, 'users', userId, 'stores', storeId, 'sales');
-        const saleData = withTestFlag({ ...draft, createdByUid: user!.uid, createdAt: serverTimestamp() }, isTestSale);
-        let saleRef;
+        const saleData = withTestFlag({ ...draft, createdByUid: user!.uid, createdAt: serverTimestamp(),
+          catalogSyncPending: true }, isTestSale);
+        // Same ID as the API request in case only the response was lost.
+        const saleRef = doc(salesRef, draft.documentId);
+        const batch = writeBatch(db);
+        batch.set(saleRef, saleData);
         if (draft.loyalty && !isTestSale) {
-          saleRef = doc(salesRef);
-          const batch = writeBatch(db);
-          batch.set(saleRef, saleData);
           batch.set(doc(db, 'users', userId, 'stores', storeId, 'state', 'loyalty', 'loyaltyOutbox', saleRef.id), { op: 'settle', saleId: saleRef.id, at: serverTimestamp() });
-          await batch.commit();
-          void settleSale(storeId, saleRef.id, userId);
-        } else {
-          saleRef = await addDoc(salesRef, saleData);
         }
+        try {
+          await batch.commit();
+        } catch (error) {
+          // A lost response can leave the original document already committed.
+          const saved = await fetchRedactedSingleSale(storeId, userId, saleRef.id).catch(() => null);
+          if (!saved || saved.documentId !== draft.documentId || saved.totalAmount !== draft.totalAmount ||
+              saved.paymentMethod !== draft.paymentMethod) throw error;
+        }
+        if (draft.loyalty && !isTestSale) void settleSale(storeId, saleRef.id, userId);
+        void syncOfflineCatalog(userId, storeId, saleRef.id).catch(() => {
+          console.warn('Doplnění katalogu zkusí znovu plánovaná úloha.');
+        });
         autoPrintReceipt({ ...draft, id: saleRef.id, createdAt: new Date() } as unknown as Sale, storeDoc);
         notifyStoreSalesChanged(storeId);
         return;
@@ -498,6 +509,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       onSuccess();
     } catch (error) {
       console.error('Error processing payment:', error);
+      alert(error instanceof StoreDataApiError ? error.message :
+        'Uložení prodeje se nepodařilo potvrdit. Před opakováním zkontrolujte doklady a stav platby.');
     } finally {
       setLoading(false);
     }

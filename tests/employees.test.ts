@@ -9,7 +9,11 @@ import {
   clonePresetPermissions,
   defaultViewForAccess,
   detectPreset,
+  enabledPermissionLabels,
+  hasAnyPermission,
   normalizePermissions,
+  togglePermission,
+  visiblePermissionMeta,
 } from '@/lib/employees/permissions';
 import { HttpError } from '@/lib/eet/db';
 
@@ -156,6 +160,41 @@ describe('permissions & presets', () => {
         storeType: 'prodejna',
       })
     ).toBe(false);
+  });
+
+  it('filtruje bistro oprávnění podle typu prodejny a řeší závislosti přepínačů', () => {
+    const retailKeys = visiblePermissionMeta('prodejna').map((m) => m.key);
+    const bistroKeys = visiblePermissionMeta('bistro').map((m) => m.key);
+    expect(retailKeys).not.toContain('dispatchManage');
+    expect(bistroKeys).toContain('dispatchManage');
+
+    expect(enabledPermissionLabels(PRESET_PERMISSIONS.employee, { storeType: 'prodejna' })).not.toContain('Výdej objednávek');
+    expect(enabledPermissionLabels(PRESET_PERMISSIONS.employee, { storeType: 'bistro' })).toContain('Výdej objednávek');
+
+    const onlyDispatch = { ...ALL_PERMISSIONS_FALSE, dispatchManage: true };
+    expect(hasAnyPermission(onlyDispatch, { storeType: 'prodejna' })).toBe(false);
+    expect(hasAnyPermission(onlyDispatch, { storeType: 'bistro' })).toBe(true);
+
+    const retailEmployeeNoDispatch = { ...clonePresetPermissions('employee'), dispatchManage: false };
+    expect(detectPreset(retailEmployeeNoDispatch, { storeType: 'prodejna' })).toBe('employee');
+    expect(detectPreset(retailEmployeeNoDispatch, { storeType: 'bistro' })).toBe('custom');
+
+    // Závislosti oprávnění v matici
+    const withDiscount = togglePermission(ALL_PERMISSIONS_FALSE, 'posDiscount', true);
+    expect(withDiscount.posSell).toBe(true);
+    expect(togglePermission(withDiscount, 'posSell', false).posDiscount).toBe(false);
+
+    const withCatDelete = togglePermission(ALL_PERMISSIONS_FALSE, 'catalogDelete', true);
+    expect(withCatDelete).toMatchObject({ catalogView: true, catalogManage: true, catalogDelete: true });
+    expect(togglePermission(withCatDelete, 'catalogView', false)).toMatchObject({
+      catalogView: false,
+      catalogManage: false,
+      catalogDelete: false,
+    });
+
+    const withClose = togglePermission(ALL_PERMISSIONS_FALSE, 'reportsClose', true);
+    expect(withClose.reportsView).toBe(true);
+    expect(togglePermission(withClose, 'reportsView', false).reportsClose).toBe(false);
   });
 });
 

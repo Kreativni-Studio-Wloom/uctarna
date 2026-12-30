@@ -1,10 +1,23 @@
 'use client';
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { authHeaders } from '@/lib/authHeaders';
 import { useAuth } from '@/contexts/AuthContext';
 import { fetchMyMemberships } from '@/lib/employees/client';
 import dynamic from 'next/dynamic';
-import { resolveInitialBillingPlan, saveBillingPlan } from '@/lib/billingPlan';
+import {
+  BILLING_PLANS,
+  DEFAULT_BILLING_PLAN,
+  TRIAL_DAYS,
+  canChooseBillingPlan,
+  describeBillingState,
+  isBillingActive,
+  isTrialEligible,
+  resolveInitialBillingPlan,
+  saveBillingPlan,
+  type BillingPlan,
+  type BillingState,
+} from '@/lib/billingPlan';
+
 const UserSettingsModal = dynamic(() =>
   import('./dashboard/UserSettingsModal').then((m) => m.UserSettingsModal),
 );
@@ -13,161 +26,338 @@ const TermsGate = dynamic(() => import('./legal/TermsGate').then((m) => m.TermsG
 const HasOwnPlanContext = createContext<boolean>(true);
 export const useHasOwnPlan = () => useContext(HasOwnPlanContext);
 
-type State = { status: string; until: number; canceling: boolean; yearly: boolean; used: boolean };
+class BillingCallError extends Error {
+  constructor(
+    public readonly status: number,
+    public readonly code?: string,
+  ) {
+    super(code || `HTTP ${status}`);
+  }
+}
+
 async function call(action: string) {
   const res = await fetch('/api/billing', {
     method: 'POST',
     headers: { ...(await authHeaders()), 'Content-Type': 'application/json' },
     body: JSON.stringify({ action }),
   });
-  if (!res.ok) throw Error();
-  return res.json();
+  const data = (await res.json().catch(() => ({}))) as {
+    state?: BillingState | null;
+    url?: string;
+    error?: string;
+  };
+  if (!res.ok) throw new BillingCallError(res.status, data.error);
+  return data;
 }
+
+function billingErrorMessage(err: unknown): string {
+  if (err instanceof BillingCallError) {
+    if (err.status === 403 && err.code === 'terms_required') {
+      return 'Před spuštěním předplatného je potřeba odsouhlasit aktuální Podmínky užívání.';
+    }
+    if (err.status === 503 && err.code === 'sandbox_required') {
+      return 'Platební brána je v tomto prostředí dočasně nedostupná.';
+    }
+  }
+  return 'Stripe se nepodařilo kontaktovat. Zkuste to prosím znovu.';
+}
+
+const PLAN_ORDER: BillingPlan[] = ['year', 'month'];
+
+const TONE_BADGE_CLASSES = {
+  trial: 'bg-brand-100 text-brand-800 dark:bg-brand-900/40 dark:text-brand-200',
+  active: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200',
+  canceling: 'bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200',
+  warning: 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200',
+} as const;
+
 export function Billing({ children }: { children?: ReactNode }) {
   const { signOutUser } = useAuth();
-  const [state, setState] = useState<State | null>();
+  const [state, setState] = useState<BillingState | null | undefined>(undefined);
   const [hasEmployeeAccess, setHasEmployeeAccess] = useState<boolean | null>(children ? null : false);
+  const [, setExpiredAt] = useState(0);
   const [busy, setBusy] = useState(false);
   const [settings, setSettings] = useState(false);
-  const [error, setError] = useState(false);
-  const [year, setYear] = useState(false);
-  useEffect(() => {
-    setYear(resolveInitialBillingPlan(new URLSearchParams(location.search).get('plan')) === 'year');
-    let mounted = true;
-    function refresh() {
-      call('status')
+  const [error, setError] = useState<string | null>(null);
+  const [returningFromCheckout, setReturningFromCheckout] = useState(false);
+  const [plan, setPlan] = useState<BillingPlan>(DEFAULT_BILLING_PLAN);
+
+  const refresh = useCallback(() => {
+    let activeCall = true;
+    call('status')
+      .then((r) => {
+        if (!activeCall) return;
+        setState(r.state ?? null);
+        setError(null);
+      })
+      .catch((err) => {
+        if (!activeCall) return;
+        setError(billingErrorMessage(err));
+      });
+    if (children) {
+      fetchMyMemberships()
         .then((r) => {
-          if (mounted) {
-            setState(r.state);
-            setError(false);
-          }
+          if (activeCall) setHasEmployeeAccess(r.memberships.length > 0);
         })
         .catch(() => {
-          if (mounted) setError(true);
+          if (activeCall) setHasEmployeeAccess(false);
         });
-      if (children) {
-        fetchMyMemberships()
-          .then((r) => {
-            if (mounted) setHasEmployeeAccess(r.memberships.length > 0);
-          })
-          .catch(() => {
-            if (mounted) setHasEmployeeAccess(false);
-          });
-      }
     }
-    refresh();
-    window.addEventListener('focus', refresh);
     return () => {
-      mounted = false;
-      window.removeEventListener('focus', refresh);
+      activeCall = false;
     };
   }, [children]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    setPlan(resolveInitialBillingPlan(params.get('plan')));
+    if (params.get('billing') === 'success') {
+      setReturningFromCheckout(true);
+    }
+    const cancelInitial = refresh();
+    const onFocus = () => {
+      refresh();
+    };
+    window.addEventListener('focus', onFocus);
+    return () => {
+      cancelInitial();
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [refresh]);
+
+  // Recheck the plan at the end of the prepaid period, even in a tab left open.
+  useEffect(() => {
+    if (!state || !isBillingActive(state)) return;
+    let timer: ReturnType<typeof setTimeout>;
+    let cancel: (() => void) | undefined;
+    const schedule = () => {
+      const remaining = state.until - Date.now();
+      if (remaining > 0) {
+        timer = setTimeout(schedule, Math.min(remaining, 2_000_000_000));
+      } else {
+        setExpiredAt(state.until);
+        cancel = refresh();
+      }
+    };
+    schedule();
+    return () => {
+      clearTimeout(timer);
+      cancel?.();
+    };
+  }, [state, refresh]);
+
+  const active = isBillingActive(state);
+
+  useEffect(() => {
+    if (!children || !active || !returningFromCheckout) return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('billing')) {
+      url.searchParams.delete('billing');
+      window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+    }
+    setReturningFromCheckout(false);
+  }, [children, active, returningFromCheckout]);
+
+  function selectPlan(next: BillingPlan) {
+    setPlan(next);
+    saveBillingPlan(next);
+  }
+
   async function go(action: string) {
     setBusy(true);
-    setError(false);
+    setError(null);
     try {
-      location.assign((await call(action)).url);
-    } catch {
-      setError(true);
+      const res = await call(action);
+      if (!res.url) throw new Error('missing_url');
+      location.assign(res.url);
+    } catch (err) {
+      setError(billingErrorMessage(err));
       setBusy(false);
     }
   }
-  const active = Boolean(state && ['trialing', 'active'].includes(state.status) && state.until > Date.now());
+
   if (children && active)
     return <HasOwnPlanContext.Provider value={true}>{children}</HasOwnPlanContext.Provider>;
   if (children && hasEmployeeAccess)
     return <HasOwnPlanContext.Provider value={false}>{children}</HasOwnPlanContext.Provider>;
-  const choose = !state || ['none', 'canceled', 'incomplete_expired'].includes(state.status);
-  const trial = choose && !state?.used;
-  const price = year ? '2 490 Kč ročně' : '249 Kč měsíčně';
+
+  const choose = canChooseBillingPlan(state);
+  const trial = isTrialEligible(state);
+  const activePlan = BILLING_PLANS[plan];
+  const summary = !choose && state ? describeBillingState(state) : null;
+  const ready = state !== undefined && (!children || hasEmployeeAccess !== null);
+
   return (
     <div className={children ? 'min-h-dvh grid place-items-center bg-slate-50 dark:bg-gray-950 p-4' : ''}>
       <section
         className={
           'w-full max-w-lg space-y-5 ' +
-          (children ? 'rounded-3xl bg-white dark:bg-gray-900 p-6 sm:p-9 shadow-sm' : '')
+          (children
+            ? 'rounded-3xl bg-white dark:bg-gray-900 p-6 sm:p-9 shadow-sm border border-gray-200/80 dark:border-gray-800'
+            : '')
         }
       >
-        {state !== undefined && (!children || hasEmployeeAccess !== null) && (
+        {ready && (
           <>
-            <p className="rounded-xl bg-amber-100 p-3 text-sm text-amber-950">Testovací prostředí · Použijte jen testovací kartu Stripe. Skutečné peníze se nestrhnou.</p>
-            <h2 className="text-2xl font-bold tracking-tight">
-              {trial ? '14 dní zdarma s Účtárnou' : 'Předplatné Účtárny'}
+            {children && trial && (
+              <span className="inline-flex items-center rounded-full bg-brand-50 dark:bg-brand-900/30 px-3 py-1 text-xs font-semibold text-brand-700 dark:text-brand-300">
+                Krok 3 z 3 · Aktivace zkušebního období
+              </span>
+            )}
+            <p className="rounded-xl bg-amber-100 dark:bg-amber-900/30 p-3 text-sm text-amber-950 dark:text-amber-200">
+              Testovací prostředí · Použijte jen testovací kartu Stripe. Skutečné peníze se nestrhnou.
+            </p>
+            <h2 className="text-2xl font-bold tracking-tight text-gray-900 dark:text-white">
+              {trial ? `${TRIAL_DAYS} dní zdarma s Účtárnou` : 'Předplatné Účtárny'}
             </h2>
             {choose ? (
               <>
-                <p>Pokladna, přehledy, AI chat i věrnostní karty v jednom tarifu.</p>
-                <div className="grid grid-cols-2 gap-3">
-                  {[false, true].map((y) => (
-                    <button
-                      type="button"
-                      key={String(y)}
-                      aria-pressed={year === y}
-                      onClick={() => {
-                        setYear(y);
-                        saveBillingPlan(y ? 'year' : 'month');
-                      }}
-                      className={
-                        'rounded-2xl border-2 p-4 text-left ' +
-                        (year === y ? 'border-brand-600 bg-brand-50 text-brand-900' : 'border-gray-200')
-                      }
-                    >
-                      {y ? 'Ročně' : 'Měsíčně'}
-                      <strong className="block text-xl">{y ? '2 490' : '249'} Kč</strong>
-                      <small>{y ? '2 měsíce zdarma · ušetříte 498 Kč' : 'Platba každý měsíc'}</small>
-                    </button>
-                  ))}
+                <p className="text-sm leading-6 text-gray-600 dark:text-gray-300">
+                  Jeden tarif se všemi funkcemi — pokladna, QR platby, SumUp, EET 2.0, věrnostní karty i AI asistent.
+                </p>
+                {!trial && state?.used && (
+                  <p className="rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/60 p-3 text-sm text-gray-700 dark:text-gray-300">
+                    {TRIAL_DAYS}denní zkušební období už bylo u tohoto účtu využito. Předplatné se aktivuje ihned po
+                    zaplacení.
+                  </p>
+                )}
+                <div
+                  role="radiogroup"
+                  aria-label="Volba tarifu předplatného"
+                  className="grid grid-cols-1 sm:grid-cols-2 gap-3"
+                >
+                  {PLAN_ORDER.map((planId) => {
+                    const spec = BILLING_PLANS[planId];
+                    const selected = plan === planId;
+                    return (
+                      <button
+                        type="button"
+                        role="radio"
+                        key={planId}
+                        aria-checked={selected}
+                        tabIndex={selected ? 0 : -1}
+                        onClick={() => selectPlan(planId)}
+                        onKeyDown={(e) => {
+                          if (
+                            e.key === 'ArrowRight' ||
+                            e.key === 'ArrowDown' ||
+                            e.key === 'ArrowLeft' ||
+                            e.key === 'ArrowUp'
+                          ) {
+                            e.preventDefault();
+                            selectPlan(planId === 'year' ? 'month' : 'year');
+                          }
+                        }}
+                        className={
+                          'rounded-2xl border-2 p-4 text-left transition-colors ' +
+                          (selected
+                            ? 'border-brand-600 bg-brand-50 text-brand-950 dark:bg-brand-900/30 dark:text-white'
+                            : 'border-gray-200 dark:border-gray-700 hover:border-gray-300 dark:hover:border-gray-600 text-gray-900 dark:text-gray-100')
+                        }
+                      >
+                        <span className="flex items-center justify-between gap-2 text-sm font-semibold">
+                          <span>{spec.label}</span>
+                          {spec.savingsBadge && (
+                            <span className="rounded-full bg-amber-300 px-2 py-0.5 text-[11px] font-bold text-gray-950">
+                              {spec.savingsBadge}
+                            </span>
+                          )}
+                        </span>
+                        <strong className="mt-1.5 block text-xl font-bold">
+                          {spec.priceFormatted}{' '}
+                          <span className="text-xs font-medium text-gray-500 dark:text-gray-400">
+                            {spec.periodLabel}
+                          </span>
+                        </strong>
+                        <small className="mt-1 block text-xs text-gray-600 dark:text-gray-400">
+                          {spec.monthlyEquivalent
+                            ? `${spec.monthlyEquivalent} · ušetříte 498 Kč`
+                            : spec.savingsDetail}
+                        </small>
+                      </button>
+                    );
+                  })}
                 </div>
-                <p className="text-sm leading-6">
+                <p className="rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50/80 dark:bg-gray-800/50 p-3.5 text-sm leading-6 text-gray-700 dark:text-gray-300">
                   {trial
-                    ? 'Dnes 0 Kč. Vyžadujeme kartu. Po 14 dnech se automaticky strhne '
+                    ? `Dnes platíte 0 Kč. Pro spuštění ${TRIAL_DAYS}denního zkušebního období zadáte platební kartu. Po ${TRIAL_DAYS} dnech se předplatné automaticky obnovuje za `
                     : 'Dnes zaplatíte '}
-                  {price}. Předplatné se automaticky obnovuje. Zrušit ho můžete kdykoli v nastavení účtu
-                  {trial ? ', před koncem zkoušky bez platby' : ''}.
+                  <strong className="text-gray-900 dark:text-white">{activePlan.renewalPhrase}</strong> (neplátce DPH,
+                  cena je konečná).{' '}
+                  {!trial && 'Předplatné se automaticky obnovuje. '}
+                  Zrušit ho můžete kdykoli v Nastavení účtu → Předplatné
+                  {trial ? ' — při zrušení před koncem zkoušky nic neplatíte' : ' před datem další platby'}.
                 </p>
                 <button
+                  type="button"
                   disabled={busy}
-                  onClick={() => go(year ? 'year' : 'month')}
-                  className="w-full rounded-xl bg-brand-600 p-3 font-semibold text-white"
+                  onClick={() => go(plan)}
+                  className="w-full rounded-xl bg-brand-600 hover:bg-brand-700 disabled:opacity-60 p-3.5 font-semibold text-white transition-colors"
                 >
-                  {trial ? 'Pokračovat ke zkoušce zdarma' : 'Pokračovat k platbě'}
+                  {busy
+                    ? 'Přesměrovávám do Stripe…'
+                    : trial
+                      ? 'Pokračovat ke zkoušce zdarma'
+                      : 'Pokračovat k platbě'}
                 </button>
               </>
             ) : (
-              <p>
-                {state?.yearly ? '2 490 Kč ročně' : '249 Kč měsíčně'} ·{' '}
-                {active
-                  ? (state.canceling
-                      ? 'Přístup skončí'
-                      : state.status === 'trialing'
-                        ? 'První platba'
-                        : 'Další platba') +
-                    ' ' +
-                    new Date(state.until).toLocaleString('cs-CZ')
-                  : 'Zkontrolujte platbu ve Stripe.'}
-              </p>
+              summary && (
+                <div className="space-y-3 rounded-2xl border border-gray-200 dark:border-gray-700 bg-gray-50/80 dark:bg-gray-800/50 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span
+                      className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold ${TONE_BADGE_CLASSES[summary.tone]}`}
+                    >
+                      {summary.badge}
+                    </span>
+                    <span className="text-sm font-semibold text-gray-900 dark:text-white">{summary.planLabel}</span>
+                  </div>
+                  <p className="text-sm leading-6 text-gray-800 dark:text-gray-200">{summary.detail}</p>
+                  <p className="text-xs leading-5 text-gray-600 dark:text-gray-400">{summary.footnote}</p>
+                </div>
+              )
             )}
             {state && (
-              <button disabled={busy} className="font-semibold underline" onClick={() => go('portal')}>
-                Správa plateb, faktur a zrušení
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => go('portal')}
+                className="w-full rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-60 px-4 py-2.5 text-sm font-semibold text-gray-800 dark:text-gray-100 transition-colors"
+              >
+                {busy
+                  ? 'Otevírám zákaznický portál…'
+                  : choose
+                    ? 'Správa plateb a faktur ve Stripe'
+                    : 'Správa plateb, faktur a zrušení'}
               </button>
             )}
           </>
         )}
         {error ? (
-          <p role="alert">
-            Stripe se nepodařilo kontaktovat.{' '}
-            <button className="underline" onClick={() => location.reload()}>
+          <div
+            role="alert"
+            className="rounded-xl border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-900/20 p-3.5 text-sm text-red-800 dark:text-red-300"
+          >
+            {error}{' '}
+            <button type="button" className="font-semibold underline" onClick={() => refresh()}>
               Zkusit znovu
             </button>
-          </p>
+          </div>
         ) : (
-          (state === undefined || (children && hasEmployeeAccess === null)) && <p>Ověřujeme předplatné…</p>
+          !ready && (
+            <p className="text-sm text-gray-600 dark:text-gray-300">
+              {returningFromCheckout ? 'Dokončujeme aktivaci předplatného…' : 'Ověřujeme předplatné…'}
+            </p>
+          )
         )}
         {children && (
-          <div className="flex justify-between text-sm">
-            <button onClick={() => setSettings(true)}>Nastavení účtu</button>
-            <button onClick={signOutUser}>Odhlásit se</button>
+          <div className="flex justify-between border-t border-gray-200 dark:border-gray-800 pt-4 text-sm text-gray-600 dark:text-gray-400">
+            <button type="button" className="hover:text-gray-900 dark:hover:text-white underline underline-offset-2" onClick={() => setSettings(true)}>
+              Nastavení účtu
+            </button>
+            <button type="button" className="hover:text-gray-900 dark:hover:text-white underline underline-offset-2" onClick={signOutUser}>
+              Odhlásit se
+            </button>
           </div>
         )}
       </section>

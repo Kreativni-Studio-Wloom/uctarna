@@ -1,3 +1,6 @@
+import { syncPendingSale } from '@/lib/employees/catalogSync';
+import { resolveStoreAccess } from '@/lib/employees/server';
+import { adminDb } from '@/lib/firebase-admin';
 import { z } from 'zod';
 import { HttpError, ID_RE } from '@/lib/eet/db';
 import { errorReply, parseJson, reply, requireUser } from '@/lib/eet/http';
@@ -93,7 +96,15 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   try {
     const uid = await requireUser(request);
-    const body = await parseJson(request, patchDispatchSchema);
+    const body = await parseJson(request, z.union([patchDispatchSchema, z.object({
+      action: z.literal('syncCatalog'), storeId: z.string().regex(ID_RE),
+      ownerUid: z.string().regex(ID_RE), saleId: z.string().regex(ID_RE),
+    })]));
+    if (body.action === 'syncCatalog') {
+      const access = await resolveStoreAccess(uid, body.storeId, body.ownerUid, { requireAll: ['posSell'] });
+      await syncPendingSale(adminDb, access.ownerUid, body.storeId, body.saleId);
+      return reply({ ok: true });
+    }
     const result = await updateDispatchStatus(uid, body.storeId, body.ownerUid, body.action, body.saleIds);
     return reply({ ok: true, ...result });
   } catch (e) {

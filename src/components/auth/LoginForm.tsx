@@ -175,7 +175,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess, switchEmail }) 
     <div className={switching ? 'uc-access uc-compact' : `uc-access uc-entry${isSignup ? ' uc-signup' : ''}`}>
       {!switching && (
         <div className="uc-intro">
-          <a href="https://uctarna.eu/predstaveni" className="uc-logo">
+          <a href="/predstaveni" className="uc-logo">
             <Store size={32} aria-hidden />
             Účtárna
           </a>
@@ -200,15 +200,15 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess, switchEmail }) 
                 <li>
                   <span>2</span>
                   <div>
-                    <strong>Ověříte e-mail a aktivujete {TRIAL_DAYS} dní zdarma</strong>
-                    <small>Zadáte platební kartu, dnes platíte 0 Kč.</small>
+                    <strong>Ověříte e-mail</strong>
+                    <small>Šestimístným kódem ze schránky.</small>
                   </div>
                 </li>
                 <li>
                   <span>3</span>
                   <div>
-                    <strong>Otevřete první prodejnu</strong>
-                    <small>Přidáte zboží a můžete hned markovat i s průvodcem.</small>
+                    <strong>Aktivujete {TRIAL_DAYS} dní zdarma</strong>
+                    <small>Zadáte platební kartu (dnes 0 Kč) a otevřete první prodejnu.</small>
                   </div>
                 </li>
               </ol>
@@ -266,7 +266,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess, switchEmail }) 
       )}
       <div>
         <div className="uc-panel">
-          {isSignup && <span className="uc-step-pill">Krok 1 z 2 · Účet a výběr tarifu</span>}
+          {isSignup && <span className="uc-step-pill">Krok 1 z 3 · Účet a výběr tarifu</span>}
           <h1>{title}</h1>
           {reset && <p>Na e-mail k vašemu účtu vám pošleme odkaz pro nastavení nového hesla.</p>}
           {isSignup && (
@@ -281,8 +281,20 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess, switchEmail }) 
                       type="button"
                       role="radio"
                       aria-checked={checked}
+                      tabIndex={checked ? 0 : -1}
                       className="uc-plan-option"
                       onClick={() => selectPlan(planId)}
+                      onKeyDown={(e) => {
+                        if (
+                          e.key === 'ArrowRight' ||
+                          e.key === 'ArrowDown' ||
+                          e.key === 'ArrowLeft' ||
+                          e.key === 'ArrowUp'
+                        ) {
+                          e.preventDefault();
+                          selectPlan(planId === 'year' ? 'month' : 'year');
+                        }
+                      }}
                     >
                       <span className="uc-plan-top">
                         <b>{plan.label}</b>
@@ -311,7 +323,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess, switchEmail }) 
                 <p>
                   Po ověření e-mailu zadáte platební kartu k aktivaci zkušebního období. Po {TRIAL_DAYS}&nbsp;dnech se
                   předplatné automaticky obnovuje za <strong>{activePlan.renewalPhrase}</strong> (neplátce DPH). Zrušíte
-                  kdykoli před účtováním — během {TRIAL_DAYS}&nbsp;dnů nic neplatíte.
+                  kdykoli v&nbsp;nastavení účtu před účtováním — během {TRIAL_DAYS}&nbsp;dnů nic neplatíte.
                 </p>
               </div>
 

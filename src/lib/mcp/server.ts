@@ -99,7 +99,7 @@ export async function handleMcpPost(request: Request, keyFromPath?: string): Pro
       keyFromPath === undefined
         ? `Bearer realm="uctarna-mcp", resource_metadata="${protectedResourceMetadataUrl(publicOrigin(request))}"`
         : 'Bearer realm="uctarna-mcp", error="invalid_token"';
-    return json(rpcError(null, -32001, 'Neplatný nebo zrušený přístup. Připojte se znovu, nebo vytvořte MCP klíč v Účtárně: Nastavení uživatele → MCP přístup.'), 401, {
+    return json(rpcError(null, -32001, 'Neplatný nebo zrušený přístup. Připojte se znovu, nebo vytvořte MCP klíč v Účtárně: Nastavení účtu → MCP přístup.'), 401, {
       'WWW-Authenticate': challenge,
       'Access-Control-Expose-Headers': 'WWW-Authenticate',
     });

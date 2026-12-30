@@ -339,3 +339,9 @@ export async function deleteRedactedSales(
   notifyStoreSalesChanged(storeId);
   return data.deletedIds;
 }
+
+export async function syncOfflineCatalog(ownerUid: string, storeId: string, saleId: string) {
+  await requestJson('/api/employees/store-data/sales', {
+    method: 'PATCH', json: { action: 'syncCatalog', ownerUid, storeId, saleId },
+  });
+}

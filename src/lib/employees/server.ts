@@ -153,6 +153,7 @@ export async function resolveStoreAccess(
   }
 
   const permissions = normalizePermissions(member.permissions);
+  if (storeData.type === 'prodejna') permissions.dispatchManage = false;
   const preset = (typeof member.preset === 'string' ? member.preset : 'custom') as EmployeePreset;
 
   if (options.requireAll?.length) {
@@ -392,6 +393,7 @@ export async function createStoreInvite(
     preset: params.preset,
     permissions: params.permissions,
   });
+  if (access.store.type === 'prodejna') permissions.dispatchManage = false;
   if (!hasAnyPermission(permissions)) {
     throw new HttpError(400, 'empty_permissions', 'Vyberte alespoň jedno oprávnění.');
   }
@@ -681,6 +683,7 @@ export async function acceptStoreInvite(
         : String(d.storeName ?? 'Prodejna');
     const storeType = storeData.type === 'bistro' ? 'bistro' : 'prodejna';
     const permissions = normalizePermissions(d.permissions);
+    if (storeData.type === 'prodejna') permissions.dispatchManage = false;
     const preset = (typeof d.preset === 'string' ? d.preset : 'custom') as EmployeePreset;
     const note = typeof d.note === 'string' && d.note.trim() ? d.note : null;
     const nowTs = Timestamp.fromDate(now);
@@ -743,7 +746,7 @@ export async function updateStoreMember(
   if (!ID_RE.test(params.memberUid)) {
     throw new HttpError(400, 'invalid_member', 'Neplatné ID zaměstnance.');
   }
-  await resolveStoreAccess(params.ownerUid, params.storeId, params.ownerUid, { ownerOnly: true, db });
+  const access = await resolveStoreAccess(params.ownerUid, params.storeId, params.ownerUid, { ownerOnly: true, db });
 
   const memberRef = db.doc(employeePaths.member(params.ownerUid, params.storeId, params.memberUid));
   const membershipRef = db.doc(employeePaths.userMembership(params.memberUid, params.ownerUid, params.storeId));
@@ -766,6 +769,7 @@ export async function updateStoreMember(
             permissions: normalizePermissions(current.permissions),
           };
 
+    if (access.store.type === 'prodejna') permissions.dispatchManage = false;
     if (!hasAnyPermission(permissions)) {
       throw new HttpError(400, 'empty_permissions', 'Vyberte alespoň jedno oprávnění.');
     }

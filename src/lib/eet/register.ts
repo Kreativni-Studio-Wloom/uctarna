@@ -1,9 +1,9 @@
-import { isQuickSaleProductId } from '@/lib/quickSaleId';
+import { prepareCatalogSync } from '@/lib/employees/catalogSync';
 import 'server-only';
 import { computeEetAmountCZK } from './amount';
 import { EetValidationError, computeNextRetryAt, sendTrzbaAttempt, type EetAttempt } from './attempt';
 import { getStoreCredentials } from './credentials';
-import { FieldValue, type Transaction } from 'firebase-admin/firestore';
+import { type Transaction } from 'firebase-admin/firestore';
 import { allocateReceiptNo, compact, paths, toDate, ts, type Db } from './db';
 import { isEetEnabled, resolveEetSettings, type ResolvedEetSettings } from './flags';
 import { formatAmount, formatDateTimePrague, validateTrzbaData } from './format';
@@ -51,7 +51,7 @@ export const LOCK_MS = 60_000;
 
 const FINAL_STATUSES = new Set(['sent', 'test', 'not_required']);
 
-type SaleDoc = Partial<Sale> & { eet?: SaleEet; createdAt?: unknown };
+type SaleDoc = Partial<Sale> & { createdByUid?: string; eet?: SaleEet; createdAt?: unknown };
 
 /*
  * soldCount offline dokladu (pendingNumber, bez receiptNo) přičítá server, a to právě jednou:
@@ -60,19 +60,12 @@ type SaleDoc = Partial<Sale> & { eet?: SaleEet; createdAt?: unknown };
  * (serverový doklad už číslo má a soldCount přičetl finalize / callback), ani při opakované záloze.
  * Čtení produktů musí proběhnout před zápisy transakce; smazaný produkt se přeskočí.
  */
-async function prepareOfflineSoldCount(tx: Transaction, db: Db, uid: string, storeId: string, sale: SaleDoc): Promise<() => void> {
-  const qty = new Map<string, number>();
-  for (const item of sale.items ?? []) {
-    if (!item?.productId || isQuickSaleProductId(item.productId) || item.productId.includes('/') || typeof item.quantity !== 'number' || !item.quantity) continue;
-    qty.set(item.productId, (qty.get(item.productId) ?? 0) + item.quantity);
-  }
-  const refs = [...qty.keys()].map((id) => db.doc(paths.product(uid, storeId, id)));
-  const snaps = await Promise.all(refs.map((r) => tx.get(r)));
+async function prepareOfflineSoldCount(tx: Transaction, db: Db, uid: string, storeId: string, saleId: string, sale: SaleDoc): Promise<() => void> {
+  const sync = await prepareCatalogSync(tx, db, uid, storeId, sale.items ?? [],
+    !!sale.createdByUid && sale.createdByUid !== uid);
   return () => {
-    snaps.forEach((snap, i) => {
-      if (!snap.exists) return;
-      tx.update(refs[i], { soldCount: FieldValue.increment(qty.get(refs[i].id)!), updatedAt: FieldValue.serverTimestamp() });
-    });
+    sync.apply();
+    tx.update(db.doc(paths.sale(uid, storeId, saleId)), { items: sync.items });
   };
 }
 
@@ -204,7 +197,7 @@ export async function registerSale(
         const alloc = await allocateReceiptNo(tx, db, uid, storeId, settings.receiptSeries, t);
         receiptNo = alloc.receiptNo;
         commitCounter = alloc.commit;
-        if (sale.pendingNumber === true) applySold = await prepareOfflineSoldCount(tx, db, uid, storeId, sale);
+        if (sale.pendingNumber === true) applySold = await prepareOfflineSoldCount(tx, db, uid, storeId, saleId, sale);
       }
       applySold?.();
       const testEet: SaleEet = compact({ ...eet, status: 'test', env: eet.env ?? settings.environment, nextRetryAt: null, lockUntil: null });
@@ -222,7 +215,7 @@ export async function registerSale(
         const alloc = await allocateReceiptNo(tx, db, uid, storeId, settings.receiptSeries, t);
         receiptNo = alloc.receiptNo;
         commitCounter = alloc.commit;
-        if (sale.pendingNumber === true) applySold = await prepareOfflineSoldCount(tx, db, uid, storeId, sale);
+        if (sale.pendingNumber === true) applySold = await prepareOfflineSoldCount(tx, db, uid, storeId, saleId, sale);
       }
       applySold?.();
       const { exemptReason, ...rest } = eet;
@@ -256,7 +249,7 @@ export async function registerSale(
         const alloc = await allocateReceiptNo(tx, db, uid, storeId, settings.receiptSeries, t);
         receiptNo = alloc.receiptNo;
         commitCounter = alloc.commit;
-        if (sale.pendingNumber === true) applySold = await prepareOfflineSoldCount(tx, db, uid, storeId, sale);
+        if (sale.pendingNumber === true) applySold = await prepareOfflineSoldCount(tx, db, uid, storeId, saleId, sale);
       }
       data = { ...draft, porad_cis: receiptNo };
     }

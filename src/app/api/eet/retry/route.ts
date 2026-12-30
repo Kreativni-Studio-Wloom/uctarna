@@ -1,3 +1,4 @@
+import { syncPendingCatalog } from '@/lib/employees/catalogSync';
 import { adminDb } from '@/lib/firebase-admin';
 import { errorReply, reply, verifyCronSecret } from '@/lib/eet/http';
 import { retryDueAll } from '@/lib/eet/queue';
@@ -16,7 +17,7 @@ export const maxDuration = 60;
 export async function GET(request: Request) {
   try {
     verifyCronSecret(request);
-    const r = await retryDueAll(adminDb);
+    const [r] = await Promise.all([retryDueAll(adminDb), syncPendingCatalog(adminDb)]);
     return reply(r);
   } catch (e) {
     return errorReply(e, 'eet/retry');
