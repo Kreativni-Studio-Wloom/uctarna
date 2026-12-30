@@ -93,7 +93,7 @@ export async function GET(request: Request) {
     }
 
     let expiredAuth = 0;
-    for (const col of ['oauthTokens', 'oauthCodes', 'mcpLinkCodes', 'emailVerifications']) {
+    for (const col of ['oauthTokens', 'oauthCodes', 'mcpLinkCodes', 'emailVerifications', 'accountChallenges', 'accountDevices']) {
       const expired = await adminDb.collection(col).where('expiresAt', '<', Timestamp.fromDate(now)).limit(400).get();
       if (expired.empty) continue;
       const batch = adminDb.batch();

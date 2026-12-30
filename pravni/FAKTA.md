@@ -61,7 +61,7 @@ Stav ke dni 19. 11. 2026. Z těchto faktů se píšou všechny právní dokument
 | Firestore offline cache | IndexedDB | offline režim pokladny | `src/lib/firebase.ts` (`persistentLocalCache`) |
 | Service worker cache `uctarna-shell-v4`, `uctarna-static-v4` | Cache Storage | offline PWA | `public/sw.js` |
 | `uctarna_payment_data`, `uctarna_payment_result`, Bluefy klíče | localStorage | návrat z platby SumUp | `src/lib/sumup*.ts`, `src/lib/browserReturn.ts` |
-| Účty pro rychlé přepínání `uctarna_account_sessions_v1` (e-mail + heslo) – jen při zaškrtnutí „Zapamatovat…“ | localStorage | přepínání účtů | `src/contexts/AuthContext.tsx`, `LoginForm.tsx` |
+| Účty pro rychlé přepínání `uctarna_account_emails_v2` (e-mail, jméno a čas) – jen při zaškrtnutí „Zapamatovat…“ | localStorage | přepínání účtů | `src/contexts/AuthContext.tsx`, `LoginForm.tsx` |
 
 ## 5. Bezpečnostní nálezy (GDPR čl. 32 – musí se opravit dřív, než zásady napíšou „přiměřené zabezpečení“)
 
@@ -70,7 +70,7 @@ Stav ke dni 19. 11. 2026. Z těchto faktů se píšou všechny právní dokument
 | S1 | `/api/chat` věří `userId` z těla požadavku a přes Admin SDK čte, mění a maže data libovolného uživatele (vč. mazání dokladů a změny IBAN) | `src/app/api/chat/route.ts` |
 | S2 | `/api/chats` a `/api/chats/[chatId]` vrací historii AI chatů podle `userId` z URL bez ověření tokenu | `src/app/api/chats/*` |
 | S3 | `/api/send-email` je bez autentizace – kdokoli může přes SMTP provozovatele posílat e-maily komukoli (open relay, spam pod doménou) | `src/app/api/send-email/route.ts` |
-| S4 | Hesla uložená v čitelné podobě v localStorage | `src/contexts/AuthContext.tsx:100` |
+| S4 | odstraněno – původní záznamy se smažou při načtení aplikace, nově se volitelně pamatuje jen e-mail, jméno a čas. |
 | S5 | Ladicí stránky a endpointy dostupné v produkci | `src/app/debug`, `src/app/debug-sumup`, `src/app/sumup-data`, `src/app/api/debug-sumup`, `src/app/api/sumup/debug` |
 | S6 | SMTP s `rejectUnauthorized: false` (nekontroluje certifikát serveru) | `src/app/api/send-email/route.ts:26` |
 
@@ -81,7 +81,7 @@ Stav ke dni 19. 11. 2026. Z těchto faktů se píšou všechny právní dokument
 | S1 | opraveno – `/api/chat` bere `uid` z ověřeného Firebase ID tokenu (`authenticate()`), `saveChat` kontroluje vlastníka |
 | S2 | opraveno – `/api/chats*` ověřuje token a vrací jen vlastní chaty |
 | S3 | opraveno – `/api/send-email` jen pro přihlášené, max. 5 příjemců, limit velikosti, právní patička |
-| S4 | zmírněno – ukládá se jen při výslovném zaškrtnutí „Zapamatovat pro rychlé přepínání účtů na tomto zařízení“ (výchozí zapnuto), popsáno v podmínkách čl. 3.4 a zásadách čl. 8; odstranění hesla z localStorage zůstává doporučením (PLAN 0.4) |
+| S4 | odstraněno – původní záznamy se smažou při načtení aplikace, nově se volitelně pamatuje jen e-mail, jméno a čas. |
 | S5 | opraveno – debug SumUp API v produkci 404 |
 | S6 | opraveno – SMTP s `rejectUnauthorized: true` i v e-mailu uzávěrky z AI asistenta |
 

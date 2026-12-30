@@ -1,0 +1,431 @@
+@font-face {
+  font-family: 'Funnel Display';
+  src: url(/predstaveni/fonts/funnel-display.woff2) format('woff2');
+  font-weight: 300 800;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Funnel Display';
+  src: url(/predstaveni/fonts/funnel-display-cs.woff2) format('woff2');
+  font-weight: 300 800;
+  font-display: swap;
+  unicode-range: U+0100-017F;
+}
+@font-face {
+  font-family: 'Funnel Sans';
+  src: url(/predstaveni/fonts/funnel-sans.woff2) format('woff2');
+  font-weight: 300 800;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Funnel Sans';
+  src: url(/predstaveni/fonts/funnel-sans-cs.woff2) format('woff2');
+  font-weight: 300 800;
+  font-display: swap;
+  unicode-range: U+0100-017F;
+}
+
+.uc-access,
+.uc-settings {
+  font-family: 'Funnel Sans', system-ui, sans-serif;
+  --uc-display: 'Funnel Display', system-ui, sans-serif;
+  --uc-ink: #24103a;
+  --uc-plum: #5a189a;
+  --uc-gold: #ffc83d;
+}
+.uc-access {
+  width: 100%;
+  color: #fff;
+}
+.min-h-screen:has(.uc-entry),
+.uc-verification {
+  background: #5a189a;
+}
+.min-h-screen:has(.uc-entry) > footer {
+  color: #eadcfb;
+}
+.min-h-screen:has(.uc-entry) > footer a:hover {
+  color: white;
+}
+.uc-entry {
+  margin: auto;
+  max-width: 1030px;
+  display: grid;
+  grid-template-columns: 1fr minmax(400px, 474px);
+  align-items: center;
+  gap: 5vw;
+  padding: 0 12px;
+}
+.uc-logo {
+  display: inline-flex;
+  gap: 10px;
+  align-items: center;
+  font: 700 23px/1 var(--uc-display);
+}
+.uc-hero p {
+  font: 700 clamp(46px, 6.3vw, 80px)/0.99 var(--uc-display);
+  letter-spacing: -0.055em;
+  margin: 28px 0 48px;
+}
+.uc-illustration {
+  position: relative;
+  width: min(78%, 302px);
+  margin-left: 4%;
+  padding-bottom: 30px;
+}
+.uc-slip {
+  background: white;
+  color: var(--uc-ink);
+  padding: 24px 24px 40px;
+  transform: rotate(-6deg);
+  font-size: 18px;
+  border-radius: 10px 10px 0 0;
+  mask:
+    linear-gradient(white 0 0) top/100% calc(100% - 8px) no-repeat,
+    conic-gradient(from -45deg at bottom, #000 90deg, transparent 0) bottom/16px 9px repeat-x;
+}
+.uc-slip span,
+.uc-slip strong {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-block: 6px;
+}
+.uc-slip svg {
+  color: var(--uc-plum);
+}
+.uc-slip strong {
+  border-top: 2px dashed #dcc8fb;
+  margin-top: 12px;
+  padding-top: 12px;
+  font-size: 21px;
+}
+.uc-slip b {
+  margin-left: auto;
+}
+.uc-paid {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--uc-gold);
+  color: var(--uc-ink);
+  position: absolute;
+  bottom: 15px;
+  right: -14%;
+  font: 750 22px/1 var(--uc-display);
+  padding: 14px 20px;
+  border-radius: 18px;
+  transform: rotate(7deg);
+  box-shadow: 0 8px 20px #24103a26;
+}
+.uc-panel {
+  background: white;
+  color: var(--uc-ink);
+  border-radius: 26px;
+  padding: clamp(22px, 3vw, 38px);
+  box-shadow: 0 18px 56px #24103a30;
+  color-scheme: light;
+}
+.uc-panel h1 {
+  font: 740 clamp(31px, 3vw, 39px)/1.07 var(--uc-display);
+  letter-spacing: -0.04em;
+}
+.uc-fields {
+  display: grid;
+  gap: 16px;
+  margin-top: 24px;
+}
+.uc-panel label {
+  display: block;
+  font-weight: 650;
+  font-size: 15px;
+}
+.uc-panel p {
+  margin: 14px 0;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.uc-panel small {
+  display: block;
+  font-size: 13px;
+  font-weight: 400;
+  color: #655575;
+  line-height: 1.4;
+  margin-top: 4px;
+}
+.uc-panel .uc-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-weight: 450;
+  line-height: 1.35;
+  cursor: pointer;
+}
+.uc-panel input[type='checkbox'] {
+  accent-color: var(--uc-plum);
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.uc-panel input:not([type='checkbox']) {
+  display: block;
+  background: white;
+  width: 100%;
+  padding: 0 14px;
+  height: 48px;
+  margin-top: 6px;
+  border: 1.5px solid #c8bdd4;
+  border-radius: 12px;
+  font-size: 16px;
+  font-weight: 450;
+  color: var(--uc-ink);
+}
+.uc-panel input::placeholder {
+  color: #796988;
+}
+.uc-access :focus-visible,
+.uc-settings :focus-visible {
+  outline: 3px solid #9961d2;
+  outline-offset: 2px;
+}
+.uc-panel a,
+.uc-link {
+  color: var(--uc-plum);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font-weight: 650;
+}
+.uc-panel .uc-link {
+  min-height: 28px;
+  font-size: 15px;
+}
+.uc-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.uc-password {
+  position: relative;
+}
+.uc-password button {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  color: var(--uc-plum);
+}
+.uc-panel .uc-password input {
+  padding-right: 52px;
+}
+.uc-primary,
+.uc-secondary {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: center;
+  min-height: 52px;
+  width: 100%;
+  padding: 8px 12px;
+  border-radius: 14px;
+  font:
+    700 17px/1.15 'Funnel Sans',
+    sans-serif;
+}
+.uc-primary {
+  background: var(--uc-gold);
+  color: var(--uc-ink);
+}
+.uc-primary:hover {
+  filter: brightness(1.05);
+}
+.uc-secondary {
+  border: 2px solid currentColor;
+  color: var(--uc-plum);
+  margin-top: -5px;
+}
+.uc-secondary:hover {
+  background: #faf5ff;
+}
+.uc-panel button:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+.uc-panel p[role] {
+  padding: 12px 14px;
+  font-size: 15px;
+  border-radius: 12px;
+  margin: 0;
+}
+.uc-panel [role='alert'] {
+  background: #fff1f2;
+  color: #991b1b;
+}
+.uc-panel [role='status'] {
+  background: #ecfdf5;
+  color: #065f46;
+}
+.uc-alt,
+.uc-loyalty {
+  text-align: center;
+  margin-top: 20px;
+  font-size: 15px;
+}
+.uc-loyalty a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font-weight: 650;
+}
+.uc-compact {
+  max-width: 460px;
+  margin: auto;
+}
+.uc-verification {
+  min-height: 100svh;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+}
+.uc-panel input#verify-email-code {
+  text-align: center;
+  letter-spacing: 0.35em;
+  font-size: 26px;
+  height: 62px;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 820px) {
+  .uc-entry {
+    display: block;
+    max-width: 470px;
+    padding: 0;
+  }
+  .uc-hero {
+    display: none;
+  }
+  .uc-intro {
+    text-align: center;
+    margin-bottom: 16px;
+  }
+}
+.uc-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 20px 24px;
+  background: var(--uc-plum);
+  color: white;
+  border-radius: 22px 22px 0 0;
+}
+.uc-heading h3 {
+  font: 700 29px/1.1 var(--uc-display);
+  letter-spacing: -0.03em;
+}
+.uc-heading p {
+  margin-top: 5px;
+  font-size: 15px;
+  color: #eadcfb;
+}
+.uc-heading button {
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  background: #ffffff20;
+}
+.uc-heading button:hover {
+  background: #ffffff35;
+}
+.uc-heading button:focus-visible {
+  outline-color: var(--uc-gold);
+}
+.uc-pages {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  padding: 8px;
+  gap: 3px;
+  background: #f3eef9;
+}
+.uc-pages button {
+  font-weight: 620;
+  font-size: clamp(13px, 3vw, 16px);
+  color: var(--uc-plum);
+  border-radius: 11px;
+  flex: 1;
+  padding-inline: 5px;
+}
+.uc-pages button:hover {
+  background: white;
+}
+.uc-pages button[aria-pressed='true'] {
+  color: var(--uc-ink);
+  background: var(--uc-gold);
+}
+.uc-contents {
+  overscroll-behavior: contain;
+}
+.uc-contents input:not([type='checkbox']) {
+  font-size: 16px;
+  border-radius: 12px;
+}
+.uc-contents .uc-save {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: white;
+  background: var(--uc-plum);
+  width: 100%;
+  border-radius: 12px;
+  font-weight: 650;
+}
+.uc-contents .uc-save:disabled {
+  opacity: 0.6;
+}
+.uc-security h4,
+.uc-contents > div > div:first-child:has(> svg) {
+  font: 700 19px/1.2 var(--uc-display);
+}
+.uc-security > div.space-y-2 {
+  padding-top: 10px;
+  border-top: 1px solid #9487ad42;
+}
+.uc-security strong {
+  font-size: 16px;
+}
+.uc-security button:disabled {
+  cursor: default;
+}
+@media (max-width: 390px) {
+  .uc-pages button {
+    flex-basis: 45%;
+  }
+  .uc-heading {
+    padding: 14px 18px;
+  }
+  .uc-contents {
+    padding: 16px;
+  }
+}
+
+/* Připojení externí aplikace používá vlastní úzký sloupec. */
+.max-w-md > .uc-entry {
+  display: block;
+  padding: 0;
+}
+.max-w-md > .uc-entry .uc-hero {
+  display: none;
+}
+.max-w-md > .uc-entry .uc-intro {
+  text-align: center;
+  margin-bottom: 16px;
+}
+.max-w-md:has(> .uc-entry) > p {
+  color: white !important;
+}
+.uc-access .uc-fields,
+.uc-entry > div {
+  min-width: 0;
+}

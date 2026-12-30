@@ -1,7 +1,7 @@
 import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { isValidIco, LEGAL_FOOTER_LINKS, LOYALTY_ACCOUNT_VERSION, LOYALTY_AGREEMENT_VERSION, TERMS_VERSION, withLegalEmailFooter } from '@/lib/legal';
+import { ANNEX_VERSION, PRIVACY_VERSION, isValidIco, LEGAL_FOOTER_LINKS, LOYALTY_ACCOUNT_VERSION, LOYALTY_AGREEMENT_VERSION, TERMS_VERSION, withLegalEmailFooter } from '@/lib/legal';
 import { getLegalDoc, LEGAL_DOC_SLUGS, parseLegalMarkdown, slugifyHeading } from '@/lib/legalDocs';
 import { decideRetention, lastActivity } from '@/lib/retention';
 import { mustVerifyEmail } from '@/lib/emailVerification';
@@ -40,10 +40,10 @@ describe('patička e-mailů', () => {
 });
 
 describe('právní dokumenty', () => {
-  it('každý dokument má verzi shodnou s TERMS_VERSION a nadpis', () => {
+  it('každý dokument má správnou verzi a nadpis', () => {
     for (const slug of LEGAL_DOC_SLUGS) {
       const doc = getLegalDoc(slug);
-      expect(doc.version, slug).toBe(slug === 'vernostni-karty-podminky' ? LOYALTY_AGREEMENT_VERSION : slug === 'vernostni-karty-ucet' ? LOYALTY_ACCOUNT_VERSION : TERMS_VERSION);
+      expect(doc.version, slug).toBe(slug === 'ochrana-osobnich-udaju' ? PRIVACY_VERSION : slug === 'vernostni-karty-podminky' ? LOYALTY_AGREEMENT_VERSION : slug === 'vernostni-karty-ucet' ? LOYALTY_ACCOUNT_VERSION : slug === 'podminky' ? TERMS_VERSION : ANNEX_VERSION);
       expect(doc.title.length).toBeGreaterThan(5);
       expect(doc.body).not.toMatch(/^#\s/m);
     }

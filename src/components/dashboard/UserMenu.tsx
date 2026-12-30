@@ -9,11 +9,12 @@ import { LogOut, User as UserIcon, Users, Settings } from 'lucide-react';
 
 interface UserMenuProps {
   onClose: () => void;
+  onSwitch: (email: string) => void;
   onOpenSettings: () => void;
 }
 
-export const UserMenu: React.FC<UserMenuProps> = ({ onClose, onOpenSettings }) => {
-  const { user, signOutUser, switchableAccounts, switchAccount } = useAuth();
+export const UserMenu: React.FC<UserMenuProps> = ({ onClose, onOpenSettings, onSwitch }) => {
+  const { user, signOutUser, switchableAccounts } = useAuth();
 
   const handleSignOut = async () => {
     await signOutUser();
@@ -30,7 +31,7 @@ export const UserMenu: React.FC<UserMenuProps> = ({ onClose, onOpenSettings }) =
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.95, y: -10 }}
         transition={{ duration: 0.1 }}
-        className="absolute right-0 top-12 w-72 bg-white dark:bg-gray-800 rounded-2xl shadow-xl border border-gray-200 dark:border-gray-700 p-3 z-50"
+        className="absolute right-0 top-12 w-72 max-h-[75vh] overflow-y-auto break-words bg-white dark:bg-gray-800 rounded-2xl shadow-xl border border-gray-200 dark:border-gray-700 p-3 z-50"
       >
         {/* User Info */}
         <div className="px-4 py-3 border border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50/70 dark:bg-gray-900/20">
@@ -61,7 +62,7 @@ export const UserMenu: React.FC<UserMenuProps> = ({ onClose, onOpenSettings }) =
             <Settings className="h-4 w-4 mr-3" />
             Nastavení uživatele
           </button>
-          {switchableAccounts.filter(a => a.email !== user?.email).length > 0 && (
+          {switchableAccounts.filter(a => a.email !== user?.email?.toLowerCase()).length > 0 && (
             <div className="mt-3 pt-3 border-t border-gray-200 dark:border-gray-700">
               <div className="flex items-center justify-center text-xs uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-3">
                 <Users className="h-3 w-3 mr-2" />
@@ -69,12 +70,12 @@ export const UserMenu: React.FC<UserMenuProps> = ({ onClose, onOpenSettings }) =
               </div>
               <div className="space-y-1">
                 {switchableAccounts
-                  .filter(a => a.email !== user?.email)
+                  .filter(a => a.email !== user?.email?.toLowerCase())
                   .map((acc) => (
                   <button
                     key={acc.email}
                     onClick={async () => {
-                      await switchAccount(acc.email);
+                      onSwitch(acc.email);
                       onClose();
                     }}
                     className="w-full px-3 py-2.5 rounded-xl text-center hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors border border-transparent hover:border-gray-200 dark:hover:border-gray-600"
@@ -88,6 +89,7 @@ export const UserMenu: React.FC<UserMenuProps> = ({ onClose, onOpenSettings }) =
               </div>
             </div>
           )}
+          <button className="w-full py-2 text-sm text-brand-600 dark:text-brand-400" onClick={() => { onSwitch(''); onClose(); }}>Přihlásit jiný účet</button>
           <button
             onClick={handleSignOut}
             className="w-full mt-2 px-4 py-2.5 text-sm text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-xl flex items-center justify-center transition-colors"

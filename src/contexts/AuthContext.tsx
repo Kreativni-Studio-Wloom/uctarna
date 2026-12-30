@@ -1,26 +1,14 @@
 'use client';
 
 import React, { createContext, useContext, useEffect, useState, useMemo, useCallback, useRef } from 'react';
-import { User as FirebaseUser, onAuthStateChanged, signOut, signInWithEmailAndPassword } from 'firebase/auth';
+import { User as FirebaseUser, onAuthStateChanged, signOut } from 'firebase/auth';
 import { doc, setDoc, collection, query, where, onSnapshot, getDocs, getDocsFromCache } from 'firebase/firestore';
 import { auth, db } from '@/lib/firebase';
+import { deviceAction } from '@/lib/accountDevicesClient';
 import { mustVerifyEmail } from '@/lib/emailVerification';
 import { User, UserSettings, Store } from '@/types';
 
-const ACCOUNT_SESSIONS_STORAGE_KEY = 'uctarna_account_sessions_v1';
-
-interface StoredAccountSession {
-  email: string;
-  password: string;
-  displayName: string | null;
-  lastUsedAt: number;
-}
-
-interface SwitchableAccount {
-  email: string;
-  displayName: string | null;
-  lastUsedAt: number;
-}
+import { ACCOUNT_KEY, LEGACY_KEY, loadStoredSessions, saveAccounts, type SwitchableAccount } from '@/lib/rememberedAccounts';
 
 interface AuthContextType {
   user: User | null;
@@ -34,9 +22,8 @@ interface AuthContextType {
   /** Po potvrzení kódem načte nový stav i token (pravidla databáze ho kontrolují). */
   refreshEmailVerified: () => Promise<void>;
   signOutUser: () => Promise<void>;
-  rememberAccountSession: (email: string, password: string) => void;
+  rememberAccountSession: (email: string) => void;
   forgetAccountSession: (email: string) => void;
-  switchAccount: (email: string) => Promise<void>;
   switchableAccounts: SwitchableAccount[];
   updateUserSettings: (settings: Partial<UserSettings>) => Promise<void>;
   refreshUserStores: () => Promise<void>;
@@ -91,30 +78,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [profileReady, setProfileReady] = useState(false);
   const [emailVerified, setEmailVerified] = useState(false);
   const [switchableAccounts, setSwitchableAccounts] = useState<SwitchableAccount[]>([]);
-  const creatingUserRef = useRef(false);
+  const creatingUserRef = useRef(new Set<string>());
 
-  const loadStoredSessions = (): StoredAccountSession[] => {
-    if (typeof window === 'undefined') return [];
-    try {
-      const raw = localStorage.getItem(ACCOUNT_SESSIONS_STORAGE_KEY);
-      if (!raw) return [];
-      const parsed = JSON.parse(raw) as StoredAccountSession[];
-      if (!Array.isArray(parsed)) return [];
-      return parsed.filter((entry) => entry?.email && entry?.password);
-    } catch {
-      return [];
-    }
-  };
-
-  const saveStoredSessions = (sessions: StoredAccountSession[]) => {
-    if (typeof window === 'undefined') return;
-    localStorage.setItem(ACCOUNT_SESSIONS_STORAGE_KEY, JSON.stringify(sessions));
-    setSwitchableAccounts(
-      sessions
-        .map(({ email, displayName, lastUsedAt }) => ({ email, displayName, lastUsedAt }))
-        .sort((a, b) => b.lastUsedAt - a.lastUsedAt)
-    );
-  };
+  const saveStoredSessions = (sessions: SwitchableAccount[]) => setSwitchableAccounts(saveAccounts(sessions));
 
   const touchStoredSession = (email: string, displayName: string | null) => {
     const sessions = loadStoredSessions();
@@ -128,14 +94,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     saveStoredSessions(sessions);
   };
 
-  const rememberAccountSession = (email: string, password: string) => {
+  const rememberAccountSession = (email: string) => {
     const normalizedEmail = email.trim().toLowerCase();
-    if (!normalizedEmail || !password) return;
+    if (!normalizedEmail) return;
     const sessions = loadStoredSessions();
     const existing = sessions.find((entry) => entry.email === normalizedEmail);
-    const updated: StoredAccountSession = {
+    const updated: SwitchableAccount = {
       email: normalizedEmail,
-      password,
       displayName: existing?.displayName || null,
       lastUsedAt: Date.now(),
     };
@@ -146,18 +111,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const forgetAccountSession = (email: string) => {
     const normalizedEmail = email.trim().toLowerCase();
     saveStoredSessions(loadStoredSessions().filter((entry) => entry.email !== normalizedEmail));
-  };
-
-  const switchAccount = async (email: string) => {
-    const normalizedEmail = email.trim().toLowerCase();
-    if (!normalizedEmail) return;
-    if ((auth.currentUser?.email || '').toLowerCase() === normalizedEmail) return;
-    const sessions = loadStoredSessions();
-    const target = sessions.find((entry) => entry.email === normalizedEmail);
-    if (!target) throw new Error('Účet není uložený pro rychlé přepnutí.');
-
-    setLoading(true);
-    await signInWithEmailAndPassword(auth, target.email, target.password);
   };
 
   const loadUserStores = async (userId: string): Promise<Store[]> => {
@@ -191,7 +144,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     try {
       const stores = await loadUserStores(firebaseUser.uid);
-      setUser((prev) => (prev ? { ...prev, stores } : prev));
+      setUser((prev) => (prev?.uid === firebaseUser.uid ? { ...prev, stores } : prev));
     } catch (error) {
       console.error('Error refreshing user stores:', error);
     }
@@ -202,9 +155,34 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!current) return;
     await current.reload();
     await current.getIdToken(true);
-    setEmailVerified(current.emailVerified);
+    if (auth.currentUser === current) setEmailVerified(current.emailVerified);
   }, []);
   const verificationRequired = !!firebaseUser && mustVerifyEmail(emailVerified, firebaseUser.metadata.creationTime);
+
+  // Pokladnu nesmí zablokovat výpadek pošty ani připojení. Po návratu online záznam opakujeme.
+  useEffect(() => {
+    if (!firebaseUser || verificationRequired) return;
+    let cancelled = false;
+    let retries = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    const record = async () => {
+      if (cancelled || firebaseUser !== auth.currentUser) return;
+      window.removeEventListener('online', record);
+      try {
+        await deviceAction(firebaseUser, 'record');
+      } catch {
+        if (cancelled) return;
+        if (!navigator.onLine) window.addEventListener('online', record);
+        else if (retries++ < 2) timer = setTimeout(record, 65_000 * retries);
+      }
+    };
+    void record();
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      window.removeEventListener('online', record);
+    };
+  }, [firebaseUser, verificationRequired, emailVerified]);
 
   const signOutUser = useCallback(async () => {
     try {
@@ -221,7 +199,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const updatedUser = { ...user, settings: { ...user.settings, ...settings } };
       await setDoc(doc(db, 'users', user.uid), updatedUser);
-      setUser(updatedUser);
+      if (auth.currentUser?.uid === user.uid) setUser(updatedUser);
     } catch (error) {
       console.error('Error updating user settings:', error);
     }
@@ -238,7 +216,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     signOutUser,
     rememberAccountSession,
     forgetAccountSession,
-    switchAccount,
     switchableAccounts,
     updateUserSettings,
     refreshUserStores,
@@ -257,29 +234,32 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   ]);
 
   useEffect(() => {
-    const sessions = loadStoredSessions();
-    setSwitchableAccounts(
-      sessions
-        .map(({ email, displayName, lastUsedAt }) => ({ email, displayName, lastUsedAt }))
-        .sort((a, b) => b.lastUsedAt - a.lastUsedAt)
-    );
+    const sync = (event?: StorageEvent) => {
+      if (!event?.key || event.key === ACCOUNT_KEY || event.key === LEGACY_KEY) {
+        setSwitchableAccounts(loadStoredSessions());
+      }
+    };
+    sync();
+    window.addEventListener('storage', sync);
+    return () => window.removeEventListener('storage', sync);
   }, []);
 
   useEffect(() => {
     let unsubscribeUserDoc: (() => void) | undefined;
 
     const ensureUserDocument = async (firebaseUser: FirebaseUser) => {
-      if (creatingUserRef.current) return;
-      creatingUserRef.current = true;
+      if (creatingUserRef.current.has(firebaseUser.uid)) return;
+      creatingUserRef.current.add(firebaseUser.uid);
       try {
         const newUser = buildFallbackUser(firebaseUser);
         await setDoc(doc(db, 'users', firebaseUser.uid), newUser);
+        if (auth.currentUser?.uid !== newUser.uid) return;
         setUser(newUser);
         touchStoredSession((firebaseUser.email || '').toLowerCase(), newUser.displayName || null);
       } catch (error) {
         console.error('Error creating user document:', error);
       } finally {
-        creatingUserRef.current = false;
+        creatingUserRef.current.delete(firebaseUser.uid);
       }
     };
 
@@ -309,9 +289,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       unsubscribeUserDoc = onSnapshot(
         userRef,
         (snapshot) => {
+          if (auth.currentUser?.uid !== nextFirebaseUser.uid) return;
           if (snapshot.exists()) {
             const userData = snapshot.data() as User;
-            setUser({ ...userData, stores: [] });
+            const email = nextFirebaseUser.email || '';
+            setUser({ ...userData, uid: nextFirebaseUser.uid, email, stores: [] });
+            if (email && email !== userData.email && !snapshot.metadata.fromCache) {
+              if (userData.email) forgetAccountSession(userData.email);
+              void setDoc(userRef, { email }, { merge: true }).catch(() => {});
+            }
             setProfileReady(true);
             touchStoredSession((nextFirebaseUser.email || '').toLowerCase(), userData.displayName || null);
             return;

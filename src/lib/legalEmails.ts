@@ -5,7 +5,38 @@ import { LEGAL_LINKS, OPERATOR, TERMS_VERSION, absoluteLegalUrl, RETENTION_YEARS
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 const wrap = (inner: string) =>
-  `<!doctype html><html lang="cs"><body style="margin:0;padding:24px;font-family:Arial,sans-serif;font-size:15px;line-height:1.55;color:#111827">${inner}</body></html>`;
+  `<!doctype html><html lang="cs"><head><meta name="viewport" content="width=device-width, initial-scale=1"></head>
+<body style="margin:0;padding:24px 12px;background:#faf5ff;font:16px/1.6 Arial,sans-serif;color:#24103a">
+<div style="margin:0 auto;max-width:520px;border:1px solid #e8e3ef;border-radius:20px;overflow:hidden;background:white">
+<div style="padding:18px 26px;background:#5a189a;color:white;font-size:23px;font-weight:bold">Účtárna<span style="color:#ffc83d">.</span></div>
+<div style="padding:12px 26px 20px">${inner}</div></div></body></html>`;
+
+export function accountActionEmail(action: 'reset' | 'change', url: string) {
+  const reset = action === 'reset';
+  const subject = reset ? 'Obnova hesla do Účtárny' : 'Potvrďte novou adresu pro Účtárnu';
+  const label = reset ? 'Nastavit nové heslo' : 'Potvrdit novou adresu';
+  const message = reset
+    ? 'Přišla nám žádost o obnovu hesla. Po otevření odkazu si zvolíte nové heslo.'
+    : 'Tato adresa má nově sloužit k přihlášení do Účtárny. Změnu dokončíte potvrzením na následující stránce.';
+  const warning = 'Odkaz je jednorázový. Nikomu ho nepřeposílejte. Pokud jste o změnu nežádali, zprávu ignorujte.';
+  return {
+    subject,
+    html: wrap(`<h1 style="font-size:23px;line-height:1.2">${subject}</h1><p>${message}</p>
+<p style="margin:24px 0"><a style="display:inline-block;background:#ffc83d;color:#24103a;padding:12px 20px;border-radius:24px;text-decoration:none;font-weight:bold" href="${esc(url)}">${label}</a></p>
+<p style="font-size:14px">${warning}</p>`),
+    text: `${message}\n\n${label}\n${url}\n\n${warning}`,
+  };
+}
+
+export function securityEmail(message: string) {
+  const subject = 'Zabezpečení vašeho účtu v Účtárně';
+  const advice = 'Nepoznáváte tuto aktivitu? Otevřete ručně app.uctarna.eu, změňte si heslo a zkontrolujte přístupové klíče a přihlášená zařízení.';
+  return {
+    subject,
+    html: wrap(`<h1 style="font-size:23px;line-height:1.2">${subject}</h1><p>${esc(message)}</p><p>${advice}</p>`),
+    text: `${message}\n\n${advice}`,
+  };
+}
 
 const link = (path: string, label: string) =>
   `<a href="${absoluteLegalUrl(path)}" style="color:#7e22ce">${esc(label)}</a>`;
@@ -58,7 +89,7 @@ export function verificationEmail(p: { code: string }) {
     html: wrap(
       `<p>Dobrý den,</p>
 <p>pro potvrzení e-mailu zadejte v Účtárně tento kód:</p>
-<p style="font-size:28px;font-weight:bold;letter-spacing:4px">${esc(p.code)}</p>
+<p style="font-size:28px;font-weight:bold;letter-spacing:4px;text-align:center;background:#faf5ff;color:#5a189a;padding:14px;border-radius:12px">${esc(p.code)}</p>
 <p>Platí 30 minut. Pokud jste si účet nezakládali, zprávu ignorujte.</p>`
     ),
     text: `Dobrý den,

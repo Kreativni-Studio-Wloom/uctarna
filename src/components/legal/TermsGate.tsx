@@ -7,6 +7,7 @@ import { db } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
 import { isValidIco, LEGAL_LINKS, TERMS_VERSION } from '@/lib/legal';
 import { getPendingConsent, submitConsent } from '@/lib/consentClient';
+import { UserSettingsModal } from '@/components/dashboard/UserSettingsModal';
 import { ShieldCheck, Building2 } from 'lucide-react';
 
 type GateState =
@@ -21,6 +22,7 @@ type GateState =
 export function TermsGate() {
   const { user, signOutUser } = useAuth();
   const uid = user?.uid;
+  const [settings, setSettings] = useState(false);
   const [state, setState] = useState<GateState>({ kind: 'loading' });
   const [ico, setIco] = useState('');
   const [accepted, setAccepted] = useState(false);
@@ -65,6 +67,7 @@ export function TermsGate() {
   }, [uid]);
 
   if (state.kind !== 'required') return null;
+  if (settings) return <UserSettingsModal onClose={() => setSettings(false)} />;
 
   const isUpdate = state.previousVersion !== null;
 
@@ -107,9 +110,9 @@ export function TermsGate() {
 
         <p className="text-sm text-gray-600 dark:text-gray-300 leading-relaxed">
           {isUpdate
-            ? `Od poslední návštěvy platí nová verze ${TERMS_VERSION} podmínek. Pro další používání ji prosím odsouhlaste.`
+            ? `Podmínky ${TERMS_VERSION} popisují bezpečnější přepínání účtů bez ukládání hesel a nové možnosti přihlášení. Aktualizovali jsme i zásady ochrany osobních údajů.`
             : 'Účtárna má nově podmínky užívání a zpracovatelskou smlouvu. Služba je určena jen podnikatelům, proto prosíme o IČO a souhlas.'}{' '}
-          Pokud nesouhlasíte, můžete se odhlásit a účet smazat v Nastavení uživatele.
+          Pokud nesouhlasíte, můžete se odhlásit nebo <button type="button" className="underline" onClick={() => setSettings(true)}>otevřít nastavení účtu pro export dat a smazání účtu</button>.
         </p>
 
         <div>

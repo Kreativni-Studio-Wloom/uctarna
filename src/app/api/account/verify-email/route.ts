@@ -2,10 +2,11 @@ import { randomInt } from 'node:crypto';
 import { Timestamp } from 'firebase-admin/firestore';
 import { z } from 'zod';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
-import { errorReply, parseJson, reply, requireUser } from '@/lib/eet/http';
+import { errorReply, parseJson, reply } from '@/lib/eet/http';
 import { HttpError } from '@/lib/eet/db';
 import { clientIp, rateLimit, sha256 } from '@/lib/loyalty/server/core';
 import { sendServiceEmail } from '@/lib/mailer';
+import { welcomeVerifiedOwner } from '@/lib/accountWelcome';
 import { verificationEmail } from '@/lib/legalEmails';
 
 export const runtime = 'nodejs';
@@ -30,11 +31,15 @@ interface Pending { email: string; codeHash: string; attempts: number; sentAt: T
  */
 export async function POST(request: Request) {
   try {
-    const uid = await requireUser(request);
+    const token = request.headers.get('authorization')?.match(/^Bearer (.+)$/)?.[1];
+    const session = token && await adminAuth.verifyIdToken(token, true).catch(() => null);
+    if (!session) throw new HttpError(401, 'unauthorized', 'Přihlaste se znovu.');
+    const uid = session.uid;
     const body = await parseJson(request, Body);
     const user = await adminAuth.getUser(uid);
     if (user.emailVerified) return reply({ verified: true });
     const email = user.email;
+    if (email !== session.email) throw new HttpError(401, 'email_changed', 'Adresa se změnila. Přihlaste se znovu.');
     if (!email) throw new HttpError(400, 'no_email', 'Účet nemá e-mail.');
     const ref = adminDb.collection('emailVerifications').doc(uid);
 
@@ -46,11 +51,14 @@ export async function POST(request: Request) {
           t.update(ref, { attempts: d.attempts + 1 });
           return false;
         }
+        t.delete(ref);
         return true;
       });
       if (!ok) throw new HttpError(400, 'bad_code', 'Kód neplatí nebo vypršel. Zkontrolujte ho, nebo si pošlete nový.');
+      const current = await adminAuth.getUser(uid);
+      if (current.email !== email || current.disabled) throw new HttpError(401, 'email_changed', 'Přihlaste se znovu.');
       await adminAuth.updateUser(uid, { emailVerified: true });
-      await ref.delete();
+      await welcomeVerifiedOwner(uid, email);
       return reply({ verified: true });
     }
 
@@ -76,7 +84,9 @@ export async function POST(request: Request) {
       try {
         await sendServiceEmail({ to: email, ...verificationEmail({ code }) });
       } catch (e) {
-        await ref.delete();
+        await adminDb.runTransaction(async t => {
+          if ((await t.get(ref)).data()?.codeHash === sha256(`${uid}:${code}`)) t.delete(ref);
+        });
         console.error('account/verify-email: kód se nepodařilo odeslat', e instanceof Error ? e.message : e);
         throw new HttpError(502, 'mail_failed', 'E-mail se nepodařilo odeslat. Zkontrolujte adresu a zkuste to znovu.');
       }

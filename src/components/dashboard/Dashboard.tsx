@@ -13,6 +13,7 @@ import { Plus, Store as StoreIcon, User, Trash2, Check, MoreHorizontal, Copy } f
 import { DashboardSkeleton } from '@/components/ui/Skeleton';
 import { StoreCard } from './StoreCard';
 import { AddStoreModal } from './AddStoreModal';
+import { LoginForm } from '@/components/auth/LoginForm';
 import { VerifyEmail } from '@/components/auth/VerifyEmail';
 import { UserMenu } from './UserMenu';
 import { UserSettingsModal } from './UserSettingsModal';
@@ -29,6 +30,7 @@ export const Dashboard: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [showAddStore, setShowAddStore] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
+  const [switchEmail, setSwitchEmail] = useState<string | null>(null);
   const [showUserSettings, setShowUserSettings] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
@@ -362,6 +364,7 @@ export const Dashboard: React.FC = () => {
                 {showUserMenu && (
                   <UserMenu
                     onClose={() => setShowUserMenu(false)}
+                    onSwitch={setSwitchEmail}
                     onOpenSettings={() => setShowUserSettings(true)}
                   />
                 )}
@@ -479,6 +482,14 @@ export const Dashboard: React.FC = () => {
 
       <LegalFooter className="px-4 pb-8 pt-2" />
       <TermsGate />
+      {switchEmail !== null && (
+        <div role="dialog" aria-label="Přepnout účet" className="fixed inset-0 z-50 overflow-y-auto bg-black/60 p-4">
+          <div className="mx-auto max-w-md py-6">
+            <button className="mb-3 text-white" onClick={() => setSwitchEmail(null)}>← Zpět k provozovnám</button>
+            <LoginForm switchEmail={switchEmail} onSuccess={() => setSwitchEmail(null)} />
+          </div>
+        </div>
+      )}
       {afterVerify && <VerifyEmail onClose={() => setAfterVerify(null)} onVerified={() => { setAfterVerify(null); afterVerify(); }} />}
 
       {/* Add Store Modal */}

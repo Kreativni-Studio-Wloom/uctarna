@@ -88,6 +88,10 @@ export async function* exportAccountJson(
   yield `{"format":"uctarna-export","version":1,"exportedAt":${JSON.stringify(new Date().toISOString())},`;
   yield `"note":"Export dat uživatele služby Účtárna (GDPR čl. 15 a 20). Šifrovaný certifikát EET a jeho heslo se z bezpečnostních důvodů neexportují.",`;
   yield `"account":${JSON.stringify(toJsonValue(account))},`;
+  const devices = await db.collection('accountDevices').where('uid', '==', uid).get();
+  const passkeys = await db.collection('accountPasskeys').where('uid', '==', uid).get();
+  yield `"devices":${JSON.stringify(devices.docs.map(d => ({ label: d.data().label, signedIn: d.data().signedIn })))},`;
+  yield `"passkeys":${JSON.stringify(passkeys.docs.map(d => ({ name: d.data().name, created: d.data().created, lastUsed: d.data().lastUsed ?? null })))},`;
   const consent = await db.collection('legalConsents').doc(uid).get();
   yield `"legalConsent":${JSON.stringify(toJsonValue(consent.exists ? consent.data() : null))},`;
   const userRef = db.collection('users').doc(uid);
@@ -135,6 +139,11 @@ export function deleteChatsOlderThan(db: Firestore, cutoff: Date, maxDocs = 2000
  * s označením smazání účtu (doklad o smlouvě, uchování 5 let).
  */
 export async function deleteAccountData(db: Firestore, uid: string, reason: 'user' | 'inactivity'): Promise<void> {
+  await deleteByQuery(db, db.collection('accountPasskeys').where('uid', '==', uid));
+  await deleteByQuery(db, db.collection('accountDevices').where('uid', '==', uid));
+  await deleteByQuery(db, db.collection('accountChallenges').where('uid', '==', uid));
+  await db.collection('accountRecovery').doc(uid).delete();
+  await db.collection('emailVerifications').doc(uid).delete();
   await eraseProgramsOf(uid);
   await db.recursiveDelete(db.collection('users').doc(uid));
   await deleteUserChats(db, uid);

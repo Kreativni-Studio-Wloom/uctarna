@@ -1,0 +1,96 @@
+@font-face {
+  font-family: Funnel;
+  src: url('/predstaveni/fonts/funnel-display.woff2') format('woff2');
+  font-weight: 300 800;
+  font-display: swap;
+}
+@font-face {
+  font-family: Funnel;
+  src: url('/predstaveni/fonts/funnel-display-cs.woff2') format('woff2');
+  font-weight: 300 800;
+  font-display: swap;
+  unicode-range: U+0100-017F;
+}
+.main {
+  min-height: 100dvh;
+  background: radial-gradient(ellipse at 90% 90%, #dcc8fb, transparent 58%), #faf5ff;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  color: #24103a;
+}
+.main section {
+  width: min(100%, 460px);
+  min-width: 0;
+  background: white;
+  box-shadow: 0 12px 48px #5a189a14;
+  border-radius: 28px;
+  padding: clamp(20px, 5vw, 36px);
+  overflow-wrap: anywhere;
+}
+.logo,
+.main h1 {
+  font-family: Funnel, sans-serif;
+  letter-spacing: -0.04em;
+  font-weight: 750;
+  line-height: 1.08;
+}
+.logo {
+  color: #5a189a;
+  font-size: 26px;
+}
+.logo span {
+  color: #ffc83d;
+}
+.main h1 {
+  font-size: clamp(29px, 5vw, 37px);
+  margin: 28px 0 16px;
+}
+.main label {
+  display: block;
+  font-weight: 600;
+  margin: 18px 0 0;
+  font-size: 14px;
+}
+.main input,
+.main button {
+  border: 1px solid #c7bfd4;
+  border-radius: 14px;
+  padding: 13px;
+  width: 100%;
+  margin-top: 7px;
+  font-size: 16px;
+  background: #fff;
+  color: #24103a;
+}
+.main button {
+  border: none;
+  background: #ffc83d;
+  font-weight: 700;
+  margin-top: 22px;
+  border-radius: 30px;
+}
+.main button:hover {
+  background: #ffda75;
+}
+.main button:disabled {
+  opacity: 0.6;
+}
+.main :focus-visible {
+  outline: 3px solid #5a189a;
+  outline-offset: 3px;
+}
+.main [role='alert'] {
+  color: #a51636;
+  margin-top: 15px;
+}
+.main footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 26px;
+  color: #5a189a;
+  font-size: 13px;
+  text-decoration: underline;
+}

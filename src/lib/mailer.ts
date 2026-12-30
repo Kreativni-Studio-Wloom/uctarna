@@ -27,13 +27,30 @@ function getTransporter(): Transporter {
 }
 
 export async function sendServiceEmail(msg: { to: string; subject: string; html: string; text: string }) {
-  const smtp = getSmtpConfig();
-  await getTransporter().sendMail({
-    from: smtp.from,
+  const content = {
     to: msg.to,
     subject: msg.subject,
     ...withLegalEmailFooter({ html: msg.html, text: msg.text }),
-  });
+  };
+  // Nikdy nevypisovat původní chybu poskytovatele, může obsahovat adresu a odkaz.
+  try {
+    if (process.env.RESEND_API_KEY) {
+      const from = process.env.RESEND_FROM?.trim();
+      if (!from) throw new Error();
+      const response = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ from, ...content }),
+        signal: AbortSignal.timeout(10000),
+        redirect: 'error',
+      });
+      if (!response.ok) throw new Error();
+      return;
+    }
+    await getTransporter().sendMail({ from: getSmtpConfig().from, ...content });
+  } catch {
+    throw new Error('Doručení servisního e-mailu se nezdařilo.');
+  }
 }
 
 /**

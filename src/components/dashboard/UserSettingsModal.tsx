@@ -5,14 +5,13 @@ import { motion } from 'framer-motion';
 import { useAuth } from '@/contexts/AuthContext';
 import { auth, db } from '@/lib/firebase';
 import { doc, setDoc } from 'firebase/firestore';
-import {
-  EmailAuthProvider,
-  reauthenticateWithCredential,
-  updatePassword,
-  updateProfile,
-} from 'firebase/auth';
+import { updatePassword, updateProfile } from 'firebase/auth';
 import { X, Save, Lock, User as UserIcon, Download, Trash2, Play } from 'lucide-react';
 import { authHeaders } from '@/lib/authHeaders';
+import '../auth/account.css';
+import { AccountDevices } from './AccountDevices';
+import { AccountSecurity } from './AccountSecurity';
+import { useSecondFactor } from '../auth/security';
 import { McpAccessSection } from './McpAccessSection';
 
 interface UserSettingsModalProps {
@@ -22,6 +21,9 @@ interface UserSettingsModalProps {
 }
 
 export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({ onClose, onReplayTour }) => {
+  const mfa = useSecondFactor();
+  const tabs = ['Profil', 'Zabezpečení', 'Zařízení', 'Data'];
+  const [page, setPage] = useState(0);
   const { user, signOutUser, forgetAccountSession } = useAuth();
   const [displayName, setDisplayName] = useState(user?.displayName || '');
   const [currentPassword, setCurrentPassword] = useState('');
@@ -80,11 +82,11 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({ onClose, o
     }
     setDeleting(true);
     try {
-      await reauthenticateWithCredential(current, EmailAuthProvider.credential(current.email, deletePassword));
-      await current.getIdToken(true);
+      await mfa.recheck(current, deletePassword);
+      const token = await current.getIdToken();
       const res = await fetch('/api/account/delete', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({ confirm: 'SMAZAT' }),
       });
       if (!res.ok) {
@@ -124,7 +126,7 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({ onClose, o
         {
           displayName: trimmedName,
         },
-        { merge: true }
+        { merge: true },
       );
       setNameMessage('Jméno bylo úspěšně změněno.');
     } catch (error: any) {
@@ -144,8 +146,8 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({ onClose, o
       setPasswordError('Vyplňte všechna pole pro změnu hesla.');
       return;
     }
-    if (newPassword.length < 6) {
-      setPasswordError('Nové heslo musí mít alespoň 6 znaků.');
+    if (newPassword.length < 12) {
+      setPasswordError('Nové heslo musí mít alespoň 12 znaků.');
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -155,15 +157,15 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({ onClose, o
 
     setSavingPassword(true);
     try {
-      const credential = EmailAuthProvider.credential(auth.currentUser.email, currentPassword);
-      await reauthenticateWithCredential(auth.currentUser, credential);
-      await updatePassword(auth.currentUser, newPassword);
+      const current = auth.currentUser;
+      await mfa.recheck(current, currentPassword);
+      await updatePassword(current, newPassword);
       setPasswordMessage('Heslo bylo úspěšně změněno.');
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
     } catch (error: any) {
-      console.error('Chyba při změně hesla:', error);
+
       if (error?.code === 'auth/invalid-credential' || error?.code === 'auth/wrong-password') {
         setPasswordError('Aktuální heslo není správně.');
       } else {
@@ -186,192 +188,282 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({ onClose, o
         initial={{ opacity: 0, scale: 0.95, y: 12 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.95, y: 12 }}
-        className="w-full max-w-lg max-h-[90vh] overflow-y-auto bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 shadow-xl"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="account-settings-title"
+        className="uc-settings w-full max-w-xl max-h-[90dvh] flex flex-col bg-white dark:bg-gray-800 rounded-3xl shadow-xl"
         onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          if (!e.currentTarget.contains(e.target as Node)) return;
+          if (e.key === 'Escape' && !deleting) onClose();
+          if (e.key !== 'Tab') return;
+          const items = Array.from(
+            e.currentTarget.querySelectorAll<HTMLElement>(
+              'button:enabled,input:enabled,a[href],select:enabled,textarea:enabled',
+            ),
+          ).filter((el) => el.getClientRects().length);
+          const first = items[0],
+            last = items[items.length - 1];
+          if (first && last && e.target === (e.shiftKey ? first : last)) {
+            e.preventDefault();
+            (e.shiftKey ? last : first).focus();
+          }
+        }}
       >
-        <div className="px-5 py-4 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between">
-          <h3 className="text-lg font-semibold text-gray-900 dark:text-white">Nastavení uživatele</h3>
-          <button
-            onClick={onClose}
-            className="w-8 h-8 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 flex items-center justify-center text-gray-600 dark:text-gray-300"
-          >
-            <X className="w-4 h-4" />
+        {mfa.dialog}
+        <header className="uc-heading">
+          <div className="min-w-0">
+            <h3 id="account-settings-title">Nastavení účtu</h3>
+            <p className="truncate">{user?.email}</p>
+          </div>
+          <button autoFocus aria-label="Zavřít nastavení" onClick={onClose}>
+            <X size={20} />
           </button>
-        </div>
-
-        <div className="p-5 space-y-6">
-          <div className="space-y-3">
-            <div className="flex items-center text-sm font-medium text-gray-700 dark:text-gray-300">
-              <UserIcon className="w-4 h-4 mr-2 text-brand-600 dark:text-brand-400" />
-              Změna jména
-            </div>
-            <input
-              type="text"
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
-              placeholder="Vaše jméno"
-              className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm focus:ring-2 focus:ring-brand-500 focus:border-transparent"
-            />
-            {nameError && <p className="text-sm text-red-600 dark:text-red-400">{nameError}</p>}
-            {nameMessage && <p className="text-sm text-green-600 dark:text-green-400">{nameMessage}</p>}
+        </header>
+        <nav className="uc-pages" aria-label="Nastavení účtu">
+          {tabs.map((tab, index) => (
             <button
-              onClick={saveDisplayName}
-              disabled={savingName}
-              className="w-full bg-brand-50 dark:bg-brand-900/20 text-brand-600 dark:text-brand-400 py-2 px-3 rounded-lg font-medium hover:bg-brand-100 dark:hover:bg-brand-900/40 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 transition-colors flex items-center justify-center disabled:opacity-50"
+              type="button"
+              key={tab}
+              aria-pressed={page === index}
+              disabled={deleting || savingPassword || savingName}
+              onClick={() => {
+                if (index === page) return;
+                setCurrentPassword('');
+                setNewPassword('');
+                setConfirmPassword('');
+                setPasswordMessage(null);
+                setPasswordError(null);
+                setDeleteStep(0);
+                setDeletePassword('');
+                setDeleteConfirmText('');
+                setDeleteError(null);
+                setPage(index);
+              }}
             >
-              {savingName ? (
-                <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-brand-600 dark:border-brand-400"></div>
-              ) : (
-                <>
-                  <Save className="h-4 w-4 mr-2" />
-                  Uložit jméno
-                </>
-              )}
+              {tab}
             </button>
-          </div>
-
-          <div className="space-y-3 pt-2 border-t border-gray-200 dark:border-gray-700">
-            <div className="flex items-center text-sm font-medium text-gray-700 dark:text-gray-300">
-              <Lock className="w-4 h-4 mr-2 text-red-600 dark:text-red-400" />
-              Změna hesla
-            </div>
-            <input
-              type="password"
-              value={currentPassword}
-              onChange={(e) => setCurrentPassword(e.target.value)}
-              placeholder="Aktuální heslo"
-              className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm focus:ring-2 focus:ring-brand-500 focus:border-transparent"
-            />
-            <input
-              type="password"
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              placeholder="Nové heslo"
-              className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm focus:ring-2 focus:ring-brand-500 focus:border-transparent"
-            />
-            <input
-              type="password"
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-              placeholder="Potvrzení nového hesla"
-              className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm focus:ring-2 focus:ring-brand-500 focus:border-transparent"
-            />
-            {passwordError && <p className="text-sm text-red-600 dark:text-red-400">{passwordError}</p>}
-            {passwordMessage && <p className="text-sm text-green-600 dark:text-green-400">{passwordMessage}</p>}
-            <button
-              onClick={savePassword}
-              disabled={savingPassword}
-              className="w-full bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400 py-2 px-3 rounded-lg font-medium hover:bg-red-100 dark:hover:bg-red-900/40 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2 transition-colors flex items-center justify-center disabled:opacity-50"
-            >
-              {savingPassword ? (
-                <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-red-600 dark:border-red-400"></div>
-              ) : (
-                <>
-                  <Lock className="h-4 w-4 mr-2" />
-                  Změnit heslo
-                </>
-              )}
-            </button>
-          </div>
-
-          {onReplayTour && (
-            <div className="space-y-3 pt-2 border-t border-gray-200 dark:border-gray-700">
-              <div className="flex items-center text-sm font-medium text-gray-700 dark:text-gray-300">
-                <Play className="w-4 h-4 mr-2 text-brand-600 dark:text-brand-400" />
-                Průvodce pokladnou
-              </div>
-              <button
-                onClick={onReplayTour}
-                className="w-full bg-gray-50 dark:bg-gray-700/50 text-gray-700 dark:text-gray-200 py-2 px-3 rounded-lg font-medium border border-gray-200 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors flex items-center justify-center"
-              >
-                Přehrát znovu
-              </button>
-            </div>
-          )}
-
-          <McpAccessSection />
-
-          <div className="space-y-3 pt-2 border-t border-gray-200 dark:border-gray-700">
-            <div className="flex items-center text-sm font-medium text-gray-700 dark:text-gray-300">
-              <Download className="w-4 h-4 mr-2 text-brand-600 dark:text-brand-400" />
-              Moje data
-            </div>
-            <p className="text-xs text-gray-500 dark:text-gray-400">
-              Stáhne prodejny, produkty, doklady, uzávěrky, nastavení a historii AI chatů ve formátu JSON. Certifikát EET se z bezpečnostních důvodů neexportuje.
-            </p>
-            {exportError && <p className="text-sm text-red-600 dark:text-red-400">{exportError}</p>}
-            <button
-              onClick={() => void downloadData()}
-              disabled={exporting}
-              className="w-full bg-gray-50 dark:bg-gray-700/50 text-gray-700 dark:text-gray-200 py-2 px-3 rounded-lg font-medium border border-gray-200 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors flex items-center justify-center disabled:opacity-50"
-            >
-              <Download className="h-4 w-4 mr-2" />
-              {exporting ? 'Připravuji export…' : 'Stáhnout moje data'}
-            </button>
-          </div>
-
-          <div className="space-y-3 pt-2 border-t border-gray-200 dark:border-gray-700">
-            <div className="flex items-center text-sm font-medium text-gray-700 dark:text-gray-300">
-              <Trash2 className="w-4 h-4 mr-2 text-red-600 dark:text-red-400" />
-              Smazání účtu
-            </div>
-            {deleteStep === 0 ? (
-              <button
-                onClick={() => setDeleteStep(1)}
-                className="w-full text-red-600 dark:text-red-400 py-2 px-3 rounded-lg font-medium border border-red-200 dark:border-red-800 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors flex items-center justify-center"
-              >
-                <Trash2 className="h-4 w-4 mr-2" />
-                Smazat účet
-              </button>
-            ) : (
-              <div className="space-y-3 rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-900/20 p-3">
-                <p className="text-sm text-red-800 dark:text-red-200">
-                  Trvale smažeme účet, všechny prodejny, produkty, doklady, uzávěrky, nastavení EET a historii AI chatů. <strong>Smazání nelze vrátit.</strong>
-                </p>
-                <p className="text-xs text-red-700 dark:text-red-300">
-                  Doklady musíte jako podnikatel archivovat po dobu stanovenou zákonem – nejdřív si stáhněte data nebo PDF dokladů. Záznam o vašem souhlasu s podmínkami uchováme 5 let.
-                </p>
-                <input
-                  type="password"
-                  value={deletePassword}
-                  onChange={(e) => setDeletePassword(e.target.value)}
-                  placeholder="Vaše heslo"
-                  autoComplete="current-password"
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm focus:ring-2 focus:ring-red-500 focus:border-transparent"
-                />
+          ))}
+        </nav>
+        <div key={page} className="uc-contents p-5 space-y-6 overflow-y-auto">
+          {page === 0 && (
+            <>
+              <div className="space-y-3">
+                <div className="flex items-center text-sm font-medium text-gray-700 dark:text-gray-300">
+                  <UserIcon className="w-4 h-4 mr-2 text-brand-600 dark:text-brand-400" />
+                  Zobrazované jméno
+                </div>
                 <input
                   type="text"
-                  value={deleteConfirmText}
-                  onChange={(e) => setDeleteConfirmText(e.target.value)}
-                  placeholder="Pro potvrzení napište SMAZAT"
-                  autoComplete="off"
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm focus:ring-2 focus:ring-red-500 focus:border-transparent"
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  autoComplete="name"
+                  maxLength={100}
+                  aria-label="Zobrazované jméno"
+                  placeholder="Vaše jméno"
+                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm focus:ring-2 focus:ring-brand-500 focus:border-transparent"
                 />
-                {deleteError && <p className="text-sm text-red-700 dark:text-red-300">{deleteError}</p>}
-                <div className="flex gap-2">
+                {nameError && (
+                  <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+                    {nameError}
+                  </p>
+                )}
+                {nameMessage && (
+                  <p role="status" className="text-sm text-green-600 dark:text-green-400">
+                    {nameMessage}
+                  </p>
+                )}
+                <button onClick={saveDisplayName} disabled={savingName} className="uc-save">
+                  {savingName ? (
+                    <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-brand-600 dark:border-brand-400"></div>
+                  ) : (
+                    <>
+                      <Save className="h-4 w-4 mr-2" />
+                      Uložit jméno
+                    </>
+                  )}
+                </button>
+              </div>
+
+              {onReplayTour && (
+                <div className="space-y-3 pt-2 border-t border-gray-200 dark:border-gray-700">
+                  <div className="flex items-center text-sm font-medium text-gray-700 dark:text-gray-300">
+                    <Play className="w-4 h-4 mr-2 text-brand-600 dark:text-brand-400" />
+                    Průvodce pokladnou
+                  </div>
                   <button
-                    onClick={() => {
-                      setDeleteStep(0);
-                      setDeletePassword('');
-                      setDeleteConfirmText('');
-                      setDeleteError(null);
-                    }}
-                    disabled={deleting}
-                    className="flex-1 py-2 px-3 rounded-lg text-sm font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-200 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-600 disabled:opacity-50"
+                    onClick={onReplayTour}
+                    className="w-full bg-gray-50 dark:bg-gray-700/50 text-gray-700 dark:text-gray-200 py-2 px-3 rounded-lg font-medium border border-gray-200 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors flex items-center justify-center"
                   >
-                    Zrušit
-                  </button>
-                  <button
-                    onClick={() => void deleteAccount()}
-                    disabled={deleting}
-                    className="flex-1 py-2 px-3 rounded-lg text-sm font-medium text-white bg-red-600 hover:bg-red-700 disabled:opacity-50"
-                  >
-                    {deleting ? 'Mažu…' : 'Trvale smazat účet'}
+                    Přehrát znovu
                   </button>
                 </div>
+              )}
+            </>
+          )}
+          {page === 1 && (
+            <>
+              <AccountSecurity />
+
+              <div className="space-y-3 pt-2 border-t border-gray-200 dark:border-gray-700">
+                <div className="flex items-center text-sm font-medium text-gray-700 dark:text-gray-300">
+                  <Lock className="w-4 h-4 mr-2 text-brand-600 dark:text-brand-400" />
+                  Změna hesla
+                </div>
+                <input
+                  type="password"
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  autoComplete="current-password"
+                  aria-label="Aktuální heslo"
+                  placeholder="Aktuální heslo"
+                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm focus:ring-2 focus:ring-brand-500 focus:border-transparent"
+                />
+                <input
+                  type="password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  autoComplete="new-password"
+                  aria-label="Nové heslo (alespoň 12 znaků)"
+                  placeholder="Nové heslo (alespoň 12 znaků)"
+                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm focus:ring-2 focus:ring-brand-500 focus:border-transparent"
+                />
+                <input
+                  type="password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  autoComplete="new-password"
+                  aria-label="Potvrzení nového hesla"
+                  placeholder="Potvrzení nového hesla"
+                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm focus:ring-2 focus:ring-brand-500 focus:border-transparent"
+                />
+                {passwordError && (
+                  <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+                    {passwordError}
+                  </p>
+                )}
+                {passwordMessage && (
+                  <p role="status" className="text-sm text-green-600 dark:text-green-400">
+                    {passwordMessage}
+                  </p>
+                )}
+                <button onClick={savePassword} disabled={savingPassword} className="uc-save">
+                  {savingPassword ? (
+                    <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-red-600 dark:border-red-400"></div>
+                  ) : (
+                    <>
+                      <Lock className="h-4 w-4 mr-2" />
+                      Změnit heslo
+                    </>
+                  )}
+                </button>
               </div>
-            )}
-          </div>
+            </>
+          )}
+          {page === 2 && (
+            <>
+              <AccountDevices />
+              <McpAccessSection />
+            </>
+          )}
+          {page === 3 && (
+            <>
+              <div className="space-y-3 pt-2 border-t border-gray-200 dark:border-gray-700">
+                <div className="flex items-center text-sm font-medium text-gray-700 dark:text-gray-300">
+                  <Download className="w-4 h-4 mr-2 text-brand-600 dark:text-brand-400" />
+                  Moje data
+                </div>
+                <p className="text-xs text-gray-500 dark:text-gray-400">
+                  Stáhne prodejny, produkty, doklady, uzávěrky, nastavení a historii AI chatů ve formátu JSON.
+                  Certifikát EET se z bezpečnostních důvodů neexportuje.
+                </p>
+                {exportError && (
+                  <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+                    {exportError}
+                  </p>
+                )}
+                <button
+                  onClick={() => void downloadData()}
+                  disabled={exporting}
+                  className="w-full bg-gray-50 dark:bg-gray-700/50 text-gray-700 dark:text-gray-200 py-2 px-3 rounded-lg font-medium border border-gray-200 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors flex items-center justify-center disabled:opacity-50"
+                >
+                  <Download className="h-4 w-4 mr-2" />
+                  {exporting ? 'Připravuji export…' : 'Stáhnout moje data'}
+                </button>
+              </div>
+
+              <div className="space-y-3 pt-2 border-t border-gray-200 dark:border-gray-700">
+                <div className="flex items-center text-sm font-medium text-gray-700 dark:text-gray-300">
+                  <Trash2 className="w-4 h-4 mr-2 text-red-600 dark:text-red-400" />
+                  Smazání účtu
+                </div>
+                {deleteStep === 0 ? (
+                  <button
+                    onClick={() => setDeleteStep(1)}
+                    className="w-full text-red-600 dark:text-red-400 py-2 px-3 rounded-lg font-medium border border-red-200 dark:border-red-800 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors flex items-center justify-center"
+                  >
+                    <Trash2 className="h-4 w-4 mr-2" />
+                    Smazat účet
+                  </button>
+                ) : (
+                  <div className="space-y-3 rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-900/20 p-3">
+                    <p className="text-sm text-red-800 dark:text-red-200">
+                      Trvale smažeme účet, všechny prodejny, produkty, doklady, uzávěrky, nastavení EET a historii AI
+                      chatů. <strong>Smazání nelze vrátit.</strong>
+                    </p>
+                    <p className="text-xs text-red-700 dark:text-red-300">
+                      Doklady musíte jako podnikatel archivovat po dobu stanovenou zákonem – nejdřív si stáhněte data
+                      nebo PDF dokladů. Záznam o vašem souhlasu s podmínkami uchováme 5 let.
+                    </p>
+                    <input
+                      type="password"
+                      value={deletePassword}
+                      onChange={(e) => setDeletePassword(e.target.value)}
+                      aria-label="Vaše heslo"
+                      placeholder="Vaše heslo"
+                      autoComplete="current-password"
+                      className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm focus:ring-2 focus:ring-red-500 focus:border-transparent"
+                    />
+                    <input
+                      type="text"
+                      value={deleteConfirmText}
+                      onChange={(e) => setDeleteConfirmText(e.target.value)}
+                      aria-label="Pro potvrzení napište SMAZAT"
+                      placeholder="Pro potvrzení napište SMAZAT"
+                      autoComplete="off"
+                      className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm focus:ring-2 focus:ring-red-500 focus:border-transparent"
+                    />
+                    {deleteError && (
+                      <p role="alert" className="text-sm text-red-700 dark:text-red-300">
+                        {deleteError}
+                      </p>
+                    )}
+                    <div className="flex gap-2">
+                      <button
+                        onClick={() => {
+                          setDeleteStep(0);
+                          setDeletePassword('');
+                          setDeleteConfirmText('');
+                          setDeleteError(null);
+                        }}
+                        disabled={deleting}
+                        className="flex-1 py-2 px-3 rounded-lg text-sm font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-200 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-600 disabled:opacity-50"
+                      >
+                        Zrušit
+                      </button>
+                      <button
+                        onClick={() => void deleteAccount()}
+                        disabled={deleting}
+                        className="flex-1 py-2 px-3 rounded-lg text-sm font-medium text-white bg-red-600 hover:bg-red-700 disabled:opacity-50"
+                      >
+                        {deleting ? 'Mažu…' : 'Trvale smazat účet'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </>
+          )}
         </div>
       </motion.div>
     </motion.div>

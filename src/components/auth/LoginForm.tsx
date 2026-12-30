@@ -2,44 +2,80 @@
 
 import React, { useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { signInWithEmailAndPassword, createUserWithEmailAndPassword } from 'firebase/auth';
+import { authMessage, loginKey, useSecondFactor } from './security';
+import {
+  sendPasswordResetEmail,
+  signInWithCustomToken,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+} from 'firebase/auth';
 import { auth } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
-import { motion } from 'framer-motion';
-import { Eye, EyeOff, Mail, Lock, UserPlus, LogIn, Building2 } from 'lucide-react';
+import { requestReset } from '@/lib/accountMailClient';
+import './account.css';
+import { Eye, EyeOff, Store, ArrowRight, Fingerprint, Cookie, Coffee, Check } from 'lucide-react';
 import Link from 'next/link';
 import { isValidIco, LEGAL_LINKS } from '@/lib/legal';
 import { submitConsent } from '@/lib/consentClient';
 
 interface LoginFormProps {
+  switchEmail?: string;
   onSuccess: () => void;
 }
 
-export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess }) => {
+export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess, switchEmail }) => {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { rememberAccountSession } = useAuth();
-  const [isLogin, setIsLogin] = useState(!searchParams.has('registrace'));
-  const [email, setEmail] = useState('');
+  const { rememberAccountSession, forgetAccountSession } = useAuth();
+  const [isLogin, setIsLogin] = useState(switchEmail !== undefined || !searchParams.has('registrace'));
+  const [email, setEmail] = useState(switchEmail ?? '');
+  const [reset, setReset] = useState(false);
+  const [fallbackSent, setFallbackSent] = useState(false);
+  const [notice, setNotice] = useState('');
+  const mfa = useSecondFactor(email.trim());
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [ico, setIco] = useState('');
   const [acceptedTerms, setAcceptedTerms] = useState(false);
-  const [rememberDevice, setRememberDevice] = useState(true);
+  const [rememberDevice, setRememberDevice] = useState(!!switchEmail);
 
   // Předvyplnit email z URL parametru, pokud je k dispozici
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
     const preset = params.get('email');
-    if (preset) setEmail(preset);
-  }, []);
+    if (preset && switchEmail === undefined) setEmail(preset);
+  }, [switchEmail]);
+
+  function finish(address: string) {
+    if (rememberDevice) rememberAccountSession(address);
+    else forgetAccountSession(address);
+    const redirect = searchParams.get('redirect');
+    if (switchEmail === undefined && redirect?.startsWith('/store/')) router.replace(redirect);
+    else onSuccess();
+  }
+
+  async function passkey() {
+    setLoading(true);
+    setError('');
+    try {
+      const { token } = await loginKey();
+      const result = await signInWithCustomToken(auth, token);
+      finish(result.user.email!);
+    } catch (e) {
+      setError(authMessage(e));
+    } finally {
+      setLoading(false);
+    }
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
     setError('');
+    setNotice('');
 
     const normalizedIco = ico.replace(/\s/g, '');
     if (!isLogin) {
@@ -55,214 +91,257 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess }) => {
 
     setLoading(true);
     try {
+      if (reset) {
+        setFallbackSent(false);
+        await requestReset(email.trim());
+        setNotice('Pokud účet existuje, pošleme vám odkaz pro nastavení nového hesla. Zkontrolujte i spam.');
+        return;
+      }
       if (isLogin) {
-        await signInWithEmailAndPassword(auth, email, password);
+        await mfa.complete(signInWithEmailAndPassword(auth, email.trim(), password));
       } else {
-        await createUserWithEmailAndPassword(auth, email, password);
+        await createUserWithEmailAndPassword(auth, email.trim(), password);
         // Záznam souhlasu; když selže (např. ARES), TermsGate v Dashboardu si ho vyžádá znovu.
         await submitConsent(normalizedIco, 'registration').catch((e) => console.error('Souhlas s podmínkami:', e));
       }
-      if (rememberDevice) rememberAccountSession(email, password);
-
-      const redirect = searchParams.get('redirect');
-      if (redirect?.startsWith('/store/')) {
-        router.replace(redirect);
-      } else {
-        onSuccess();
-      }
-    } catch (error: any) {
-      setError(error.message);
+      finish(email);
+    } catch (error) {
+      setError(authMessage(error));
     } finally {
       setLoading(false);
     }
   };
 
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.5 }}
-      className="w-full max-w-md mx-auto"
-    >
-      <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-xl p-8 border border-gray-200 dark:border-gray-700">
-        <div className="text-center mb-8">
-          <h1 className="text-3xl font-bold text-gray-900 dark:text-white mb-2">
-            Účtárna
-          </h1>
-          <p className="text-gray-600 dark:text-gray-400">
-            {isLogin ? 'Přihlaste se do vašeho účtu' : 'Vytvořte nový účet'}
-          </p>
-        </div>
+  function changeMode(next: 'login' | 'signup' | 'reset') {
+    setIsLogin(next !== 'signup');
+    setReset(next === 'reset');
+    setNotice('');
+    setShowPassword(false);
+    setPassword('');
+    setAcceptedTerms(false);
+    setError('');
+  }
 
-        <form onSubmit={handleSubmit} className="space-y-6">
-          <div>
-            <label htmlFor="email" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-              Email
-            </label>
-            <div className="relative">
-              <Mail className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-5 w-5" />
+  const switching = switchEmail !== undefined;
+  const title = reset ? 'Obnova hesla' : switching ? 'Přihlásit jiný účet' : isLogin ? 'Přihlášení' : 'Založit účet';
+  return (
+    <div className={switching ? 'uc-access uc-compact' : 'uc-access uc-entry'}>
+      {!switching && (
+        <div className="uc-intro">
+          <a href="https://uctarna.eu/predstaveni" className="uc-logo">
+            <Store size={32} aria-hidden />
+            Účtárna
+          </a>
+          <div className="uc-hero">
+            <p>
+              Celá pokladna
+              <br />v telefonu.
+            </p>
+            <div className="uc-illustration" aria-hidden>
+              <div className="uc-slip">
+                <span>
+                  <Coffee />
+                  Espresso<b>55 Kč</b>
+                </span>
+                <span>
+                  <Cookie />
+                  Cookie<b>45 Kč</b>
+                </span>
+                <strong>
+                  Celkem<b>100 Kč</b>
+                </strong>
+              </div>
+              <span className="uc-paid">
+                <Check size={26} strokeWidth={3} />
+                Zaplaceno
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
+      <div>
+        <div className="uc-panel">
+          <h1>{title}</h1>
+          {reset && <p>Na e-mail k vašemu účtu vám pošleme odkaz pro nastavení nového hesla.</p>}
+          <form onSubmit={handleSubmit} className="uc-fields">
+            <label>
+              E-mail
               <input
-                id="email"
                 type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                name="email"
+                autoComplete="username"
                 required
-                className="w-full pl-10 pr-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-transparent bg-white dark:bg-gray-700 text-gray-900 dark:text-white transition-all duration-200"
+                value={email}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  setNotice('');
+                }}
                 placeholder="vas@email.cz"
               />
-            </div>
-          </div>
-
-          <div>
-            <label htmlFor="password" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-              Heslo
             </label>
-            <div className="relative">
-              <Lock className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-5 w-5" />
-              <input
-                id="password"
-                type={showPassword ? 'text' : 'password'}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-                className="w-full pl-10 pr-12 py-3 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-transparent bg-white dark:bg-gray-700 text-gray-900 dark:text-white transition-all duration-200"
-                placeholder="••••••••"
-              />
+            {!reset && (
+              <>
+                <div>
+                  <div className="uc-row">
+                    <label htmlFor="account-password">Heslo</label>
+                    {isLogin && (
+                      <button type="button" className="uc-link" disabled={loading} onClick={() => changeMode('reset')}>
+                        Zapomenuté heslo?
+                      </button>
+                    )}
+                  </div>
+                  <div className="uc-password">
+                    <input
+                      id="account-password"
+                      name="password"
+                      autoComplete={isLogin ? 'current-password' : 'new-password'}
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      minLength={isLogin ? undefined : 12}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      aria-describedby={isLogin ? undefined : 'password-help'}
+                    />
+                    <button
+                      type="button"
+                      aria-label={showPassword ? 'Skrýt heslo' : 'Zobrazit heslo'}
+                      onClick={() => setShowPassword(!showPassword)}
+                    >
+                      {showPassword ? <EyeOff size={20} /> : <Eye size={20} />}
+                    </button>
+                  </div>
+                  {!isLogin && <small id="password-help">Použijte alespoň 12 znaků.</small>}
+                </div>
+                {!isLogin && (
+                  <>
+                    <label>
+                      IČO
+                      <input
+                        name="ico"
+                        inputMode="numeric"
+                        autoComplete="off"
+                        maxLength={10}
+                        value={ico}
+                        onChange={(e) => setIco(e.target.value.replace(/[^\d\s]/g, ''))}
+                        required
+                        aria-describedby="ico-help"
+                        placeholder="12345678"
+                      />
+                      <small id="ico-help">Účtárna je pro podnikatele. IČO ověříme v registru ARES.</small>
+                    </label>
+                    <label className="uc-choice">
+                      <input
+                        type="checkbox"
+                        required
+                        checked={acceptedTerms}
+                        onChange={(e) => setAcceptedTerms(e.target.checked)}
+                      />
+                      <span>
+                        Jsem podnikatel a souhlasím s{' '}
+                        <Link href={LEGAL_LINKS.terms} target="_blank">
+                          Podmínkami užívání
+                        </Link>{' '}
+                        včetně{' '}
+                        <Link href={LEGAL_LINKS.dpa} target="_blank">
+                          Zpracovatelské smlouvy
+                        </Link>
+                        .
+                      </span>
+                    </label>
+                  </>
+                )}
+                <label className="uc-choice">
+                  <input
+                    type="checkbox"
+                    checked={rememberDevice}
+                    onChange={(e) => setRememberDevice(e.target.checked)}
+                  />
+                  <span>
+                    Zapamatovat e-mail pro přepínání účtů
+                    <small>Na sdíleném zařízení se po práci odhlaste.</small>
+                  </span>
+                </label>
+                {!isLogin && (
+                  <small>
+                    Jak zacházíme s údaji, popisují{' '}
+                    <Link href={LEGAL_LINKS.privacy} target="_blank">
+                      Zásady ochrany osobních údajů
+                    </Link>
+                    .
+                  </small>
+                )}
+              </>
+            )}
+            {notice && <p role="status">{notice}</p>}
+            {reset && notice && !fallbackSent && (
               <button
+                className="uc-link"
                 type="button"
-                onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
+                disabled={loading}
+                onClick={async () => {
+                  setLoading(true);
+                  setError('');
+                  try {
+                    auth.languageCode = 'cs';
+                    await sendPasswordResetEmail(auth, email.trim());
+                    setFallbackSent(true);
+                  } catch (e) {
+                    setError(authMessage(e));
+                  } finally {
+                    setLoading(false);
+                  }
+                }}
               >
-                {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+                E-mail nedorazil? Poslat nový odkaz přes Firebase
+              </button>
+            )}
+            {error && <p role="alert">{error}</p>}
+            <button type="submit" className="uc-primary" disabled={loading}>
+              {loading
+                ? 'Chvíli prosím…'
+                : reset
+                  ? 'Poslat odkaz na e-mail'
+                  : isLogin
+                    ? 'Přihlásit se'
+                    : 'Vytvořit účet'}
+              <ArrowRight size={19} aria-hidden />
+            </button>
+            {isLogin && !reset && (
+              <button type="button" disabled={loading} onClick={passkey} className="uc-secondary">
+                <Fingerprint size={21} aria-hidden />
+                Přihlásit přes passkey
+              </button>
+            )}
+          </form>
+          {(reset || !switching) && (
+            <div className="uc-alt">
+              {!reset && (isLogin ? 'Nemáte účet? ' : 'Už máte účet? ')}
+              <button
+                className="uc-link"
+                disabled={loading}
+                onClick={() => changeMode(reset || !isLogin ? 'login' : 'signup')}
+              >
+                {reset ? 'Zpět k přihlášení' : isLogin ? 'Založit účet' : 'Přihlásit se'}
               </button>
             </div>
-          </div>
-
-          {!isLogin && (
-            <div>
-              <label htmlFor="ico" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                IČO
-              </label>
-              <div className="relative">
-                <Building2 className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-5 w-5" />
-                <input
-                  id="ico"
-                  type="text"
-                  inputMode="numeric"
-                  autoComplete="off"
-                  maxLength={10}
-                  value={ico}
-                  onChange={(e) => setIco(e.target.value.replace(/[^\d\s]/g, ''))}
-                  required
-                  aria-describedby="ico-help"
-                  className="w-full pl-10 pr-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-transparent bg-white dark:bg-gray-700 text-gray-900 dark:text-white transition-all duration-200"
-                  placeholder="12345678"
-                />
-              </div>
-              <p id="ico-help" className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                Účtárna je určena jen podnikatelům. IČO ověříme v registru ARES.
-              </p>
-            </div>
           )}
-
-          <div className="space-y-3">
-            {!isLogin && (
-              <label className="flex items-start gap-3 text-sm text-gray-700 dark:text-gray-300 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={acceptedTerms}
-                  onChange={(e) => setAcceptedTerms(e.target.checked)}
-                  required
-                  className="mt-0.5 h-4 w-4 shrink-0 rounded border-gray-300 dark:border-gray-600 text-brand-600 focus:ring-brand-500"
-                />
-                <span>
-                  Jsem podnikatel a souhlasím s{' '}
-                  <Link href={LEGAL_LINKS.terms} target="_blank" className="text-brand-600 dark:text-brand-400 underline underline-offset-2">
-                    Podmínkami užívání
-                  </Link>{' '}
-                  včetně{' '}
-                  <Link href={LEGAL_LINKS.dpa} target="_blank" className="text-brand-600 dark:text-brand-400 underline underline-offset-2">
-                    Zpracovatelské smlouvy
-                  </Link>
-                  .
-                </span>
-              </label>
-            )}
-            <label className="flex items-start gap-3 text-sm text-gray-700 dark:text-gray-300 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={rememberDevice}
-                onChange={(e) => setRememberDevice(e.target.checked)}
-                className="mt-0.5 h-4 w-4 shrink-0 rounded border-gray-300 dark:border-gray-600 text-brand-600 focus:ring-brand-500"
-              />
-              <span>
-                Zapamatovat pro rychlé přepínání účtů na tomto zařízení
-                <span className="block text-xs text-gray-500 dark:text-gray-400">
-                  Přihlašovací údaje se uloží jen v tomto prohlížeči. Nepoužívejte na cizím zařízení.
-                </span>
-              </span>
-            </label>
-            {!isLogin && (
-              <p className="text-xs text-gray-500 dark:text-gray-400">
-                Jak zpracováváme osobní údaje, popisují{' '}
-                <Link href={LEGAL_LINKS.privacy} target="_blank" className="text-brand-600 dark:text-brand-400 underline underline-offset-2">
-                  Zásady ochrany osobních údajů
-                </Link>
-                .
-              </p>
-            )}
-          </div>
-
-          {error && (
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-3 text-red-700 dark:text-red-400 text-sm"
-            >
-              {error}
-            </motion.div>
-          )}
-
-          <motion.button
-            whileHover={{ scale: 1.02 }}
-            whileTap={{ scale: 0.98 }}
-            type="submit"
-            disabled={loading}
-            className="w-full bg-gradient-to-r from-brand-500 to-brand-700 text-white py-3 px-6 rounded-lg font-medium hover:from-brand-600 hover:to-brand-800 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200 shadow-brand-lg"
-          >
-            {loading ? (
-              <div className="flex items-center justify-center">
-                <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-white mr-2"></div>
-                {isLogin ? 'Přihlašuji…' : 'Vytvářím…'}
-              </div>
-            ) : (
-              <div className="flex items-center justify-center">
-                {isLogin ? <LogIn className="h-5 w-5 mr-2" /> : <UserPlus className="h-5 w-5 mr-2" />}
-                {isLogin ? 'Přihlásit se' : 'Vytvořit účet'}
-              </div>
-            )}
-          </motion.button>
-        </form>
-
-        <div className="mt-6 text-center">
-          <button
-            onClick={() => {
-              setIsLogin(!isLogin);
-              setError('');
-            }}
-            className="text-brand-600 dark:text-brand-400 hover:text-brand-700 dark:hover:text-brand-300 font-medium transition-colors"
-          >
-            {isLogin ? 'Nemáte účet? Vytvořte si ho' : 'Máte účet? Přihlaste se'}
-          </button>
         </div>
+        {!switching && (
+          <p className="uc-loyalty">
+            Hledáte věrnostní kartu?{' '}
+            <a
+              href={
+                process.env.NODE_ENV === 'production'
+                  ? 'https://vernostni.uctarna.eu/prihlaseni'
+                  : '/vernostni/prihlaseni'
+              }
+            >
+              Přihlášení zákazníků
+            </a>
+          </p>
+        )}
       </div>
-      {/* Zákazníci obchodů sem občas zabloudí; věrnostní karta má vlastní přihlášení. */}
-      <p className="mt-5 text-center text-sm text-gray-600 dark:text-gray-400">
-        Tady se přihlašují obchodníci. Hledáte svou věrnostní kartu?{' '}
-        <a href={process.env.NODE_ENV === 'production' ? 'https://vernostni.uctarna.eu/prihlaseni' : '/vernostni/prihlaseni'} className="font-medium text-brand-600 dark:text-brand-400 underline underline-offset-2">
-          Přihlášení zákazníků
-        </a>
-      </p>
-    </motion.div>
+      {mfa.dialog}
+    </div>
   );
 };

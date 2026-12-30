@@ -1,3 +1,4 @@
+import { checkRecent } from '@/lib/accountSecurity';
 import { z } from 'zod';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { errorReply, parseJson, reply } from '@/lib/eet/http';
@@ -29,11 +30,15 @@ export async function POST(request: Request) {
       throw new HttpError(401, 'unauthorized', 'Přihlaste se znovu');
     }
     await parseJson(request, Body);
-    if (Date.now() / 1000 - decoded.auth_time > MAX_AUTH_AGE_SECONDS) {
+    if (
+      decoded.firebase.sign_in_provider !== 'password' ||
+      Date.now() / 1000 - decoded.auth_time > MAX_AUTH_AGE_SECONDS
+    ) {
       throw new HttpError(403, 'reauth_required', 'Z bezpečnostních důvodů zadejte znovu heslo.');
     }
 
     const uid = decoded.uid;
+    checkRecent(decoded, await adminAuth.getUser(uid));
     await deleteAccountData(adminDb, uid, 'user');
     await adminAuth.deleteUser(uid);
     console.info('account/delete: účet smazán', uid);

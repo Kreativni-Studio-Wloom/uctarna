@@ -1,6 +1,6 @@
 # Zásady ochrany osobních údajů
 
-**Účinné od:** 20. 11. 2026 · **Verze:** 1.0 · [Archiv verzí](/pravni/archiv)
+**Účinné od:** 30. 12. 2026 · **Verze:** 1.1 · [Archiv verzí](/pravni/archiv)
 
 ## Ve zkratce
 
@@ -63,6 +63,12 @@ Tyto zásady se týkají **uživatelů Účtárny** (podnikatelů a osob, které
 - **Právní základ:** oprávněný zájem na zabezpečení služby, odhalování zneužití a ochraně našich práv (čl. 6 odst. 1 písm. f) GDPR).
 - **Doba:** provozní logy nejdéle 30 dní; v případě bezpečnostního incidentu nebo sporu po dobu jeho řešení.
 
+Při přihlášení v aplikaci si až 90 dní od posledního přihlášení pamatujeme pseudonymní identifikátor prohlížeče, jeho typ, operační systém, čas přihlášení a stav bezpečnostního upozornění. Slouží pro rozpoznání nového prohlížeče a přehled přihlášení. IP adresu do tohoto přehledu neukládáme.
+
+Pokud si zapnete dvoufázové ověření, ověřovací údaje spravuje Firebase. U záložních kódů ukládáme pouze otisky. Při registraci přístupového klíče ukládáme jeho veřejnou část, identifikátor, název a bezpečnostní metadata. Otisk prstu, obraz obličeje ani PIN zařízení nedostáváme. Klíče uchováváme do odebrání nebo smazání účtu. Otisky záložních kódů do vytvoření nové sady, obnovy nebo zrušení účtu. Po změně druhého faktoru původní sada neplatí.
+
+Ověřovací kód pro registraci platí 30 minut, e-mailový kód pro obnovu druhého faktoru 10 minut a výzva pro přístupový klíč 3 minuty. Prošlé záznamy mažeme při pravidelném úklidu. Údaje z bezpečnostní historie zahrnujeme do exportu účtu. Tajné údaje pro ověření neexportujeme.
+
 ### 2.7 Anonymizované statistiky
 
 Z dat ve službě vytváříme anonymizované a agregované statistiky (například počty prodejů nebo využívání funkcí) pro vývoj a zlepšování služby. Anonymizace probíhá na základě našeho oprávněného zájmu (čl. 6 odst. 1 písm. f) GDPR). Výsledné statistiky už neobsahují osobní údaje a nelze z nich identifikovat vás, vaši prodejnu ani vaše zákazníky.
@@ -113,7 +119,8 @@ Služba **nepoužívá analytické, marketingové ani reklamní cookies** a nena
 | Offline databáze pokladny (Firestore cache) | IndexedDB | markování při výpadku internetu | do odhlášení nebo vymazání dat prohlížeče |
 | Mezipaměť aplikace (`uctarna-shell`, `uctarna-static`) | Cache Storage | rychlé načtení a offline režim | do další verze aplikace |
 | Údaje o rozpracované platbě (`uctarna_payment_*`) | localStorage | návrat z aplikace SumUp k dokladu | do dokončení platby |
-| Rychlé přepínání účtů (`uctarna_account_sessions_v1`) | localStorage | jen pokud si to zvolíte: e-mail a heslo pro přepnutí účtu na tomto zařízení; nám se nepředávají | do odebrání účtu ze seznamu nebo vymazání dat prohlížeče |
+| Rozpoznání prohlížeče (`uctarna_device_v1`) | localStorage | náhodný identifikátor pro upozornění na nové zařízení | 90 dní od obnovení |
+| Rychlé přepínání účtů (`uctarna_account_emails_v2`) | localStorage | volitelně e-mail, zobrazované jméno a čas posledního použití. Při přepnutí se znovu ověříte. | do odebrání účtu ze seznamu nebo vymazání dat prohlížeče |
 
 Poskytovatelem všech uvedených úložišť jsme my (pro přihlášení s využitím technologie Google Firebase). Úložiště můžete kdykoli vymazat v nastavení prohlížeče; pak se budete muset znovu přihlásit. Pokud bychom v budoucnu chtěli používat analytické nástroje, vyžádáme si nejdřív váš souhlas.
 

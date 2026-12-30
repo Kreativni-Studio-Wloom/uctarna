@@ -44,5 +44,5 @@ export default function Home() {
 
   if (verificationRequired) return <VerifyEmail key={user.uid} />;
 
-  return <Dashboard />;
+  return <Dashboard key={user.uid} />;
 }

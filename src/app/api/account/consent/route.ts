@@ -5,8 +5,7 @@ import { errorReply, parseJson, reply, requireUser } from '@/lib/eet/http';
 import { HttpError } from '@/lib/eet/db';
 import { isValidIco, TERMS_VERSION } from '@/lib/legal';
 import { lookupAres } from '@/lib/ares';
-import { sendServiceEmail } from '@/lib/mailer';
-import { welcomeEmail } from '@/lib/legalEmails';
+import { welcomeVerifiedOwner } from '@/lib/accountWelcome';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -56,20 +55,13 @@ export async function POST(request: Request) {
           source: body.source,
           userAgent: (request.headers.get('user-agent') ?? '').slice(0, 300),
         }),
-        ...(before.exists ? {} : { createdAt: FieldValue.serverTimestamp() }),
+        ...(before.exists ? {} : { createdAt: FieldValue.serverTimestamp(), welcomePending: true }),
       },
       { merge: true }
     );
 
-    let emailSent = false;
-    if (!before.exists && user.email) {
-      try {
-        await sendServiceEmail({ to: user.email, ...welcomeEmail({ ico: body.ico, companyName, acceptedAt: now.toDate() }) });
-        emailSent = true;
-      } catch (e) {
-        console.error('account/consent: uvítací e-mail se nepodařilo odeslat', e instanceof Error ? e.message : e);
-      }
-    }
+    const current = user.emailVerified ? user : await adminAuth.getUser(uid);
+    const emailSent = current.emailVerified && current.email ? await welcomeVerifiedOwner(uid, current.email) : false;
 
     return reply({ ok: true, termsVersion: TERMS_VERSION, companyName, aresVerified: ares.status === 'found', emailSent });
   } catch (e) {

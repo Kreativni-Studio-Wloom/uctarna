@@ -1,5 +1,5 @@
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
-import { errorReply, requireUser } from '@/lib/eet/http';
+import { errorReply, reply } from '@/lib/eet/http';
 import { exportAccountJson } from '@/lib/accountData';
 
 export const runtime = 'nodejs';
@@ -11,7 +11,10 @@ export const maxDuration = 60;
 export async function GET(request: Request) {
   let uid: string;
   try {
-    uid = await requireUser(request);
+    const token = request.headers.get('authorization')?.match(/^Bearer (.+)$/)?.[1];
+    const session = token && await adminAuth.verifyIdToken(token, true).catch(() => null);
+    if (!session) return reply({ error: 'Přihlaste se znovu.' }, 401);
+    uid = session.uid;
   } catch (e) {
     return errorReply(e, 'account/export');
   }

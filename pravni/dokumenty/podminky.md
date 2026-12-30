@@ -1,6 +1,6 @@
 # Podmínky užívání služby Účtárna
 
-**Účinné od:** 20. 11. 2026 · **Verze:** 1.0 · [Archiv verzí](/pravni/archiv)
+**Účinné od:** 30. 12. 2026 · **Verze:** 1.1 · [Archiv verzí](/pravni/archiv)
 
 ## 1. Úvodní ustanovení
 
@@ -28,7 +28,7 @@
 
 3.3 Pokud účet zpřístupníte svým zaměstnancům nebo jiným osobám (například pro obsluhu pokladny), odpovídáte za jejich jednání ve službě jako za své vlastní.
 
-3.4 Na zařízení si můžete zvolit „Zapamatovat pro rychlé přepínání účtů“. E-mail a heslo se pak uloží pouze v úložišti tohoto prohlížeče, nikoli u nás. Volbu používejte jen na zařízení, které máte pod kontrolou.
+3.4 Pro přepínání účtů si můžete v prohlížeči zapamatovat e-mail, jméno a čas posledního použití. Heslo do seznamu neukládáme. Při přepnutí se znovu ověříte. V nastavení účtu můžete přidat přístupový klíč nebo zapnout dvoufázové ověřování. Přístupový klíč přidaný po zapnutí druhého faktoru umožňuje přihlášení pomocí ověření na zařízení bez zadání hesla a kódu. Na sdíleném zařízení se po práci odhlaste.
 
 3.5 **Zrušení účtu uživatelem:** účet můžete kdykoli zrušit v aplikaci v nabídce účtu → **Nastavení účtu → Smazat účet**. Před zrušením si stáhněte svá data (čl. 13.2); po smazání je již nelze obnovit.
 
