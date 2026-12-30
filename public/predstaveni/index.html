@@ -89,7 +89,7 @@
 
 <header class="top">
   <a class="logo" href="#ukazka" aria-label="Účtárna, na začátek"><svg aria-hidden="true"><use href="#i-store"/></svg>Účtárna</a>
-  <nav aria-label="Účet"><a class="tl tl-price" href="#cenik">Ceník</a><a class="tl" href="/?login=1">Přihlásit se</a><a class="btn sm" href="/?registrace=1&plan=year" data-signup>14&nbsp;dní zdarma</a></nav>
+  <nav aria-label="Účet"><a class="tl tl-price" href="#cenik">Ceník</a><a class="tl" href="/?login=1">Přihlásit se</a><a class="btn sm" href="/?registrace=1" data-signup>14&nbsp;dní zdarma</a></nav>
 </header>
 
 <main>
@@ -242,7 +242,7 @@
   </div></div>
 
   <div class="caps">
-   <div class="cap c0 l"><h1>Celá pokladna v&nbsp;telefonu.</h1><p>Účtárna je prodejní systém pro malé obchody a&nbsp;bistra. Projděte si s&nbsp;námi jeden nákup, od založení zboží po večerní uzávěrku.</p><div class="cta"><a class="btn" href="/?registrace=1&plan=year" data-signup>Vyzkoušet 14&nbsp;dní zdarma</a><button class="btn ghost" type="button" data-play><svg aria-hidden="true"><use href="#i-play"/></svg>Přehrát ukázku</button></div><p class="hero-note">Platební karta při aktivaci · pak 249&nbsp;Kč/měs. nebo 2&nbsp;490&nbsp;Kč/rok · zrušíte kdykoli</p></div>
+   <div class="cap c0 l"><h1>Celá pokladna v&nbsp;telefonu.</h1><p>Účtárna je prodejní systém pro malé obchody a&nbsp;bistra. Projděte si s&nbsp;námi jeden nákup, od založení zboží po večerní uzávěrku.</p><div class="cta"><a class="btn" href="/?registrace=1" data-signup>Vyzkoušet 14&nbsp;dní zdarma</a><button class="btn ghost" type="button" data-play><svg aria-hidden="true"><use href="#i-play"/></svg>Přehrát ukázku</button></div><p class="hero-note">Platební karta při aktivaci · pak 249&nbsp;Kč/měs. nebo 2&nbsp;490&nbsp;Kč/rok · zrušíte kdykoli</p></div>
    <div class="cap c1"><h2>Nové zboží za pár vteřin</h2><p>Název, cena a&nbsp;kód z&nbsp;obalu. Hned ho máte mezi dlaždicemi.</p></div>
    <div class="cap c2"><h2>Markujete klepnutím</h2><p>Oblíbené zboží si připnete na jednu obrazovku. Košík počítá za vás.</p></div>
    <div class="cap c3 l"><h2>Čtečku máte ve fotoaparátu</h2><p>Namíříte na čárový kód a&nbsp;zboží je v&nbsp;košíku. Připojit můžete i&nbsp;ruční čtečku.</p></div>
@@ -266,28 +266,28 @@
    <h2>A&nbsp;kolik to stojí?</h2>
    <p>Jeden tarif se všemi funkcemi. Začnete <strong>14&nbsp;dny zdarma</strong> na vyzkoušení bez omezení pokladny.</p>
 
-   <div class="plans" role="radiogroup" aria-label="Volba období předplatného">
-    <button type="button" class="plan-card" role="radio" aria-checked="true" data-plan="year">
+   <div class="plans" role="group" aria-label="Porovnání cen">
+    <div class="plan-card">
      <span class="plan-head"><b>Ročně</b><span class="plan-save">Ušetříte 2&nbsp;měsíce</span></span>
      <span class="plan-price"><strong>2&nbsp;490&nbsp;Kč</strong><span>/ rok</span></span>
      <span class="plan-meta">207,50&nbsp;Kč měsíčně · oproti 2&nbsp;988&nbsp;Kč ročně</span>
-    </button>
-    <button type="button" class="plan-card" role="radio" aria-checked="false" data-plan="month">
+    </div>
+    <div class="plan-card">
      <span class="plan-head"><b>Měsíčně</b></span>
      <span class="plan-price"><strong>249&nbsp;Kč</strong><span>/ měsíc</span></span>
      <span class="plan-meta">Flexibilně po měsíci bez ročního závazku</span>
-    </button>
+    </div>
    </div>
 
    <div class="cta">
-    <a class="btn dark" href="/?registrace=1&plan=year" data-signup>Spustit 14&nbsp;dní zdarma</a>
+    <a class="btn dark" href="/?registrace=1" data-signup>Spustit 14&nbsp;dní zdarma</a>
    </div>
 
    <div class="trial-box">
     <p class="trial-h">Jasná pravidla bez skrytých háčků</p>
     <ul>
      <li><strong>Dnes platíte 0&nbsp;Kč</strong> — pro spuštění 14denního zkušebního období zadáte platební kartu.</li>
-     <li><strong>Automatické obnovení</strong> — po 14&nbsp;dnech se tarif sám prodlouží za <strong data-plan-renew>2&nbsp;490&nbsp;Kč ročně</strong> <span data-plan-alt>(nebo 249&nbsp;Kč měsíčně)</span>. Nejsme plátci DPH, cena je konečná.</li>
+     <li><strong>Automatické obnovení</strong> — po 14&nbsp;dnech se tarif sám prodlouží za <strong>2&nbsp;490&nbsp;Kč ročně</strong> <span>(nebo 249&nbsp;Kč měsíčně)</span>. Nejsme plátci DPH, cena je konečná.</li>
      <li><strong>Zrušíte kdykoli před účtováním</strong> — v&nbsp;nastavení účtu. Při zrušení během zkušebních 14&nbsp;dnů nic neplatíte.</li>
     </ul>
    </div>
@@ -312,10 +312,11 @@
    </ul>
    <div class="slip-sum">
     <p class="sr"><span>14&nbsp;dní na zkoušku</span><b>0&nbsp;Kč</b></p>
-    <p class="sr"><span data-slip-label>Poté ročně (ušetříte 2&nbsp;měsíce)</span><b data-slip-price>2&nbsp;490&nbsp;Kč</b></p>
+    <p class="sr"><span>Měsíčně</span><b>249&nbsp;Kč</b></p>
+    <p class="sr"><span>Ročně</span><b>2&nbsp;490&nbsp;Kč</b></p>
    </div>
    <p class="tt"><span>Dnes platíte</span><b>0&nbsp;Kč</b></p>
-   <p class="tt-note" data-slip-note>Po 14&nbsp;dnech automatické obnovení za 2&nbsp;490&nbsp;Kč/rok · zrušíte kdykoli před účtováním</p>
+   <p class="tt-note">Po registraci si vyberete roční nebo měsíční platbu.</p>
    <svg class="sean" aria-hidden="true"><use href="#ean"/></svg></div></div>
  </div>
 </section>
@@ -332,7 +333,7 @@
  </dl>
 </div></section>
 
-<section class="end"><div class="wrap"><h2>Zkuste si namarkovat první nákup.</h2><div class="cta"><a class="btn" href="/?registrace=1&plan=year" data-signup>Vyzkoušet 14&nbsp;dní zdarma</a><a class="btn ghost" href="mailto:info@uctarna.eu">Napsat nám</a></div><p class="end-note">14&nbsp;dní zdarma s&nbsp;platební kartou · poté automatické obnovení za 249&nbsp;Kč/měs. nebo 2&nbsp;490&nbsp;Kč/rok (neplátce DPH) · zrušíte kdykoli před účtováním.</p></div></section>
+<section class="end"><div class="wrap"><h2>Zkuste si namarkovat první nákup.</h2><div class="cta"><a class="btn" href="/?registrace=1" data-signup>Vyzkoušet 14&nbsp;dní zdarma</a><a class="btn ghost" href="mailto:info@uctarna.eu">Napsat nám</a></div><p class="end-note">14&nbsp;dní zdarma s&nbsp;platební kartou · poté automatické obnovení za 249&nbsp;Kč/měs. nebo 2&nbsp;490&nbsp;Kč/rok (neplátce DPH) · zrušíte kdykoli před účtováním.</p></div></section>
 </main>
 
 <footer class="foot"><div class="wrap"><p>Adam Grigar, IČO 23007966 (neplátce DPH) · <a href="mailto:info@uctarna.eu">info@uctarna.eu</a></p><nav aria-label="Právní informace"><a href="/podminky">Podmínky užívání</a><a href="/ochrana-osobnich-udaju">Ochrana osobních údajů</a><a href="/provozovatel">Provozovatel</a></nav><p class="fine">Obchod, zboží, zákaznice a&nbsp;čísla v&nbsp;ukázce jsou smyšlené.</p></div></footer>

@@ -1,77 +1,9 @@
 /* Ukázka Účtárny. Celý „film“ je čistá funkce času: posun stránky určuje sekundu, render() ji nakreslí.
-   Bez knihoven a sítě; v localStorage ukládá jen zvolený tarif billingPlan. Animuje se jen transform, opacity, clip-path a pár výšek uvnitř telefonu. */
+   Bez knihoven a sítě. Animuje se jen transform, opacity, clip-path a pár výšek uvnitř telefonu. */
 (() => {
   'use strict';
   const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const signedIn = document.cookie.split(';').some(part => part.trim() === 'uctarna_app=1');
-
-  /* ——— Výběr tarifu (month | year) ——— */
-  const PLANS = {
-    year: {
-      renew: '2\u00a0490\u00a0Kč ročně',
-      alt: '(nebo 249\u00a0Kč měsíčně)',
-      slipLabel: 'Poté ročně (ušetříte 2\u00a0měsíce)',
-      slipPrice: '2\u00a0490\u00a0Kč',
-      slipNote: 'Po 14\u00a0dnech automatické obnovení za 2\u00a0490\u00a0Kč/rok · zrušíte kdykoli před účtováním',
-    },
-    month: {
-      renew: '249\u00a0Kč měsíčně',
-      alt: '(nebo 2\u00a0490\u00a0Kč ročně, ušetříte 2\u00a0měsíce)',
-      slipLabel: 'Poté měsíčně',
-      slipPrice: '249\u00a0Kč',
-      slipNote: 'Po 14\u00a0dnech automatické obnovení za 249\u00a0Kč/měs. · zrušíte kdykoli před účtováním',
-    },
-  };
-  let selectedPlan = 'year';
-  try {
-    const urlPlan = new URLSearchParams(location.search).get('plan');
-    if (urlPlan === 'month' || urlPlan === 'year') {
-      selectedPlan = urlPlan;
-    } else {
-      const saved = localStorage.getItem('billingPlan');
-      if (saved === 'month' || saved === 'year') selectedPlan = saved;
-    }
-  } catch {}
-  const savePlan = (plan) => {
-    try { localStorage.setItem('billingPlan', plan); } catch {}
-  };
-  const applyPlan = (plan, persist = false) => {
-    selectedPlan = plan === 'month' ? 'month' : 'year';
-    if (persist) savePlan(selectedPlan);
-    const spec = PLANS[selectedPlan];
-    $$('[data-plan]').forEach((btn) => {
-      const on = btn.dataset.plan === selectedPlan;
-      btn.setAttribute('aria-checked', String(on));
-      btn.tabIndex = on ? 0 : -1;
-    });
-    const r = $('[data-plan-renew]'), a = $('[data-plan-alt]'), sl = $('[data-slip-label]'), sp = $('[data-slip-price]'), sn = $('[data-slip-note]');
-    if (r) r.textContent = spec.renew;
-    if (a) a.textContent = spec.alt;
-    if (sl) sl.textContent = spec.slipLabel;
-    if (sp) sp.textContent = spec.slipPrice;
-    if (sn) sn.textContent = spec.slipNote;
-    if (!signedIn) {
-      $$('a[data-signup]').forEach((link) => {
-        link.href = `/?registrace=1&plan=${selectedPlan}`;
-      });
-    }
-  };
-  const planButtons = $$('[data-plan]');
-  planButtons.forEach((btn) => {
-    btn.addEventListener('click', () => applyPlan(btn.dataset.plan, true));
-    btn.addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
-        e.preventDefault();
-        const next = btn.dataset.plan === 'year' ? 'month' : 'year';
-        applyPlan(next, true);
-        $(`[data-plan="${next}"]`)?.focus();
-      }
-    });
-  });
-  $$('a[data-signup]').forEach((link) => {
-    link.addEventListener('click', () => savePlan(selectedPlan));
-  });
-  applyPlan(selectedPlan, false);
 
   if (signedIn) {
     $('a[href="/?login=1"]')?.remove();

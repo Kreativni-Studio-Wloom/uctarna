@@ -201,7 +201,7 @@ export function Billing({ children }: { children?: ReactNode }) {
           <>
             {children && trial && (
               <span className="inline-flex items-center rounded-full bg-brand-50 dark:bg-brand-900/30 px-3 py-1 text-xs font-semibold text-brand-700 dark:text-brand-300">
-                Krok 3 z 3 · Aktivace zkušebního období
+                Krok 3 z 3 · Výběr předplatného
               </span>
             )}
             <p className="rounded-xl bg-amber-100 dark:bg-amber-900/30 p-3 text-sm text-amber-950 dark:text-amber-200">
@@ -213,7 +213,7 @@ export function Billing({ children }: { children?: ReactNode }) {
             {choose ? (
               <>
                 <p className="text-sm leading-6 text-gray-600 dark:text-gray-300">
-                  Jeden tarif se všemi funkcemi — pokladna, QR platby, SumUp, EET 2.0, věrnostní karty i AI asistent.
+                  V obou případech máte všechny funkce. Při roční platbě získáte 12 měsíců za cenu 10.
                 </p>
                 {!trial && state?.used && (
                   <p className="rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/60 p-3 text-sm text-gray-700 dark:text-gray-300">

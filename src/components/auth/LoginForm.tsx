@@ -13,18 +13,16 @@ import { auth } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
 import { requestReset } from '@/lib/accountMailClient';
 import './account.css';
-import { Eye, EyeOff, Store, ArrowRight, Fingerprint, Cookie, Coffee, Check, ShieldCheck, CreditCard } from 'lucide-react';
+import { Eye, EyeOff, Store, ArrowRight, Fingerprint, Cookie, Coffee, Check } from 'lucide-react';
 import Link from 'next/link';
 import { isValidIco, LEGAL_LINKS } from '@/lib/legal';
 import { submitConsent } from '@/lib/consentClient';
-import {
-  BILLING_PLANS,
-  TRIAL_DAYS,
-  parseBillingPlan,
-  resolveInitialBillingPlan,
-  saveBillingPlan,
-  type BillingPlan,
-} from '@/lib/billingPlan';
+import { TRIAL_DAYS } from '@/lib/billingPlan';
+import { SignupIntro } from './SignupIntro';
+
+function focusTitle(node: HTMLHeadingElement | null) {
+  node?.focus({ preventScroll: true });
+}
 
 interface LoginFormProps {
   switchEmail?: string;
@@ -48,34 +46,12 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess, switchEmail }) 
   const [ico, setIco] = useState('');
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [rememberDevice, setRememberDevice] = useState(!!switchEmail);
-  const [selectedPlan, setSelectedPlan] = useState<BillingPlan>(() =>
-    resolveInitialBillingPlan(searchParams.get('plan'))
-  );
+  const [showRegistration, setShowRegistration] = useState(false);
 
-  // Předvyplnit email a zvolený tarif z URL parametrů (přenos z uctarna.eu -> app.uctarna.eu)
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const params = new URLSearchParams(window.location.search);
-    const preset = params.get('email');
+    const preset = searchParams.get('email');
     if (preset && switchEmail === undefined) setEmail(preset);
-    const urlPlan = parseBillingPlan(params.get('plan'));
-    if (urlPlan) {
-      setSelectedPlan(urlPlan);
-      saveBillingPlan(urlPlan);
-    }
-  }, [switchEmail]);
-
-  // Uložit zvolený tarif do localStorage, aby si ho po registraci převzal krok aktivace zkušebního období.
-  useEffect(() => {
-    if (!isLogin && !reset && switchEmail === undefined) {
-      saveBillingPlan(selectedPlan);
-    }
-  }, [isLogin, reset, selectedPlan, switchEmail]);
-
-  function selectPlan(plan: BillingPlan) {
-    setSelectedPlan(plan);
-    saveBillingPlan(plan);
-  }
+  }, [searchParams, switchEmail]);
 
   function finish(address: string) {
     if (rememberDevice) rememberAccountSession(address);
@@ -134,7 +110,6 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess, switchEmail }) 
       if (isLogin) {
         await mfa.complete(signInWithEmailAndPassword(auth, email.trim(), password));
       } else {
-        saveBillingPlan(selectedPlan);
         await createUserWithEmailAndPassword(auth, email.trim(), password);
         // Záznam souhlasu; když selže (např. ARES), TermsGate v Dashboardu si ho vyžádá znovu.
         await submitConsent(normalizedIco, 'registration').catch((e) => console.error('Souhlas s podmínkami:', e));
@@ -148,6 +123,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess, switchEmail }) 
   };
 
   function changeMode(next: 'login' | 'signup' | 'reset') {
+    setShowRegistration(false);
     setIsLogin(next !== 'signup');
     setReset(next === 'reset');
     setNotice('');
@@ -159,7 +135,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess, switchEmail }) 
 
   const switching = switchEmail !== undefined;
   const isSignup = !isLogin && !reset && !switching;
-  const activePlan = BILLING_PLANS[selectedPlan];
+
   const normalizedIco = ico.replace(/\s/g, '');
   const icoComplete = normalizedIco.length === 8;
   const icoLooksValid = icoComplete && isValidIco(normalizedIco);
@@ -170,7 +146,22 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess, switchEmail }) 
       ? 'Přihlásit jiný účet'
       : isLogin
         ? 'Přihlášení'
-        : `Vyzkoušet ${TRIAL_DAYS} dní zdarma`;
+        : 'Založte si účet';
+
+  if (isSignup && !showRegistration) {
+    return (
+      <SignupIntro
+        email={email}
+        onEmail={setEmail}
+        onLogin={() => changeMode('login')}
+        onContinue={() => {
+          setShowRegistration(true);
+          window.scrollTo(0, 0);
+        }}
+      />
+    );
+  }
+
   return (
     <div className={switching ? 'uc-access uc-compact' : `uc-access uc-entry${isSignup ? ' uc-signup' : ''}`}>
       {!switching && (
@@ -181,13 +172,8 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess, switchEmail }) 
           </a>
           {isSignup ? (
             <div className="uc-signup-hero">
-              <span className="uc-eyebrow">{TRIAL_DAYS} dní zdarma · pak od 207,50 Kč/měs.</span>
-              <h2 className="uc-signup-title">
-                Celá pokladna připravená za&nbsp;5&nbsp;minut.
-              </h2>
-              <p className="uc-signup-lead">
-                Jeden tarif se všemi funkcemi pro obchody a&nbsp;bistra. Na telefonu, tabletu i&nbsp;počítači.
-              </p>
+              <span className="uc-eyebrow">{TRIAL_DAYS} dní zdarma</span>
+              <h2 className="uc-signup-title">Tři kroky k prvnímu prodeji.</h2>
 
               <ol className="uc-roadmap" aria-label="Jak probíhá spuštění">
                 <li>
@@ -207,33 +193,12 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess, switchEmail }) 
                 <li>
                   <span>3</span>
                   <div>
-                    <strong>Aktivujete {TRIAL_DAYS} dní zdarma</strong>
+                    <strong>Vyberete si předplatné</strong>
                     <small>Zadáte platební kartu (dnes 0 Kč) a otevřete první prodejnu.</small>
                   </div>
                 </li>
               </ol>
 
-              <div className="uc-included">
-                <p>Vše v ceně jednoho tarifu</p>
-                <ul>
-                  <li>
-                    <Check size={16} aria-hidden />
-                    Prodej, čtečka kódů, QR platby, SumUp i více prodejen
-                  </li>
-                  <li>
-                    <Check size={16} aria-hidden />
-                    EET 2.0 (s vlastním certifikátem z DIS+) a offline fronta
-                  </li>
-                  <li>
-                    <Check size={16} aria-hidden />
-                    Věrnostní karty v mobilním prohlížeči (až 20 000 karet)
-                  </li>
-                  <li>
-                    <Check size={16} aria-hidden />
-                    AI asistent Claude pro tržby a katalog (až 100 zpráv/den)
-                  </li>
-                </ul>
-              </div>
             </div>
           ) : (
             <div className="uc-hero">
@@ -266,75 +231,11 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess, switchEmail }) 
       )}
       <div>
         <div className="uc-panel">
-          {isSignup && <span className="uc-step-pill">Krok 1 z 3 · Účet a výběr tarifu</span>}
-          <h1>{title}</h1>
+          {isSignup && <button type="button" disabled={loading} onClick={() => setShowRegistration(false)} className="uc-step-pill">← Přehled · Krok 1 z 3 · Registrace</button>}
+          <h1 tabIndex={isSignup ? -1 : undefined} ref={isSignup ? focusTitle : undefined}>{title}</h1>
           {reset && <p>Na e-mail k vašemu účtu vám pošleme odkaz pro nastavení nového hesla.</p>}
           {isSignup && (
-            <>
-              <div className="uc-plan-picker" role="radiogroup" aria-label="Volba tarifu předplatného">
-                {(['year', 'month'] as const).map((planId) => {
-                  const plan = BILLING_PLANS[planId];
-                  const checked = selectedPlan === planId;
-                  return (
-                    <button
-                      key={planId}
-                      type="button"
-                      role="radio"
-                      aria-checked={checked}
-                      tabIndex={checked ? 0 : -1}
-                      className="uc-plan-option"
-                      onClick={() => selectPlan(planId)}
-                      onKeyDown={(e) => {
-                        if (
-                          e.key === 'ArrowRight' ||
-                          e.key === 'ArrowDown' ||
-                          e.key === 'ArrowLeft' ||
-                          e.key === 'ArrowUp'
-                        ) {
-                          e.preventDefault();
-                          selectPlan(planId === 'year' ? 'month' : 'year');
-                        }
-                      }}
-                    >
-                      <span className="uc-plan-top">
-                        <b>{plan.label}</b>
-                        {plan.savingsBadge && <span className="uc-plan-badge">{plan.savingsBadge}</span>}
-                      </span>
-                      <span className="uc-plan-price">
-                        <strong>{plan.priceFormatted}</strong>
-                        <span>{plan.periodLabel}</span>
-                      </span>
-                      <span className="uc-plan-sub">
-                        {plan.monthlyEquivalent ?? plan.savingsDetail}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="uc-trial-summary">
-                <div className="uc-trial-top">
-                  <span>
-                    <CreditCard size={16} aria-hidden />
-                    Dnes platíte <strong>0 Kč</strong>
-                  </span>
-                  <span className="uc-trial-tag">{TRIAL_DAYS} dní zdarma</span>
-                </div>
-                <p>
-                  Po ověření e-mailu zadáte platební kartu k aktivaci zkušebního období. Po {TRIAL_DAYS}&nbsp;dnech se
-                  předplatné automaticky obnovuje za <strong>{activePlan.renewalPhrase}</strong> (neplátce DPH). Zrušíte
-                  kdykoli v&nbsp;nastavení účtu před účtováním — během {TRIAL_DAYS}&nbsp;dnů nic neplatíte.
-                </p>
-              </div>
-
-              <p className="uc-mobile-perks">
-                <ShieldCheck size={15} aria-hidden />
-                <span>
-                  V ceně: pokladna, QR platby, SumUp, EET 2.0 (vlastní certifikát), věrnostní karty v mobilu i AI
-                  asistent (až 100 zpráv/den).
-                </span>
-              </p>
-            </>
+            <p>Po ověření e-mailu vyberete měsíční nebo roční platbu a zadáte kartu. Dnes platíte 0 Kč.</p>
           )}
           <form onSubmit={handleSubmit} className="uc-fields">
             <label>
@@ -491,7 +392,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess, switchEmail }) 
                   ? 'Poslat odkaz na e-mail'
                   : isLogin
                     ? 'Přihlásit se'
-                    : `Vytvořit účet · ${TRIAL_DAYS} dní zdarma`}
+                    : 'Vytvořit účet'}
               <ArrowRight size={19} aria-hidden />
             </button>
             {isLogin && !reset && (

@@ -112,7 +112,7 @@ export function VerifyEmail({
           {nextStepText ??
             (flow === 'invite'
               ? 'Po potvrzení e-mailu dokončíte přijetí pozvánky do prodejny.'
-              : `Po potvrzení e-mailu v dalším kroku aktivujete ${TRIAL_DAYS}denní zkušební období zdarma a otevřete svou první prodejnu.`)}
+              : `Po potvrzení e-mailu vyberete měsíční nebo roční platbu a aktivujete ${TRIAL_DAYS}denní zkušební období zdarma a otevřete svou první prodejnu.`)}
         </p>
       )}
       {!linkSent && <div>

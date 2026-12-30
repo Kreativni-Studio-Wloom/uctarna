@@ -226,9 +226,8 @@ h1{font-size:clamp(40px,min(5.6vw,10.5svh),84px)}
 .fine,.bill-t>.fine{font-size:15px;opacity:.8}
 
 .plans{display:grid;grid-template-columns:1fr 1fr;gap:12px;width:100%;max-width:560px}
-.plan-card{appearance:none;border:2px solid #cfc4df;background:#fff;color:var(--ink);border-radius:18px;padding:18px;text-align:left;cursor:pointer;display:grid;gap:8px;align-content:start;font:400 15px/1.35 var(--text);transition:border-color .15s,box-shadow .15s,transform .12s,background .15s}
-.plan-card:hover{border-color:var(--plum);transform:translateY(-1px)}
-.plan-card[aria-checked="true"]{border-color:var(--plum);background:#fff;box-shadow:0 0 0 3px rgb(90 24 154/.14),0 14px 30px -16px rgb(36 16 58/.35)}
+.plan-card{appearance:none;border:2px solid #cfc4df;background:#fff;color:var(--ink);border-radius:18px;padding:18px;text-align:left;display:grid;gap:8px;align-content:start;font:400 15px/1.35 var(--text);transition:border-color .15s,box-shadow .15s,transform .12s,background .15s}
+.plan-card:first-child{border-color:var(--plum);background:#fff;box-shadow:0 0 0 3px rgb(90 24 154/.14),0 14px 30px -16px rgb(36 16 58/.35)}
 .plan-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .plan-head b{font:700 17px/1.1 var(--disp);letter-spacing:-.01em}
 .plan-save{display:inline-flex;align-items:center;padding:4px 9px;border-radius:99px;background:var(--honey);color:var(--ink);font:700 12px/1 var(--text);letter-spacing:-.01em;white-space:nowrap}
