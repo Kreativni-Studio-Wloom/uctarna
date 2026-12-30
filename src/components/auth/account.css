@@ -624,7 +624,22 @@
   gap: 8px;
   margin: 7px 0 12px;
 }
-.uc-start input {
+.uc-start .uc-reminder {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 14px;
+  font: 400 14px/1.4 'Funnel Sans', sans-serif;
+  cursor: pointer;
+}
+.uc-reminder input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  accent-color: var(--uc-gold);
+}
+.uc-reminder a { text-decoration: underline; }
+.uc-start input[type='email'] {
   min-width: 0;
   flex: 1;
   background: white;
@@ -638,18 +653,45 @@
 .uc-start p { color: #eadcfb; }
 .uc-help {
   display: flex;
-  align-items: baseline;
-  gap: 22px;
-  margin-top: 16px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: 12px;
+  scroll-margin-block: 16px;
   font-size: 15px;
 }
-.uc-help button, .uc-help summary, .uc-help a {
+.uc-help button:first-child, .uc-help a {
   text-decoration: underline;
   text-underline-offset: 4px;
-  cursor: pointer;
-  white-space: nowrap;
 }
-.uc-help p { margin: 12px 0; }
+.uc-help button { min-height: 40px; }
+.uc-help-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 12%);
+  font-weight: 600;
+}
+.uc-help-toggle:hover { background: rgb(255 255 255 / 20%); }
+.uc-help-toggle[aria-expanded="true"] {
+  background: #eadcfb;
+  color: var(--uc-ink);
+}
+.uc-help-panel {
+  flex: 0 0 100%;
+  min-width: 0;
+  padding: 16px 18px;
+  border-radius: 16px;
+  background: rgb(36 16 58 / 30%);
+}
+.uc-help-panel p { margin: 0 0 12px; }
+.uc-help-panel strong { display: block; color: white; }
+.uc-help-panel a { color: var(--uc-gold); font-weight: 600; }
+@media (prefers-reduced-motion: no-preference) {
+  .uc-help-panel:not([hidden]) { animation: uc-arrive .2s ease-out; }
+}
 @media (max-width: 960px) {
   .uc-start form > div { flex-direction: column; }
 }

@@ -26,10 +26,14 @@ function getTransporter(): Transporter {
   return transporter;
 }
 
-export async function sendServiceEmail(msg: { to: string; subject: string; html: string; text: string }) {
+export async function sendServiceEmail(msg: { to: string; subject: string; html: string; text: string; unsubscribeUrl?: string }) {
   const content = {
     to: msg.to,
     subject: msg.subject,
+    ...(msg.unsubscribeUrl ? { headers: {
+      'List-Unsubscribe': '<' + msg.unsubscribeUrl + '>',
+      'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+    } } : {}),
     ...withLegalEmailFooter({ html: msg.html, text: msg.text }),
   };
   // Nikdy nevypisovat původní chybu poskytovatele, může obsahovat adresu a odkaz.

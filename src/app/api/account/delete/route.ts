@@ -1,3 +1,4 @@
+import { cancelReminder } from '@/lib/server/trialReminder';
 import { closeBilling } from '@/lib/server/stripe';
 import { checkRecent } from '@/lib/accountSecurity';
 import { z } from 'zod';
@@ -39,7 +40,9 @@ export async function POST(request: Request) {
     }
 
     const uid = decoded.uid;
-    checkRecent(decoded, await adminAuth.getUser(uid));
+    const user = await adminAuth.getUser(uid);
+    checkRecent(decoded, user);
+    if (user.email) await cancelReminder(user.email);
     await closeBilling(uid);
     await deleteAccountData(adminDb, uid, 'user');
     await adminAuth.deleteUser(uid);

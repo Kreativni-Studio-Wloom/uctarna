@@ -1,6 +1,6 @@
 # Zásady ochrany osobních údajů
 
-**Účinné od:** 30. 12. 2026 · **Verze:** 1.2 · [Archiv verzí](/pravni/archiv)
+**Účinné od:** 30. 12. 2026 · **Verze:** 1.3 · [Archiv verzí](/pravni/archiv)
 
 ## Ve zkratce
 
@@ -61,7 +61,12 @@ Tyto zásady se týkají **uživatelů Účtárny** (podnikatelů a osob, které
 - **Údaje:** e-mail, obsah zprávy (potvrzení registrace, upozornění na změnu podmínek, na smazání neaktivního účtu, bezpečnostní oznámení, odpovědi na dotazy).
 - **Právní základ:** plnění smlouvy (čl. 6 odst. 1 písm. b) GDPR), u dotazů oprávněný zájem na jejich vyřízení (písm. f)).
 - **Doba:** korespondenci uchováváme po dobu trvání smlouvy a 5 let po jejím skončení.
-- Obchodní sdělení (newslettery) neposíláme.
+
+### Jednorázová připomínka registrace
+
+- Na vaše přání pošleme na zadanou adresu odkaz k potvrzení souhlasu. Pokud souhlas potvrdíte a neaktivujete zkoušku ani předplatné, pošleme jednu obchodní připomínku. Registrace na souhlasu nezávisí.
+- Souhlas můžete kdykoli odvolat odkazem v e-mailu nebo na [info@uctarna.eu](mailto:info@uctarna.eu).
+- Nepotvrzené žádosti mažeme při denním úklidu po 3 dnech. Po potvrzení adresu pro tento účel uchováváme do zpracování žádosti, nejdéle do denního úklidu po 7 dnech. Pro doložení souhlasu a omezení opakovaného zasílání uchováme otisk adresy, znění souhlasu, náhodný identifikátor a časy jednotlivých kroků po dobu jednoho roku.
 
 ### 2.7 Bezpečnost a ochrana práv
 

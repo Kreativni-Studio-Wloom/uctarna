@@ -4,6 +4,10 @@
   ],
   "crons": [
     {
+      "path": "/api/account/reminder/cron",
+      "schedule": "15 9 * * *"
+    },
+    {
       "path": "/api/eet/retry",
       "schedule": "0 5 * * *"
     },

@@ -22,7 +22,7 @@ export const TERMS_VERSION = '1.2';
 export const ANNEX_VERSION = '1.0';
 export const SUBPROCESSORS_VERSION = '1.1';
 export const OPERATOR_VERSION = '1.1';
-export const PRIVACY_VERSION = '1.2';
+export const PRIVACY_VERSION = '1.3';
 /** Verze podmínek věrnostních karet pro podniky; mění se samostatně, podnik je potvrzuje při publikování. */
 export const LOYALTY_AGREEMENT_VERSION = '1.2';
 /** Verze podmínek účtu držitele karty (vernostni.uctarna.eu); mění se samostatně. */
