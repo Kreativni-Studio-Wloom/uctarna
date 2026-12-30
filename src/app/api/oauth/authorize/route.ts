@@ -1,3 +1,4 @@
+import { requirePlan } from '@/lib/server/plan';
 import { z } from 'zod';
 import { errorReply, parseJson, reply, requireUser } from '@/lib/eet/http';
 import { HttpError } from '@/lib/eet/db';
@@ -44,6 +45,7 @@ function toParams(b: z.infer<typeof Params>) {
 export async function POST(request: Request) {
   try {
     const uid = await requireUser(request);
+    await requirePlan(uid);
     const body = await parseJson(request, Body);
     const params = toParams(body);
 

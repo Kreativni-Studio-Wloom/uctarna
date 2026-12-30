@@ -8,6 +8,7 @@ import { motion } from 'framer-motion';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { useAuth } from '@/contexts/AuthContext';
+import { useStoreOwnerUid } from '@/contexts/StoreContext';
 import { Bot, Loader2, Send, Sparkles, User } from 'lucide-react';
 import { ChatSidebar } from './ChatSidebar';
 import Link from 'next/link';
@@ -21,6 +22,7 @@ interface AICopilotViewProps {
 interface ChatSessionProps {
   chatId: string;
   storeId: string;
+  ownerUid?: string;
   storeName: string;
   userId?: string;
   initialMessages: UIMessage[];
@@ -44,6 +46,7 @@ function getMessageText(message: UIMessage): string {
 const ChatSession: React.FC<ChatSessionProps> = ({
   chatId,
   storeId,
+  ownerUid,
   storeName,
   userId,
   initialMessages,
@@ -60,9 +63,10 @@ const ChatSession: React.FC<ChatSessionProps> = ({
         headers: authHeaders,
         body: {
           storeId,
+          ...(ownerUid ? { ownerUid } : {}),
         },
       }),
-    [storeId, userId]
+    [storeId, ownerUid, userId]
   );
 
   const { messages, sendMessage, status, error } = useChat({
@@ -280,6 +284,7 @@ const ChatSession: React.FC<ChatSessionProps> = ({
 
 export const AICopilotView: React.FC<AICopilotViewProps> = ({ storeId, storeName }) => {
   const { user } = useAuth();
+  const ownerUid = useStoreOwnerUid();
   const [chatId, setChatId] = useState(createChatId);
   const [initialMessages, setInitialMessages] = useState<UIMessage[]>([]);
   const [sidebarRefreshKey, setSidebarRefreshKey] = useState(0);
@@ -349,6 +354,7 @@ export const AICopilotView: React.FC<AICopilotViewProps> = ({ storeId, storeName
               key={chatId}
               chatId={chatId}
               storeId={storeId}
+              ownerUid={ownerUid}
               storeName={storeName}
               userId={user?.uid}
               initialMessages={initialMessages}

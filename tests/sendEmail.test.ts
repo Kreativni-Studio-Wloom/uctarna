@@ -1,3 +1,4 @@
+vi.mock('@/lib/server/plan', () => ({ requirePlan: vi.fn() }));
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 

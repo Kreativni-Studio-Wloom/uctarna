@@ -18,6 +18,7 @@ const OFFLINE_WRITE_WAIT_MS = 3000;
 
 export async function saveSaleWithEet(p: {
   uid: string;
+  actorUid?: string;
   storeId: string;
   draft: SaleDraftObject;
   isTest: boolean;
@@ -29,7 +30,7 @@ export async function saveSaleWithEet(p: {
   const exemptReason = !p.isTest && p.nonEvidenceReason ? p.nonEvidenceReason : undefined;
   const offline = async (error?: string): Promise<EetSaveResult> => {
     const ref = doc(db, 'users', p.uid, 'stores', p.storeId, 'sales', p.draft.documentId);
-    const data = withOfflineEet(withTestFlag({ ...p.draft, createdAt: serverTimestamp() }, p.isTest), new Date(), exemptReason);
+    const data = withOfflineEet(withTestFlag({ ...p.draft, createdByUid: p.actorUid ?? p.uid, createdAt: serverTimestamp() }, p.isTest), new Date(), exemptReason);
     // Kdyby server doklad už uložil (ztracená odpověď), firestore.rules tento zápis odmítnou
     // (receiptNo / eet mění jen server), takže serverový doklad zůstane, jak je.
     const write = setDoc(ref, data, { merge: true }).catch((e) => {
@@ -51,6 +52,7 @@ export async function saveSaleWithEet(p: {
   try {
     const result = await finalizeSaleRequest({
       storeId: p.storeId,
+      ownerUid: p.uid,
       documentId: p.draft.documentId,
       sale: p.draft,
       isTest: p.isTest || undefined,

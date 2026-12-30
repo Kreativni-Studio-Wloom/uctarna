@@ -1,3 +1,4 @@
+import { closeBilling } from '@/lib/server/stripe';
 import { checkRecent } from '@/lib/accountSecurity';
 import { z } from 'zod';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
@@ -39,8 +40,10 @@ export async function POST(request: Request) {
 
     const uid = decoded.uid;
     checkRecent(decoded, await adminAuth.getUser(uid));
+    await closeBilling(uid);
     await deleteAccountData(adminDb, uid, 'user');
     await adminAuth.deleteUser(uid);
+    await adminDb.collection('billing').doc(uid).delete();
     console.info('account/delete: účet smazán', uid);
     return reply({ ok: true });
   } catch (e) {

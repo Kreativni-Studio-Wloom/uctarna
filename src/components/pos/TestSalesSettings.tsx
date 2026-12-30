@@ -6,7 +6,7 @@ import { FlaskConical } from 'lucide-react';
 import { doc, updateDoc, serverTimestamp } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
-import { useStore } from '@/contexts/StoreContext';
+import { useStore, useStoreOwnerUid } from '@/contexts/StoreContext';
 
 interface TestSalesSettingsProps {
   storeId: string;
@@ -18,6 +18,7 @@ type Flag = 'testMode' | 'testSalesEnabled';
 // tato pole prodejnám, které testovací prodeje nepoužívají.
 export const TestSalesSettings: React.FC<TestSalesSettingsProps> = ({ storeId }) => {
   const { user } = useAuth();
+  const ownerUid = useStoreOwnerUid();
   const storeDoc = useStore();
   const [savingFlag, setSavingFlag] = useState<Flag | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -26,11 +27,11 @@ export const TestSalesSettings: React.FC<TestSalesSettingsProps> = ({ storeId })
   const testSalesEnabled = storeDoc?.testSalesEnabled === true;
 
   const setFlag = async (flag: Flag, value: boolean) => {
-    if (!user) return;
+    if (!user || !ownerUid) return;
     setSavingFlag(flag);
     setError(null);
     try {
-      await updateDoc(doc(db, 'users', user.uid, 'stores', storeId), {
+      await updateDoc(doc(db, 'users', ownerUid, 'stores', storeId), {
         [flag]: value,
         updatedAt: serverTimestamp(),
       });

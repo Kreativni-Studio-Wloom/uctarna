@@ -23,5 +23,6 @@
       "path": "/api/loyalty/cron",
       "schedule": "0 8 * * *"
     }
-  ]
+  ],
+  "ignoreCommand": "if [ \"$VERCEL_PROJECT_ID\" = 'prj_LC0Jwb2sTWOryzisrhEwvFoDRteq' ]; then exit 0; else exit 1; fi"
 }

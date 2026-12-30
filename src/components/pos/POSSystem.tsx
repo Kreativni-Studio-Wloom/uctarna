@@ -1,17 +1,26 @@
 'use client';
 
+import { useStoreOwnerUid, useStorePermission } from '@/contexts/StoreContext';
 import React, { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from 'react';
 import dynamic from 'next/dynamic';
 import { useAuth } from '@/contexts/AuthContext';
 import { useStore } from '@/contexts/StoreContext';
-import { cartItemVatFields, isValidVatRate } from '@/lib/vat';
+import { cartItemVatFields, isValidVatRate, isVatPayer, type VatRate } from '@/lib/vat';
 import { collection, query, orderBy, limit, onSnapshot, addDoc, serverTimestamp, deleteDoc, doc, setDoc, updateDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { Product, CartItem, PendingPurchase, Sale } from '@/types';
 import { autoPrintOptions, autoPrintReceipt, printReceipt, PRINT_ERROR_EVENT } from '@/lib/receiptPrinter';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Search, ShoppingCart, CreditCard, DollarSign, AlertCircle, Package, Pin, PinOff, CheckCircle, X, Plus, ChevronUp, ChevronDown, Printer, ScanBarcode, UserRound } from 'lucide-react';
+import { Search, ShoppingCart, CreditCard, DollarSign, AlertCircle, Package, Pin, PinOff, CheckCircle, X, Plus, ChevronUp, ChevronDown, Printer, ScanBarcode, UserRound, Calculator, LayoutGrid } from 'lucide-react';
 import { DiscountModal } from './DiscountModal';
+import { QuickSaleKeypad } from './QuickSaleKeypad';
+import {
+  addQuickSaleItemToCart,
+  buildQuickSaleCartItem,
+  formatPosCzk,
+  isQuickSaleItem,
+  roundCzk,
+} from './quickSale';
 import { isEetEnabled } from '@/lib/eet/flags';
 import { eetAuthHeaders, retryMyEetQueue } from '@/lib/eetClient';
 import { saveEetFallbackSale } from '@/lib/sumupFallback';
@@ -98,6 +107,11 @@ interface POSSystemProps {
 export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
   const PENDING_PURCHASES_LIMIT = 20;
   const { user } = useAuth();
+  const storeOwnerUid = useStoreOwnerUid() ?? '';
+  const allowReturns = useStorePermission('posRefund');
+  const allowDiscounts = useStorePermission('posDiscount');
+  const allowPinning = useStorePermission('catalogManage');
+  const canReadSales = useStorePermission('receiptsView') || useStorePermission('reportsView') || useStorePermission('dispatchManage');
   const storeDoc = useStore();
   const [products, setProducts] = useState<Product[]>([]);
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -106,6 +120,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showAllProducts, setShowAllProducts] = useState(false);
+  const [posInputMode, setPosInputMode] = useState<'products' | 'keypad'>('products');
   const [showMenu, setShowMenu] = useState(false);
   const [showDiscountModal, setShowDiscountModal] = useState(false);
   const [isReturnMode, setIsReturnMode] = useState(false);
@@ -129,7 +144,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
   const storeDocRef = useRef(storeDoc);
   storeDocRef.current = storeDoc;
   // Věrnostní karty: bez zapnutého programu se nic nenačítá ani nepočítá.
-  const loyalty = usePosLoyalty({ storeId, link: storeDoc?.loyalty, cart, products, discount, ready: !loading });
+  const loyalty = usePosLoyalty({ storeId, ownerUid: storeOwnerUid, link: storeDoc?.loyalty, cart, products, discount, ready: !loading });
   const clearLoyalty = loyalty.clear;
   /** EET 2.0: okno s výsledkem evidence (jen při zapnutém EET). */
   const [eetResultSource, setEetResultSource] = useState<EetResultSource | null>(null);
@@ -197,7 +212,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
 
   const persistCartToFirestore = useCallback(
     async (items: CartItem[], generationAtCall?: number) => {
-      if (!user?.uid || !storeId) return;
+      if (!storeOwnerUid || !storeId) return;
       if (
         generationAtCall !== undefined &&
         generationAtCall !== cartPersistGenerationRef.current
@@ -205,7 +220,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
         return;
       }
 
-      const cartDocRef = doc(db, 'users', user.uid, 'stores', storeId, 'state', 'cart');
+      const cartDocRef = doc(db, 'users', storeOwnerUid, 'stores', storeId, 'state', 'cart');
       if (items.length === 0) {
         await deleteDoc(cartDocRef);
         return;
@@ -232,7 +247,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
     suppressNextSaveRef.current = true;
     setCart([]);
 
-    if (!user?.uid || !storeId) return;
+    if (!storeOwnerUid || !storeId) return;
 
     try {
       await persistCartToFirestore([], generationAtClear);
@@ -246,9 +261,9 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
 
   // Odběr košíku z Firestore
   useEffect(() => {
-    if (!user || !user.uid || !storeId) return;
+    if (!user || !storeOwnerUid || !storeId) return;
 
-    const cartDocRef = doc(db, 'users', user.uid, 'stores', storeId, 'state', 'cart');
+    const cartDocRef = doc(db, 'users', storeOwnerUid, 'stores', storeId, 'state', 'cart');
     const unsubscribe = onSnapshot(cartDocRef, (snapshot) => {
       if (skipCartSnapshotRef.current) return;
 
@@ -379,7 +394,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
     if (reconcileDocId) {
       for (let attempt = 0; attempt < 4; attempt++) {
         if (attempt > 0) await new Promise((r) => window.setTimeout(r, 2500));
-        const r = await reconcileSumUpPayment(storeId, reconcileDocId);
+        const r = await reconcileSumUpPayment(storeId, reconcileDocId, storeOwnerUid);
         if (r.state === 'saved') {
           console.log('✅ Prodej uložen přes dořešení rozpracované platby');
           printReceiptNow?.();
@@ -431,15 +446,15 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
   const eetEnabled = isEetEnabled(storeDoc);
   const eetEnabledRef = useRef(eetEnabled);
   eetEnabledRef.current = eetEnabled;
-  const eetQueue = useEetQueue(user?.uid, storeId, eetEnabled);
+  const eetQueue = useEetQueue(storeOwnerUid, storeId, eetEnabled && canReadSales);
   const minuteNow = useMinuteTick(eetEnabled);
   const closeEetResult = useCallback(() => setEetResultSource(null), []);
   useEffect(() => {
-    if (!eetEnabled || !user?.uid || !storeId) return;
+    if (!eetEnabled || !storeOwnerUid || !storeId) return;
     const run = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-      retryMyEetQueue(storeId).catch((e) => console.warn('EET fronta:', e));
+      retryMyEetQueue(storeId, storeOwnerUid).catch((e) => console.warn('EET fronta:', e));
     };
     run();
     const timer = window.setInterval(run, 2 * 60_000);
@@ -448,7 +463,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
       window.clearInterval(timer);
       window.removeEventListener('online', run);
     };
-  }, [eetEnabled, user?.uid, storeId]);
+  }, [eetEnabled, storeOwnerUid, storeId]);
 
   // Automatické zavření popupu úspěšné platby po odpočtu
   useEffect(() => {
@@ -588,7 +603,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
         if (attempt > 0) await new Promise((r) => window.setTimeout(r, 2000));
         // Mezitím ji mohlo dokončit jiné okno.
         if (!readPendingSumUpPayment(storeId)) return;
-        const r = await reconcileSumUpPayment(storeId, pending.documentId);
+        const r = await reconcileSumUpPayment(storeId, pending.documentId, storeOwnerUid);
         if (r.state === 'saved') {
           printPendingSumUpReceipt(pending.documentId, r.result?.tipAmount ?? null);
           clearPendingSumUpPayment();
@@ -647,7 +662,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
     // Jistota zápisu: dořešit starší rozpracované platby (v každém prohlížeči).
     if (!sumUpSweepDoneRef.current) {
       sumUpSweepDoneRef.current = true;
-      void sweepPendingSumUpPayments(user.uid, storeId, readPendingSumUpPayment(storeId)?.documentId);
+      void sweepPendingSumUpPayments(storeOwnerUid, storeId, readPendingSumUpPayment(storeId)?.documentId);
     }
     const onVisible = () => {
       if (document.visibilityState === 'visible') void verifyPendingSumUp(null);
@@ -678,11 +693,11 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
         finalAmount,
         createdAt: new Date(),
         storeId,
-        userId: user.uid,
+        userId: storeOwnerUid,
         ...(loyalty.ref ? { loyalty: loyalty.ref } : {}),
       };
 
-      await addDoc(collection(db, 'users', user.uid, 'stores', storeId, 'pendingPurchases'), pendingPurchase);
+      await addDoc(collection(db, 'users', storeOwnerUid, 'stores', storeId, 'pendingPurchases'), pendingPurchase);
       
       await clearCartState();
       setDiscount(null);
@@ -743,7 +758,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
     if (!user || !storeId) return;
 
     try {
-      await deleteDoc(doc(db, 'users', user.uid, 'stores', storeId, 'pendingPurchases', pendingPurchaseId));
+      await deleteDoc(doc(db, 'users', storeOwnerUid, 'stores', storeId, 'pendingPurchases', pendingPurchaseId));
       setPendingPurchases(prev => prev.filter(p => p.id !== pendingPurchaseId));
       console.log('✅ Odložený nákup smazán:', pendingPurchaseId);
     } catch (error) {
@@ -832,10 +847,10 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
   }, [showMenu]);
 
   useEffect(() => {
-    if (!user || !user.uid || !storeId) return;
+    if (!user || !storeOwnerUid || !storeId) return;
 
     const productsQuery = query(
-      collection(db, 'users', user.uid, 'stores', storeId, 'products')
+      collection(db, 'users', storeOwnerUid, 'stores', storeId, 'products')
     );
 
     const unsubscribe = onSnapshot(productsQuery, (snapshot) => {
@@ -875,10 +890,10 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
 
   // Načítání odložených nákupů
   useEffect(() => {
-    if (!user || !user.uid || !storeId) return;
+    if (!user || !storeOwnerUid || !storeId) return;
 
     const pendingQuery = query(
-      collection(db, 'users', user.uid, 'stores', storeId, 'pendingPurchases'),
+      collection(db, 'users', storeOwnerUid, 'stores', storeId, 'pendingPurchases'),
       orderBy('createdAt', 'desc'),
       limit(PENDING_PURCHASES_LIMIT)
     );
@@ -1071,6 +1086,34 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
     });
   };
 
+  // Funkce pro přidání volné částky z číselné klávesnice
+  const addQuickSale = useCallback(
+    (payload: { amount: number; label: string; vatRate?: VatRate }) => {
+      bumpCartRevision();
+      const item = buildQuickSaleCartItem({
+        amount: payload.amount,
+        label: payload.label,
+        vatRate: payload.vatRate,
+        store: storeDocRef.current,
+        isReturn: isReturnMode,
+        itemId: generateItemId(),
+      });
+      setCart((prevCart) => addQuickSaleItemToCart(prevCart, item));
+      if (isReturnMode) {
+        setIsReturnMode(false);
+      }
+    },
+    [isReturnMode]
+  );
+
+  const addQuickSaleAndCheckout = useCallback(
+    (payload: { amount: number; label: string; vatRate?: VatRate }) => {
+      addQuickSale(payload);
+      setShowCheckout(true);
+    },
+    [addQuickSale]
+  );
+
   /** Načtený kód → produkt do košíku. Sdílí ho kamerová i ruční (USB/Bluetooth) čtečka. */
   const handleScannedCode = (code: string): ScanOutcome => {
     const product = barcodeIndex.get(barcodeKey(code));
@@ -1108,7 +1151,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
         showScanToast(m.ok, m.detail ? `${m.title} · ${m.detail}` : m.title);
       });
     }
-  }, !showScanner && !showCheckout);
+  }, !showScanner && !showCheckout && posInputMode === 'products');
 
   const openScanner = () => {
     unlockScanAudio();
@@ -1198,7 +1241,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
       : [...pinnedProductIds, productId];
 
     try {
-      await updateDoc(doc(db, 'users', user.uid, 'stores', storeId), {
+      await updateDoc(doc(db, 'users', storeOwnerUid, 'stores', storeId), {
         pinnedProductIds: next,
         updatedAt: serverTimestamp(),
       });
@@ -1210,7 +1253,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
   const reorderPinnedProducts = async (orderedIds: string[]) => {
     if (!user || !storeId) return;
     try {
-      await updateDoc(doc(db, 'users', user.uid, 'stores', storeId), {
+      await updateDoc(doc(db, 'users', storeOwnerUid, 'stores', storeId), {
         pinnedProductIds: orderedIds,
         updatedAt: serverTimestamp(),
       });
@@ -1228,16 +1271,21 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
     void reorderPinnedProducts(orderedIds);
   };
 
-  const totalAmount = cart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
+  const totalAmount = roundCzk(cart.reduce((sum, item) => sum + (item.price * item.quantity), 0));
   
   // Výpočet slevy. Se zákazníkem se nejdřív odečtou věrnostní slevy a ruční sleva až ze zbytku.
   const loyaltyResult = totalAmount >= 0 ? loyalty.result : null;
-  const manualDiscountAmount = loyaltyResult ? loyaltyResult.manualAmount : discount ? 
-    (discount.type === 'percentage' ? (totalAmount * discount.value / 100) : discount.value) : 0;
-  const discountAmount = loyaltyResult ? Math.round((loyaltyResult.discountTotal + manualDiscountAmount) * 100) / 100 : manualDiscountAmount;
+  const manualDiscountAmount = roundCzk(
+    loyaltyResult
+      ? loyaltyResult.manualAmount
+      : discount
+        ? (discount.type === 'percentage' ? (totalAmount * discount.value / 100) : discount.value)
+        : 0
+  );
+  const discountAmount = loyaltyResult ? roundCzk(loyaltyResult.discountTotal + manualDiscountAmount) : manualDiscountAmount;
   
   // Finální částka po slevě
-  const finalAmount = loyaltyResult ? Math.round((totalAmount - discountAmount) * 100) / 100 : totalAmount - discountAmount;
+  const finalAmount = roundCzk(totalAmount - discountAmount);
 
   const testProductIds = products.filter((p) => p.isTestProduct).map((p) => p.id);
   // Sazby DPH z katalogu pro položky košíku, které sazbu nemají (např. odložený nákup z doby neplátce).
@@ -1261,11 +1309,50 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
   return (
     <div className="pos-system w-full">
       {/* Header */}
-      <div className="flex items-center justify-between mb-2 md:mb-3">
-        <h2 className="text-xl md:text-2xl font-bold text-gray-900 dark:text-white">
-          Prodej
-        </h2>
-        <div className="flex items-center space-x-2 md:space-x-3">
+      <div className="flex items-center justify-between gap-2 mb-2 md:mb-3">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+          <h2 className="text-xl md:text-2xl font-bold text-gray-900 dark:text-white shrink-0">
+            Prodej
+          </h2>
+          <div
+            role="tablist"
+            aria-label="Režim prodeje"
+            className="inline-flex p-1 rounded-lg bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={posInputMode === 'products'}
+              onClick={() => setPosInputMode('products')}
+              className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-md text-xs sm:text-sm font-medium transition-colors ${
+                posInputMode === 'products'
+                  ? 'bg-white dark:bg-gray-700 text-brand-700 dark:text-brand-300 shadow-sm'
+                  : 'text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white'
+              }`}
+            >
+              <LayoutGrid className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+              <span>Produkty</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={posInputMode === 'keypad'}
+              onClick={() => {
+                setPosInputMode('keypad');
+                setShowAllProducts(false);
+              }}
+              className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-md text-xs sm:text-sm font-medium transition-colors ${
+                posInputMode === 'keypad'
+                  ? 'bg-white dark:bg-gray-700 text-brand-700 dark:text-brand-300 shadow-sm'
+                  : 'text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white'
+              }`}
+            >
+              <Calculator className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+              <span>Klávesnice</span>
+            </button>
+          </div>
+        </div>
+        <div className="flex items-center space-x-2 md:space-x-3 shrink-0">
         <button
             onClick={() => setShowMenu(!showMenu)}
             ref={menuButtonRef}
@@ -1288,7 +1375,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
           sales={eetQueue}
           now={minuteNow}
           onRetry={async () => {
-            await retryMyEetQueue(storeId).catch((e) => console.warn('EET fronta:', e));
+            await retryMyEetQueue(storeId, storeOwnerUid).catch((e) => console.warn('EET fronta:', e));
           }}
         />
       )}
@@ -1297,7 +1384,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
       {showMenu && (
         <div ref={menuDropdownRef} className="absolute top-16 md:top-20 right-2 md:right-4 lg:right-6 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 rounded-xl shadow-2xl z-50 min-w-40 md:min-w-48 max-w-xs">
           <div className="p-2">
-            <button
+            {allowPinning && <button
               onClick={() => {
                 setShowPinnedManager(true);
                 setShowMenu(false);
@@ -1308,8 +1395,8 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
                 <Pin className="w-5 h-5 text-indigo-500" />
               </span>
               <span className="truncate">Připnuté položky</span>
-            </button>
-            <button
+            </button>}
+            {allowDiscounts && <button
               onClick={() => {
                 setShowDiscountModal(true);
                 setShowMenu(false);
@@ -1320,8 +1407,8 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
                 <DollarSign className="w-5 h-5 text-green-500" />
               </span>
               <span className="truncate">Sleva</span>
-            </button>
-            <button
+            </button>}
+            {allowReturns && <button
               onClick={activateReturnMode}
               className="w-full text-left px-3 md:px-4 py-2 md:py-3 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white transition-colors flex items-center text-sm"
             >
@@ -1331,7 +1418,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
                 </svg>
               </span>
               <span className="truncate">Vratka</span>
-            </button>
+            </button>}
             {cart.length > 0 && (
               <button
                 onClick={savePendingPurchase}
@@ -1434,12 +1521,12 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
                         <span className={`font-semibold text-sm md:text-base whitespace-nowrap flex-shrink-0 ${
                           item.quantity < 0 ? 'text-red-600 dark:text-red-400' : 'text-gray-900 dark:text-gray-100'
                         }`}>
-                          {item.price * item.quantity} Kč
+                          {formatPosCzk(roundCzk(item.price * item.quantity))}
                         </span>
                       </div>
 
                       <div className="flex justify-between items-center w-full mt-1 gap-2 min-w-0">
-                        <div className="flex items-center gap-3 min-w-0">
+                        <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-wrap">
                           <div className="bg-gray-100 dark:bg-gray-800 rounded-full p-1 flex items-center flex-shrink-0">
                             <button
                               onClick={() => item.itemId && updateQuantity(item.itemId, item.quantity - 1)}
@@ -1458,11 +1545,16 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
                             </button>
                           </div>
                           <span className="text-sm text-gray-500 dark:text-gray-400 whitespace-nowrap">
-                            {item.price} Kč / ks
+                            {formatPosCzk(item.price)} / ks
                           </span>
+                          {isVatPayer(storeDoc) && typeof item.vatRate === 'number' && isQuickSaleItem(item) && (
+                            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-medium bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 whitespace-nowrap">
+                              DPH {item.vatRate} %
+                            </span>
+                          )}
                         </div>
 
-                        {!isReturnMode && (
+                        {!isReturnMode && !isQuickSaleItem(item) && (
                           <button
                             onClick={() => item.itemId && openSelectExtrasForItem(item.itemId)}
                             className="h-7 px-2.5 rounded-md text-xs leading-none bg-brand-100 dark:bg-brand-900/20 text-brand-700 dark:text-brand-300 hover:bg-brand-200 dark:hover:bg-brand-900/40 inline-flex items-center justify-center whitespace-nowrap flex-shrink-0"
@@ -1552,7 +1644,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
             <div className="space-y-1.5 md:space-y-2">
               <div className="flex justify-between text-xs md:text-sm text-gray-600 dark:text-gray-400">
                 <span>Mezisoučet:</span>
-                <span>{totalAmount} Kč</span>
+                <span>{formatPosCzk(totalAmount)}</span>
               </div>
               {(discount || !!loyaltyResult?.discountTotal) && (
                 <div className="flex justify-between text-xs md:text-sm text-green-600 dark:text-green-400">
@@ -1563,7 +1655,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
               <div className="border-t border-gray-200 dark:border-gray-600 pt-1.5 md:pt-2">
                 <div className="flex justify-between items-center text-sm md:text-base lg:text-lg font-bold text-gray-900 dark:text-white">
                   <span>Celkem:</span>
-                  <span>{finalAmount} Kč</span>
+                  <span>{formatPosCzk(finalAmount)}</span>
                 </div>
               </div>
             </div>
@@ -1579,13 +1671,31 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
           >
             <CreditCard className="h-3 w-3 md:h-4 md:w-4 lg:h-5 lg:w-5 mr-2 flex-shrink-0" />
             <span className="truncate">
-              {finalAmount < 0 ? `Vrátit zákazníkovi ${Math.abs(finalAmount)} Kč` : `Zaplatit ${finalAmount} Kč`}
+              {finalAmount < 0 ? `Vrátit zákazníkovi ${formatPosCzk(Math.abs(finalAmount))}` : `Zaplatit ${formatPosCzk(finalAmount)}`}
             </span>
           </motion.button>
         </div>
 
-        {/* Left Column - Products (na mobilu dole, na desktopu vlevo) */}
+        {/* Left Column - Products / Quick Sale Keypad (na mobilu dole, na desktopu vlevo) */}
         <div className="lg:col-span-2 lg:order-1 space-y-3 md:space-y-4 lg:space-y-6">
+          {posInputMode === 'keypad' ? (
+            <QuickSaleKeypad
+              store={storeDoc}
+              isReturnMode={isReturnMode}
+              keyboardEnabled={
+                posInputMode === 'keypad' &&
+                !showCheckout &&
+                !showDiscountModal &&
+                !showPinnedManager &&
+                !showSelectExtras &&
+                !showScanner &&
+                !loyalty.sheet
+              }
+              onAdd={addQuickSale}
+              onAddAndCheckout={addQuickSaleAndCheckout}
+            />
+          ) : (
+            <>
           {/* Search */}
           <div className="relative" ref={searchContainerRef} data-tour="pos-hledani">
             <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-5 w-5" />
@@ -1760,7 +1870,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
                           <span className={`font-medium ${
                             item.quantity < 0 ? 'text-red-600 dark:text-red-400' : 'text-gray-900 dark:text-white'
                           }`}>
-                            {item.price * item.quantity} Kč
+                            {formatPosCzk(roundCzk(item.price * item.quantity))}
                           </span>
                         </div>
                       ))}
@@ -1779,7 +1889,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
                         <span className={`text-lg font-bold ${
                           pending.finalAmount < 0 ? 'text-red-600 dark:text-red-400' : 'text-gray-900 dark:text-white'
                         }`}>
-                          {pending.finalAmount} Kč
+                          {formatPosCzk(pending.finalAmount)}
                         </span>
                       </div>
                     </div>
@@ -1834,6 +1944,8 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
                 })}
               </div>
             </div>
+          )}
+            </>
           )}
         </div>
       </div>
@@ -1942,7 +2054,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
             testProductIds={testProductIds}
             productVatRates={productVatRates}
             onEetResult={(result, sale) => {
-              if (result.kind === 'legacy' || !user?.uid) return;
+              if (result.kind === 'legacy' || !storeOwnerUid) return;
               setEetResultSource({ kind: 'checkout', saleId: sale.saleId, save: result, amountLabel: sale.amountLabel, isTest: sale.isTest });
             }}
             onSuccess={() => {
@@ -2136,10 +2248,10 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
 
       {/* EET 2.0: výsledek evidence (checkout i SumUp návrat) */}
       <AnimatePresence>
-        {eetEnabled && eetResultSource && user?.uid && (
+        {eetEnabled && eetResultSource && storeOwnerUid && (
           <EetResultHost
             key={eetResultSource.saleId}
-            uid={user.uid}
+            uid={storeOwnerUid}
             storeId={storeId}
             store={storeDoc}
             source={eetResultSource}

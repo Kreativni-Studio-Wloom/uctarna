@@ -1,6 +1,6 @@
 # Podmínky užívání služby Účtárna
 
-**Účinné od:** 30. 12. 2026 · **Verze:** 1.1 · [Archiv verzí](/pravni/archiv)
+**Účinné od:** 30. 12. 2026 · **Verze:** 1.2 · [Archiv verzí](/pravni/archiv)
 
 ## 1. Úvodní ustanovení
 
@@ -14,9 +14,16 @@
 
 ## 2. Popis služby
 
-2.1 Účtárna je pokladní systém provozovaný v internetovém prohlížeči (lze ji nainstalovat jako webovou aplikaci, PWA). Umožňuje zejména vést prodejny a katalog produktů, markovat prodeje a vystavovat doklady (tisk účtenek, PDF), přijímat platby v hotovosti, QR platbou a kartou přes aplikaci SumUp, evidovat tržby v systému EET 2.0, vytvářet denní a měsíční uzávěrky, odesílat je e-mailem a používat AI asistenta.
+2.1 Účtárna je pokladní systém provozovaný v internetovém prohlížeči (lze ji nainstalovat jako webovou aplikaci, PWA). Umožňuje zejména vést prodejny a katalog produktů, markovat prodeje a vystavovat doklady (tisk účtenek, PDF), přijímat platby v hotovosti, QR platbou a kartou přes aplikaci SumUp, evidovat tržby v systému EET 2.0, provozovat věrnostní karty v mobilním prohlížeči, vytvářet denní a měsíční uzávěrky, odesílat je e-mailem a používat AI asistenta.
 
-2.2 **Služba je v současnosti poskytována bezplatně.** Pokud v budoucnu zavedeme placené funkce nebo tarify, oznámíme to nejméně 30 dní předem (čl. 12). Placená služba vznikne vždy jen na základě vaší výslovné objednávky; bez ní vám nikdy nic neúčtujeme.
+2.2 **Cena, zkušební období a předplatné:**
+- Služba je poskytována formou **placeného předplatného** v jednom tarifu zahrnujícím všechny funkce aplikace (včetně EET 2.0, věrnostních karet a AI asistenta v rámci technických limitů uvedených v aplikaci).
+- **14denní zkušební období zdarma:** nový účet může jednou využít zkušební období v délce **14 dnů zdarma**. Pro aktivaci zkušebního období je vyžadováno zadání platební karty přes platební bránu **Stripe**. Během zkušebního období vám nic neúčtujeme.
+- **Ceník a automatické obnovení:** pokud předplatné nezrušíte před koncem zkušebního období, **automaticky se obnoví** na vámi zvolený plán: **249 Kč / měsíc** (měsíční předplatné), nebo **2 490 Kč / rok** (roční předplatné, ušetříte 2 měsíce oproti měsíční platbě). Provozovatel není plátcem DPH; uvedené ceny jsou konečné.
+- **Platby a doklady:** předplatné se hradí předem automaticky z uložené platební karty přes Stripe vždy na začátku zúčtovacího období. Účetní doklad (faktura) je k dispozici elektronicky v nastavení účtu nebo e-mailem.
+- **Zrušení předplatného:** předplatné i zkušební období můžete **kdykoli zrušit** v nastavení účtu před datem dalšího účtování. Při zrušení před koncem 14denního zkušebního období se nic neúčtuje. Při zrušení placeného předplatného běží služba do konce již zaplaceného období a další platba se nestrhne; zaplacené období se nevrací, pokud smlouvu neukončíme my bez porušení z vaší strany nebo nestanoví zákon jinak.
+- **Neúspěšná platba:** pokud se opakovaná platba nezdaří, pokusíme se ji provést znovu a upozorníme vás. Do uhrazení můžeme dočasně omezit přístup k pokladně; přístup k nastavení předplatného a exportu dat zůstane zachován.
+- **Změny cen:** případnou změnu ceny oznámíme nejméně 30 dní předem (čl. 12); nová cena se uplatní až od dalšího zúčtovacího období po dni účinnosti a předplatné můžete do té doby bez sankce zrušit. Poplatky z plateb kartou vašich zákazníků si účtuje SumUp (nebo jiný poskytovatel terminálu) podle vaší smlouvy s ním.
 
 2.3 **Technické požadavky:** aktuální verze běžného internetového prohlížeče (Chrome, Safari, Edge, Firefox) s povoleným JavaScriptem a úložištěm prohlížeče, internetové připojení (základní markování funguje i krátce offline a data se odešlou po obnovení spojení). Pro platby kartou je potřeba vlastní účet a aplikace SumUp, pro EET 2.0 vlastní certifikát vydaný Finanční správou, pro tisk účtenek kompatibilní tiskárna. Funkčnost na zařízeních, která tyto požadavky nesplňují, nezaručujeme.
 
@@ -58,7 +65,7 @@
 
 ## 6. Licence
 
-6.1 Software, design a texty služby jsou chráněny autorským právem. Po dobu trvání smlouvy vám poskytujeme bezúplatnou, nevýhradní a nepřevoditelnou licenci užívat službu pro potřeby svého podnikání, bez práva udělovat podlicence. Nesmíte službu kopírovat, upravovat ani zpětně analyzovat, pokud to výslovně nepovoluje zákon.
+6.1 Software, design a texty služby jsou chráněny autorským právem. Po dobu trvání aktivního zkušebního období nebo zaplaceného předplatného vám poskytujeme nevýhradní a nepřevoditelnou licenci užívat službu pro potřeby svého podnikání, bez práva udělovat podlicence. Nesmíte službu kopírovat, upravovat ani zpětně analyzovat, pokud to výslovně nepovoluje zákon.
 
 ## 7. AI asistent
 
@@ -68,11 +75,11 @@
 
 7.3 Asistent umí na vaši žádost upravit produkty a nastavení, odeslat uzávěrku nebo smazat doklad. **Každou takovou změnu vám nejdřív ukáže a provede ji až po vašem výslovném potvrzení v chatu.** Odpovědi asistenta jsou informativní a mohou obsahovat chyby. Před použitím je ověřte, zejména výpočty, marže a údaje pro účetnictví a daně. Za rozhodnutí, která na základě odpovědí přijmete, odpovídáte vy.
 
-7.4 Historie konverzací se ukládá k vašemu účtu, aby se k ní šlo vrátit; maže se se smazáním účtu.
+7.4 Historie konverzací se ukládá k vašemu účtu, aby se k ní šlo vrátit; maže se se smazáním účtu. Pro ochranu před přetížením a zneužitím platí pro AI asistenta běžný denní limit zpráv na účet (aktuálně 100 zpráv denně).
 
 ## 8. Dostupnost služby
 
-8.1 Usilujeme o nepřetržitou dostupnost služby, ale protože je poskytována bezplatně, **dostupnost ani bezvadnost negarantujeme** (bez SLA). Službu můžeme dočasně omezit kvůli údržbě, aktualizacím, bezpečnosti nebo výpadkům poskytovatelů infrastruktury; plánovanou údržbu ohlásíme v aplikaci nebo e-mailem předem, je-li to možné.
+8.1 Usilujeme o vysokou a nepřetržitou dostupnost služby, smluvní dostupnost (SLA) ani úplnou bezvadnost však negarantujeme. Službu můžeme dočasně omezit kvůli údržbě, aktualizacím, bezpečnosti nebo výpadkům poskytovatelů infrastruktury; plánovanou údržbu ohlásíme v aplikaci nebo e-mailem předem, je-li to možné.
 
 8.2 Pro případ výpadku mějte náhradní způsob vystavení dokladu a evidence tržby. Doklady vytvořené offline se odešlou po obnovení spojení.
 
@@ -80,7 +87,7 @@
 
 9.1 Neodpovídáme za újmu způsobenou okolnostmi mimo naši kontrolu (vyšší moc, výpadky sítí, poskytovatelů plateb, systému EET nebo jiných služeb třetích stran), vaším zařízením či připojením, nesprávným nastavením nebo zadáním údajů z vaší strany nebo porušením těchto podmínek.
 
-9.2 Naše odpovědnost za škodu je omezena na částku, kterou jste nám za službu zaplatili za posledních 12 měsíců, a u bezplatné služby na **5 000 Kč** za všechny škodní události v kalendářním roce. Neodpovídáme za ušlý zisk ani nepřímé škody. Tato omezení se nepoužijí na škodu způsobenou úmyslně nebo z hrubé nedbalosti a na újmu na přirozených právech člověka.
+9.2 Naše odpovědnost za škodu je omezena na částku, kterou jste nám za službu zaplatili za posledních 12 měsíců, nejméně však (a během zkušebního období) na **5 000 Kč** za všechny škodní události v kalendářním roce. Neodpovídáme za ušlý zisk ani nepřímé škody. Tato omezení se nepoužijí na škodu způsobenou úmyslně nebo z hrubé nedbalosti a na újmu na přirozených právech člověka.
 
 9.3 Odpovídáte nám za škodu, kterou způsobíte porušením čl. 5.
 
@@ -90,23 +97,23 @@
 
 ## 11. Ukončení smlouvy
 
-11.1 Smlouvu můžete kdykoli ukončit smazáním účtu (čl. 3.5) nebo e-mailem na [info@uctarna.eu](mailto:info@uctarna.eu).
+11.1 Předplatné můžete kdykoli zrušit v nastavení účtu před datem dalšího účtování (čl. 2.2). Smlouvu a účet můžete kdykoli ukončit smazáním účtu (čl. 3.5) nebo e-mailem na [info@uctarna.eu](mailto:info@uctarna.eu).
 
-11.2 Smlouvu můžeme vypovědět s výpovědní dobou **3 měsíce**, a to i v případě, že přestaneme službu jako celek provozovat. Výpověď vám pošleme e-mailem a během výpovědní doby si budete moci data exportovat.
+11.2 Smlouvu můžeme vypovědět s výpovědní dobou **3 měsíce**, a to i v případě, že přestaneme službu jako celek provozovat. Výpověď vám pošleme e-mailem, během výpovědní doby si budete moci data exportovat a případnou nevyčerpanou poměrnou část zaplaceného předplatného vám vrátíme.
 
 11.3 Při podstatném nebo opakovaném porušení čl. 5 nebo při ohrožení bezpečnosti služby můžeme přístup k účtu ihned omezit nebo smlouvu vypovědět s okamžitou účinností. Důvod vám sdělíme e-mailem a dáme vám možnost se vyjádřit.
 
 ## 12. Změny služby a podmínek
 
-12.1 Podmínky můžeme měnit z důležitého důvodu, kterým je zejména změna právních předpisů, zavedení placených funkcí, změna nebo rozšíření funkcí služby, změna poskytovatelů infrastruktury nebo zajištění bezpečnosti. Změnu vám oznámíme e-mailem a v aplikaci nejméně **30 dní** před její účinností; změny vyžadované zákonem nebo pouze ve váš prospěch mohou nabýt účinnosti dříve.
+12.1 Podmínky můžeme měnit z důležitého důvodu, kterým je zejména změna právních předpisů, úprava cen nebo tarifů, změna nebo rozšíření funkcí služby, změna poskytovatelů infrastruktury nebo zajištění bezpečnosti. Změnu vám oznámíme e-mailem a v aplikaci nejméně **30 dní** před její účinností; změny vyžadované zákonem nebo pouze ve váš prospěch mohou nabýt účinnosti dříve.
 
-12.2 Pokud se změnou nesouhlasíte, můžete smlouvu před účinností změny bez sankce vypovědět. Do ukončení smlouvy se řídí dosavadním zněním. Novou verzi podmínek vás v aplikaci požádáme odsouhlasit.
+12.2 Pokud se změnou nesouhlasíte, můžete předplatné i smlouvu před účinností změny bez sankce ukončit. Do ukončení smlouvy se řídí dosavadním zněním. Novou verzi podmínek vás v aplikaci požádáme odsouhlasit.
 
 12.3 Funkce služby můžeme průběžně vyvíjet, měnit a rušit. Podstatné omezení funkce, kterou běžně používáte, oznámíme nejméně 30 dní předem.
 
 ## 13. Data po skončení smlouvy
 
-13.1 Po smazání účtu nebo skončení smlouvy smažeme vaše data bez zbytečného odkladu, nejpozději do 30 dnů. V záložních kopiích poskytovatelů infrastruktury mohou přetrvat nejdéle dalších 90 dní, poté jsou nevratně odstraněna. Záznam o uzavření smlouvy a udělených souhlasech uchováme 5 let pro případ sporu.
+13.1 Po smazání účtu nebo skončení smlouvy smažeme vaše data bez zbytečného odkladu, nejpozději do 30 dnů. V záložních kopiích poskytovatelů infrastruktury mohou přetrvat nejdéle dalších 90 dní, poté jsou nevratně odstraněna. Záznam o uzavření smlouvy a udělených souhlasech uchováme 5 let pro případ sporu; účetní a daňové doklady k předplatnému uchováme po dobu stanovenou právními předpisy (až 10 let).
 
 13.2 Kdykoli během trvání smlouvy si můžete svá data stáhnout ve strojově čitelném formátu (JSON) v nabídce účtu → **Nastavení účtu → Stáhnout moje data**. Doklady pro tisk a archiv můžete stahovat také jako PDF.
 
@@ -118,6 +125,6 @@
 
 14.3 Pokud je některé ustanovení neplatné, ostatní ustanovení tím nejsou dotčena.
 
-14.4 Tyto podmínky jsou účinné od 20. 11. 2026.
+14.4 Tyto podmínky jsou účinné od 30. 12. 2026.
 
 **Přílohy:** 1. [Zpracovatelská smlouva](/zpracovatelska-smlouva) · 2. [Seznam subzpracovatelů](/subzpracovatele)

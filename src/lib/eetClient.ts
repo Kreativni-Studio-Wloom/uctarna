@@ -67,6 +67,7 @@ export interface FinalizeResponse {
 
 export interface FinalizeRequest {
   storeId: string;
+  ownerUid?: string;
   documentId: string;
   sale: object;
   isTest?: boolean;
@@ -85,27 +86,28 @@ export interface SendResponse {
   eet?: SaleEetJson;
 }
 
-export const sendSaleToEet = (storeId: string, saleId: string) =>
-  call<SendResponse>(`/api/eet/send/${encodeURIComponent(saleId)}`, { method: 'POST', json: { storeId } });
+export const sendSaleToEet = (storeId: string, saleId: string, ownerUid?: string) =>
+  call<SendResponse>(`/api/eet/send/${encodeURIComponent(saleId)}`, { method: 'POST', json: { storeId, ...(ownerUid ? { ownerUid } : {}) } });
 
-export const stornoSaleRequest = (storeId: string, saleId: string) =>
-  call<FinalizeResponse>(`/api/sales/${encodeURIComponent(saleId)}/storno`, { method: 'POST', json: { storeId } });
+export const stornoSaleRequest = (storeId: string, saleId: string, ownerUid?: string) =>
+  call<FinalizeResponse>(`/api/sales/${encodeURIComponent(saleId)}/storno`, { method: 'POST', json: { storeId, ...(ownerUid ? { ownerUid } : {}) } });
 
-export const retryMyEetQueue = (storeId: string) =>
+export const retryMyEetQueue = (storeId: string, ownerUid?: string) =>
   call<{ checked: number; results: { saleId: string; outcome: string; reason?: string }[] }>('/api/eet/retry-mine', {
     method: 'POST',
-    json: { storeId },
+    json: { storeId, ...(ownerUid ? { ownerUid } : {}) },
   });
 
-export const verifyEetConnection = (storeId: string) =>
+export const verifyEetConnection = (storeId: string, ownerUid?: string) =>
   call<{ ok: boolean; classification: string; message: string; code?: number; ms: number; env: string; region?: string | null }>('/api/eet/verify', {
     method: 'POST',
-    json: { storeId },
+    json: { storeId, ...(ownerUid ? { ownerUid } : {}) },
   });
 
-export function uploadEetCertificate(p: { storeId: string; file: Blob; password: string; eic?: string; environment?: 'playground' | 'production' }) {
+export function uploadEetCertificate(p: { storeId: string; ownerUid?: string; file: Blob; password: string; eic?: string; environment?: 'playground' | 'production' }) {
   const form = new FormData();
   form.set('storeId', p.storeId);
+  if (p.ownerUid) form.set('ownerUid', p.ownerUid);
   form.set('file', p.file);
   form.set('password', p.password);
   if (p.eic) form.set('eic', p.eic);
@@ -116,5 +118,5 @@ export function uploadEetCertificate(p: { storeId: string; file: Blob; password:
   );
 }
 
-export const deleteEetCertificate = (storeId: string) =>
-  call<{ deleted: true }>('/api/eet/certificate', { method: 'DELETE', json: { storeId } });
+export const deleteEetCertificate = (storeId: string, ownerUid?: string) =>
+  call<{ deleted: true }>('/api/eet/certificate', { method: 'DELETE', json: { storeId, ...(ownerUid ? { ownerUid } : {}) } });

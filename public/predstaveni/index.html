@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Účtárna: pokladna v telefonu, tabletu i počítači</title>
-<meta name="description" content="Prodejní systém pro malé obchody a bistra. Čtečka kódů, QR platby, karty, EET 2.0, věrnostní karty a uzávěrky. Podívejte se na celý nákup za minutu.">
+<meta name="description" content="Prodejní systém pro malé obchody a bistra. Čtečka kódů, QR platby, karty, EET 2.0, věrnostní karty, AI asistent a uzávěrky. 14 dní zdarma na vyzkoušení, poté 249 Kč/měs. nebo 2 490 Kč/rok.">
 <link rel="canonical" href="https://uctarna.eu/">
 <meta property="og:type" content="website">
 <meta property="og:locale" content="cs_CZ">
 <meta property="og:title" content="Účtárna: celá pokladna v telefonu">
-<meta property="og:description" content="Podívejte se na jeden nákup od založení zboží po večerní uzávěrku.">
+<meta property="og:description" content="Podívejte se na jeden nákup od založení zboží po večerní uzávěrku. 14 dní zdarma, pak 249 Kč/měs. nebo 2 490 Kč/rok.">
 <meta property="og:url" content="https://uctarna.eu/">
 <meta property="og:image" content="https://www.uctarna.eu/predstaveni/nahled.jpg">
 <meta name="twitter:card" content="summary_large_image">
@@ -89,7 +89,7 @@
 
 <header class="top">
   <a class="logo" href="#ukazka" aria-label="Účtárna, na začátek"><svg aria-hidden="true"><use href="#i-store"/></svg>Účtárna</a>
-  <nav aria-label="Účet"><a class="tl" href="/?login=1">Přihlásit se</a><a class="btn sm" href="/?registrace=1">Založit účet</a></nav>
+  <nav aria-label="Účet"><a class="tl tl-price" href="#cenik">Ceník</a><a class="tl" href="/?login=1">Přihlásit se</a><a class="btn sm" href="/?registrace=1&plan=year" data-signup>14&nbsp;dní zdarma</a></nav>
 </header>
 
 <main>
@@ -242,14 +242,14 @@
   </div></div>
 
   <div class="caps">
-   <div class="cap c0 l"><h1>Celá pokladna v&nbsp;telefonu.</h1><p>Účtárna je prodejní systém pro malé obchody a&nbsp;bistra. Projděte si s&nbsp;námi jeden nákup, od založení zboží po večerní uzávěrku.</p><div class="cta"><a class="btn" href="/?registrace=1">Založit účet zdarma</a><button class="btn ghost" type="button" data-play><svg aria-hidden="true"><use href="#i-play"/></svg>Přehrát ukázku</button></div></div>
+   <div class="cap c0 l"><h1>Celá pokladna v&nbsp;telefonu.</h1><p>Účtárna je prodejní systém pro malé obchody a&nbsp;bistra. Projděte si s&nbsp;námi jeden nákup, od založení zboží po večerní uzávěrku.</p><div class="cta"><a class="btn" href="/?registrace=1&plan=year" data-signup>Vyzkoušet 14&nbsp;dní zdarma</a><button class="btn ghost" type="button" data-play><svg aria-hidden="true"><use href="#i-play"/></svg>Přehrát ukázku</button></div><p class="hero-note">Platební karta při aktivaci · pak 249&nbsp;Kč/měs. nebo 2&nbsp;490&nbsp;Kč/rok · zrušíte kdykoli</p></div>
    <div class="cap c1"><h2>Nové zboží za pár vteřin</h2><p>Název, cena a&nbsp;kód z&nbsp;obalu. Hned ho máte mezi dlaždicemi.</p></div>
    <div class="cap c2"><h2>Markujete klepnutím</h2><p>Oblíbené zboží si připnete na jednu obrazovku. Košík počítá za vás.</p></div>
    <div class="cap c3 l"><h2>Čtečku máte ve fotoaparátu</h2><p>Namíříte na čárový kód a&nbsp;zboží je v&nbsp;košíku. Připojit můžete i&nbsp;ruční čtečku.</p></div>
-   <div class="cap c4 l"><h2>Věrnostní karta z&nbsp;mobilu</h2><p>Načtete ji stejnou čtečkou jako zboží. Sleva se v&nbsp;košíku spočítá sama.</p></div>
+   <div class="cap c4 l"><h2>Věrnostní karta v&nbsp;mobilu</h2><p>Zákazník ji má v&nbsp;prohlížeči telefonu, vy ji načtete čtečkou. Sleva se v&nbsp;košíku spočítá sama.</p></div>
    <div class="cap c5"><h2>QR, karta, hotovost i&nbsp;eura</h2><p>Zákazník naskenuje kód ve své bance a&nbsp;částku už nevyplňuje. Karty berete přes SumUp.</p></div>
-   <div class="cap c6"><h2>EET odejde samo</h2><p>Kód POK je hned na dokladu. Bez internetu doklad počká a&nbsp;odešle se po připojení.</p></div>
-   <div class="cap c7 l"><h2>Večer víte, na čem jste</h2><p>Tržba, zisk i&nbsp;nejprodávanější zboží. V&nbsp;telefonu, tabletu i&nbsp;počítači, uzávěrka přijde i&nbsp;e-mailem.</p></div>
+   <div class="cap c6"><h2>EET 2.0 připravené za vás</h2><p>Nahrajete vlastní certifikát z&nbsp;DIS+ a&nbsp;kód POK je hned na dokladu. Bez internetu doklad počká ve frontě.</p></div>
+   <div class="cap c7 l"><h2>Večer víte, na čem jste</h2><p>Tržba, zisk i&nbsp;nejprodávanější zboží. Na čísla se zeptáte i&nbsp;AI asistenta a&nbsp;uzávěrka přijde e-mailem.</p></div>
   </div>
 
   <div class="player" role="group" aria-label="Ovládání ukázky">
@@ -261,14 +261,62 @@
 </section>
 
 <section class="bill" id="dal" tabindex="-1">
- <div class="wrap">
-  <div class="bill-t"><h2>A&nbsp;kolik to stojí?</h2><p>Teď nic. Kdyby se to mělo změnit, dáme vám vědět nejméně 30&nbsp;dní předem a&nbsp;bez vaší objednávky nic neplatíte.</p><a class="btn dark" href="/?registrace=1">Založit účet zdarma</a><p class="fine">Účet je pro podnikatele, k&nbsp;založení potřebujete IČO. Poplatky z&nbsp;plateb kartou si účtuje SumUp.</p></div>
+ <div class="wrap" id="cenik">
+  <div class="bill-t">
+   <h2>A&nbsp;kolik to stojí?</h2>
+   <p>Jeden tarif se všemi funkcemi. Začnete <strong>14&nbsp;dny zdarma</strong> na vyzkoušení bez omezení pokladny.</p>
+
+   <div class="plans" role="radiogroup" aria-label="Volba období předplatného">
+    <button type="button" class="plan-card" role="radio" aria-checked="true" data-plan="year">
+     <span class="plan-head"><b>Ročně</b><span class="plan-save">Ušetříte 2&nbsp;měsíce</span></span>
+     <span class="plan-price"><strong>2&nbsp;490&nbsp;Kč</strong><span>/ rok</span></span>
+     <span class="plan-meta">207,50&nbsp;Kč měsíčně · oproti 2&nbsp;988&nbsp;Kč ročně</span>
+    </button>
+    <button type="button" class="plan-card" role="radio" aria-checked="false" data-plan="month">
+     <span class="plan-head"><b>Měsíčně</b></span>
+     <span class="plan-price"><strong>249&nbsp;Kč</strong><span>/ měsíc</span></span>
+     <span class="plan-meta">Flexibilně po měsíci bez ročního závazku</span>
+    </button>
+   </div>
+
+   <div class="cta">
+    <a class="btn dark" href="/?registrace=1&plan=year" data-signup>Spustit 14&nbsp;dní zdarma</a>
+   </div>
+
+   <div class="trial-box">
+    <p class="trial-h">Jasná pravidla bez skrytých háčků</p>
+    <ul>
+     <li><strong>Dnes platíte 0&nbsp;Kč</strong> — pro spuštění 14denního zkušebního období zadáte platební kartu.</li>
+     <li><strong>Automatické obnovení</strong> — po 14&nbsp;dnech se tarif sám prodlouží za <strong data-plan-renew>2&nbsp;490&nbsp;Kč ročně</strong> <span data-plan-alt>(nebo 249&nbsp;Kč měsíčně)</span>. Nejsme plátci DPH, cena je konečná.</li>
+     <li><strong>Zrušíte kdykoli před účtováním</strong> — v&nbsp;nastavení účtu. Při zrušení během zkušebních 14&nbsp;dnů nic neplatíte.</li>
+    </ul>
+   </div>
+
+   <p class="fine">Účet je určen výhradně podnikatelům (k&nbsp;registraci potřebujete IČO). Poplatky za platby kartou si účtuje SumUp podle vaší smlouvy.</p>
+  </div>
+
   <div class="bill-r"><div class="slip">
-   <h3>Účtárna</h3><p class="c">účtenka za celý systém</p>
+   <h3>Účtárna</h3><p class="c">účtenka za celý systém · 1 tarif</p>
    <ul>
-    <li><span>Prodej a&nbsp;košík</span><b>0 Kč</b></li><li><span>Čtečka čárových kódů</span><b>0 Kč</b></li><li><span>QR platby</span><b>0 Kč</b></li><li><span>Napojení na SumUp</span><b>0 Kč</b></li><li><span>Eura s&nbsp;vlastním kurzem</span><b>0 Kč</b></li><li><span>EET 2.0</span><b>0 Kč</b></li><li><span>Věrnostní karty</span><b>0 Kč</b></li><li><span>Uzávěrky e-mailem</span><b>0 Kč</b></li><li><span>Tisk účtenek</span><b>0 Kč</b></li><li><span>Vratky a&nbsp;odložené nákupy</span><b>0 Kč</b></li><li><span>Výdej objednávek pro bistro</span><b>0 Kč</b></li><li><span>AI asistent</span><b>0 Kč</b></li><li><span>Více prodejen</span><b>0 Kč</b></li>
+    <li><span>Prodej, košík a&nbsp;více prodejen</span><b>v&nbsp;ceně</b></li>
+    <li><span>Čtečka kódů (kamera i&nbsp;ruční)</span><b>v&nbsp;ceně</b></li>
+    <li><span>QR platby přímo na váš účet</span><b>v&nbsp;ceně</b></li>
+    <li><span>Napojení na SumUp</span><b>v&nbsp;ceně</b></li>
+    <li><span>Eura s&nbsp;vlastním kurzem</span><b>v&nbsp;ceně</b></li>
+    <li><span>EET 2.0 (vlastní certifikát z&nbsp;DIS+)</span><b>v&nbsp;ceně</b></li>
+    <li><span>Věrnostní karty v&nbsp;prohlížeči mobilu</span><b>v&nbsp;ceně</b></li>
+    <li><span>Uzávěrky e-mailem a&nbsp;tisk účtenek</span><b>v&nbsp;ceně</b></li>
+    <li><span>Vratky, slevy a&nbsp;odložené nákupy</span><b>v&nbsp;ceně</b></li>
+    <li><span>Výdej objednávek pro bistro</span><b>v&nbsp;ceně</b></li>
+    <li><span>AI asistent Claude (až 100 zpráv/den)</span><b>v&nbsp;ceně</b></li>
    </ul>
-   <p class="tt"><span>Celkem</span><b>0 Kč</b></p><svg class="sean" aria-hidden="true"><use href="#ean"/></svg></div></div>
+   <div class="slip-sum">
+    <p class="sr"><span>14&nbsp;dní na zkoušku</span><b>0&nbsp;Kč</b></p>
+    <p class="sr"><span data-slip-label>Poté ročně (ušetříte 2&nbsp;měsíce)</span><b data-slip-price>2&nbsp;490&nbsp;Kč</b></p>
+   </div>
+   <p class="tt"><span>Dnes platíte</span><b>0&nbsp;Kč</b></p>
+   <p class="tt-note" data-slip-note>Po 14&nbsp;dnech automatické obnovení za 2&nbsp;490&nbsp;Kč/rok · zrušíte kdykoli před účtováním</p>
+   <svg class="sean" aria-hidden="true"><use href="#ean"/></svg></div></div>
  </div>
 </section>
 
@@ -276,15 +324,17 @@
  <h2>Co k&nbsp;tomu potřebujete</h2>
  <dl>
   <div><dt>Telefon, tablet nebo počítač</dt><dd>Účtárna běží v&nbsp;prohlížeči. Na plochu si ji přidáte jako běžnou aplikaci.</dd></div>
-  <div><dt>Internet, ale ne pořád</dt><dd>Při výpadku markujete dál. Doklady se odešlou, jakmile se připojíte.</dd></div>
-  <div><dt>Certifikát EET</dt><dd>Jen když evidujete tržby. Nahrajete ho jednou v&nbsp;nastavení prodejny.</dd></div>
-  <div><dt>Tiskárnu a&nbsp;čtečku, když chcete</dt><dd>Kódy načte i&nbsp;fotoaparát telefonu. Tiskárna je jen na papírové účtenky.</dd></div>
+  <div><dt>Internet, ale ne pořád</dt><dd>Při výpadku markujete dál. Doklady a&nbsp;fronta EET se odešlou, jakmile se připojíte.</dd></div>
+  <div><dt>EET 2.0 s&nbsp;vlastním certifikátem</dt><dd>Evidenci tržeb máte v&nbsp;ceně včetně testovacího režimu Playground. Pro ostrý provoz nahrajete vlastní certifikát z&nbsp;DIS+; za splnění zákonných povinností EET odpovídáte vy.</dd></div>
+  <div><dt>Věrnostní karty bez plastu</dt><dd>Zákazník má kartu v&nbsp;mobilním prohlížeči (nejde o&nbsp;Apple ani Google Wallet). V&nbsp;ceně jsou běžné provozní limity až 20&nbsp;000 karet a&nbsp;5&nbsp;000 zpráv měsíčně; nabídky se posílají jen se souhlasem zákazníka.</dd></div>
+  <div><dt>AI asistent jako pomocník, ne účetní</dt><dd>Vestavěný Claude (až 100 zpráv denně na účet) odpovídá na tržby a&nbsp;marže a&nbsp;umí upravit katalog – každou změnu provede až po vašem potvrzení. Čísla pro účetnictví a&nbsp;daně si vždy ověřte.</dd></div>
+  <div><dt>Tiskárnu, čtečku a&nbsp;SumUp, když chcete</dt><dd>Kódy načte i&nbsp;fotoaparát telefonu. Tiskárna je jen na papírové účtenky, QR platby jdou přímo na váš bankovní účet a&nbsp;pro karty připojíte vlastní účet SumUp.</dd></div>
  </dl>
 </div></section>
 
-<section class="end"><div class="wrap"><h2>Zkuste si namarkovat první nákup.</h2><div class="cta"><a class="btn" href="/?registrace=1">Založit účet zdarma</a><a class="btn ghost" href="mailto:info@uctarna.eu">Napsat nám</a></div></div></section>
+<section class="end"><div class="wrap"><h2>Zkuste si namarkovat první nákup.</h2><div class="cta"><a class="btn" href="/?registrace=1&plan=year" data-signup>Vyzkoušet 14&nbsp;dní zdarma</a><a class="btn ghost" href="mailto:info@uctarna.eu">Napsat nám</a></div><p class="end-note">14&nbsp;dní zdarma s&nbsp;platební kartou · poté automatické obnovení za 249&nbsp;Kč/měs. nebo 2&nbsp;490&nbsp;Kč/rok (neplátce DPH) · zrušíte kdykoli před účtováním.</p></div></section>
 </main>
 
-<footer class="foot"><div class="wrap"><p>Adam Grigar, IČO 23007966 · <a href="mailto:info@uctarna.eu">info@uctarna.eu</a></p><nav aria-label="Právní informace"><a href="/podminky">Podmínky užívání</a><a href="/ochrana-osobnich-udaju">Ochrana osobních údajů</a><a href="/provozovatel">Provozovatel</a></nav><p class="fine">Obchod, zboží, zákaznice a&nbsp;čísla v&nbsp;ukázce jsou smyšlené.</p></div></footer>
+<footer class="foot"><div class="wrap"><p>Adam Grigar, IČO 23007966 (neplátce DPH) · <a href="mailto:info@uctarna.eu">info@uctarna.eu</a></p><nav aria-label="Právní informace"><a href="/podminky">Podmínky užívání</a><a href="/ochrana-osobnich-udaju">Ochrana osobních údajů</a><a href="/provozovatel">Provozovatel</a></nav><p class="fine">Obchod, zboží, zákaznice a&nbsp;čísla v&nbsp;ukázce jsou smyšlené.</p></div></footer>
 </body>
 </html>

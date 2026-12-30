@@ -36,6 +36,7 @@ describe.skipIf(!live)('věrnostní program přes MCP', async () => {
   }
 
   beforeAll(async () => {
+    await db.collection('billing').doc(uid).set({status:'active', until:new Date(Date.now()+3600000)});
     await storeDoc(uid, 'a').set({ name: 'Kavárna U Mostu', companyName: 'Most s.r.o.', ico: '12345678', companyAddress: 'Mostní 1, 602 00 Brno' });
     await storeDoc(uid, 'b').set({ name: 'Druhá' });
     await db.doc(`users/${uid}/stores/a/products/espresso`).set({ name: 'Espresso', price: 60, category: 'Káva' });

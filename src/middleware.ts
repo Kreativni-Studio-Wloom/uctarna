@@ -4,6 +4,9 @@ import { NextRequest, NextResponse } from 'next/server'
 export function middleware(request: NextRequest) {
   const { pathname, searchParams, search } = request.nextUrl
   const host = request.headers.get('host')?.split(':')[0]
+  if (host === 'uctarna-sandbox-7f29.vercel.app' && pathname === '/predstaveni') {
+    return NextResponse.rewrite(new URL('/predstaveni/index.html', request.url))
+  }
   if (host === 'app.uctarna.eu' && pathname === '/predstaveni') {
     return NextResponse.redirect(new URL('/predstaveni' + search, 'https://uctarna.eu'))
   }
@@ -22,4 +25,4 @@ export function middleware(request: NextRequest) {
   return response
 }
 
-export const config = { matcher: ['/', '/predstaveni', '/store/:path*'] }
+export const config = { matcher: ['/', '/predstaveni', '/store/:path*', '/pozvanka/:path*'] }

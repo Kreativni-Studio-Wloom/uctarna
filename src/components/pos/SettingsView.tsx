@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
-import { useStore } from '@/contexts/StoreContext';
+import { useIsStoreOwner, useStore, useStoreOwnerUid, useStorePermission } from '@/contexts/StoreContext';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Euro,
@@ -22,6 +22,7 @@ import {
   Percent,
   WalletCards,
   Play,
+  Users,
 } from 'lucide-react';
 import { db } from '@/lib/firebase';
 import { doc, updateDoc, serverTimestamp } from 'firebase/firestore';
@@ -32,6 +33,7 @@ import { TestSalesSettings } from '@/components/pos/TestSalesSettings';
 import { EetSettings } from '@/components/eet/EetSettings';
 import { DuplicateSalesCleaner } from '@/components/pos/DuplicateSalesCleaner';
 import { ReceiptPrinterSettings } from '@/components/pos/ReceiptPrinterSettings';
+import { EmployeesSettings } from '@/components/pos/EmployeesSettings';
 import { Switch } from '@/components/eet/Switch';
 import { normalizeDic, RE_DIC, VAT_RATES, VAT_RATE_LABELS, storeDefaultVatRate, type VatRate } from '@/lib/vat';
 import type { Store } from '@/types';
@@ -44,14 +46,15 @@ interface SettingsViewProps {
   onReplayTour?: () => void;
 }
 
-export type SettingsTabId = 'prodejna' | 'platby' | 'tisk' | 'eet' | 'pokrocile';
+export type SettingsTabId = 'prodejna' | 'platby' | 'tisk' | 'eet' | 'zamestnanci' | 'pokrocile';
 type TabId = SettingsTabId;
 
-const TABS: { id: TabId; label: string; icon: React.ElementType }[] = [
+const TABS: { id: TabId; label: string; icon: React.ElementType; ownerOnly?: boolean }[] = [
   { id: 'prodejna', label: 'Prodejna', icon: StoreIcon },
   { id: 'platby', label: 'Platby', icon: Wallet },
   { id: 'tisk', label: 'Tisk', icon: Printer },
   { id: 'eet', label: 'EET', icon: ShieldCheck },
+  { id: 'zamestnanci', label: 'Zaměstnanci', icon: Users, ownerOnly: true },
   { id: 'pokrocile', label: 'Pokročilé', icon: SlidersHorizontal },
 ];
 
@@ -164,7 +167,11 @@ function ToggleRow({
 
 export const SettingsView: React.FC<SettingsViewProps> = ({ storeId, onOpenLoyalty, requestedTab, onReplayTour }) => {
   const { user } = useAuth();
+  const ownerUid = useStoreOwnerUid();
+  const isOwner = useIsStoreOwner();
+  const canRefund = useStorePermission('posRefund');
   const storeDoc = useStore();
+  const visibleTabs = useMemo(() => TABS.filter((t) => !t.ownerOnly || isOwner), [isOwner]);
   const savedForm = useMemo(() => formFromStore(storeDoc), [storeDoc]);
   const [form, setForm] = useState<FormState>(savedForm);
   const [saving, setSaving] = useState(false);
@@ -234,7 +241,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ storeId, onOpenLoyal
   }, [requestedTab]);
 
   const handleSave = async () => {
-    if (!user) return;
+    if (!user || !ownerUid) return;
     if (!canSave) {
       // Chyba je vždy v záložce Prodejna (název, DIČ) nebo Platby (kurz).
       changeTab(!eurValid && nameValid && !dicError ? 'platby' : 'prodejna');
@@ -245,7 +252,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ storeId, onOpenLoyal
     setSaveError('');
     const iban = form.iban.replace(/\s+/g, '').toUpperCase();
     try {
-      await updateDoc(doc(db, 'users', user.uid, 'stores', storeId), {
+      await updateDoc(doc(db, 'users', ownerUid, 'stores', storeId), {
         name: form.storeName.trim(),
         eurRate: form.eurRate,
         redirectToSumUp: form.redirectToSumUp,
@@ -288,7 +295,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ storeId, onOpenLoyal
         aria-label="Skupiny nastavení"
         className="flex gap-1 p-1 bg-gray-100 dark:bg-gray-800 rounded-xl overflow-x-auto scrollbar-hide"
       >
-        {TABS.map(({ id, label, icon: Icon }) => (
+        {visibleTabs.map(({ id, label, icon: Icon }) => (
           <button
             key={id}
             role="tab"
@@ -588,11 +595,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ storeId, onOpenLoyal
 
         {tab === 'eet' && <EetSettings storeId={storeId} />}
 
+        {tab === 'zamestnanci' && isOwner && <EmployeesSettings storeId={storeId} />}
+
         {tab === 'pokrocile' && (
           <>
-            <ProfitProtectionSettings key={`${user?.uid}-${storeId}`} storeId={storeId} />
+            {isOwner && <ProfitProtectionSettings key={`${ownerUid}-${storeId}`} storeId={storeId} />}
             <TestSalesSettings storeId={storeId} />
-            <DuplicateSalesCleaner storeId={storeId} />
+            {(isOwner || canRefund) && <DuplicateSalesCleaner storeId={storeId} />}
           </>
         )}
       </div>

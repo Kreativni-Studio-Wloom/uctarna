@@ -47,6 +47,9 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await env.clearFirestore();
+  await env.withSecurityRulesDisabled(async ctx => {
+    await setDoc(doc(ctx.firestore(), 'billing/alice'), {status:'trialing', until:Timestamp.fromMillis(Date.now()+86400000)});
+  });
 });
 
 const alice = (): Firestore => env.authenticatedContext(UID, { email_verified: true }).firestore() as unknown as Firestore;
@@ -329,5 +332,221 @@ describe('věrnostní karty', () => {
     };
     await assertFails(write(bob()));
     await assertSucceeds(write(alice()));
+  });
+});
+
+it('odmítne podvržené předplatné i prodej po expiraci', async () => {
+  const db = env.authenticatedContext(UID).firestore();
+  await assertFails(setDoc(doc(db,'billing/alice'),{status:'active',until:Timestamp.fromMillis(Date.now()+86400000)}));
+  await env.withSecurityRulesDisabled(async ctx => {
+    await setDoc(doc(ctx.firestore(),'billing/alice'),{status:'active',until:Timestamp.fromMillis(1)});
+  });
+  await assertFails(setDoc(doc(db,salePath('expired')),{total:123}));
+  await assertFails(getDoc(doc(db,STORE_PATH)));
+});
+
+it('zaměstnanec nemůže měnit vlastní práva ani obcházet plán, slevy a vratky', async () => {
+  const db = env.authenticatedContext('staff').firestore();
+  const member = STORE_PATH + '/members/staff';
+  await env.withSecurityRulesDisabled(async ctx => {
+    const admin = ctx.firestore(); await setDoc(doc(admin,STORE_PATH), {isActive:true});
+    await setDoc(doc(admin,member),{status:'active',permissions:{posSell:true}});
+  });
+  await assertSucceeds(getDoc(doc(db,STORE_PATH)));
+  await assertFails(updateDoc(doc(db,member),{'permissions.catalogManage':true}));
+  await assertFails(setDoc(doc(db,STORE_PATH+'/products/p'),{price:1}));
+  await assertFails(setDoc(doc(db,salePath('discount')),{discountAmount:10}));
+  await assertFails(setDoc(doc(db,salePath('refund')),{totalAmount:-1,isRefund:false}));
+  await assertSucceeds(setDoc(doc(db,salePath('normal')),{totalAmount:10,createdByUid:'staff'}));
+  await env.withSecurityRulesDisabled(async ctx => {
+    await updateDoc(doc(ctx.firestore(),'billing/alice'),{status:'canceled'});
+  });
+  await assertFails(getDoc(doc(db,STORE_PATH)));
+  await assertFails(setDoc(doc(db,salePath('blocked')),{totalAmount:10}));
+});
+
+describe('zaměstnanci prodejny: předvolby, pozvánky, odebrání a izolace prodejen', () => {
+  const memberContext = (uid: string): Firestore =>
+    env.authenticatedContext(uid, { email_verified: true }).firestore() as unknown as Firestore;
+
+  const seedStoreWithMember = async (
+    uid: string,
+    permissions: Record<string, boolean>,
+    status: 'active' | 'revoked' = 'active'
+  ) => {
+    await seed(STORE_PATH, { name: 'Kavárna', type: 'bistro', isActive: true, eet: { enabled: false } });
+    await seed(`users/${UID}/stores/store2`, { name: 'Druhá prodejna', type: 'prodejna', isActive: true });
+    await seed(`${STORE_PATH}/products/p1`, { name: 'Káva', price: 60, cost: 15, soldCount: 5 });
+    await seed(salePath('existingSale'), { ...legacySale(), createdByUid: UID });
+    await seed(`${STORE_PATH}/reports/r1`, { totalSales: 100 });
+    await seed(`${STORE_PATH}/members/${uid}`, {
+      uid,
+      ownerUid: UID,
+      storeId: STORE,
+      email: `${uid}@example.com`,
+      status,
+      permissions,
+    });
+    await seed(`users/${uid}/storeMemberships/${UID}_${STORE}`, {
+      ownerUid: UID,
+      storeId: STORE,
+      storeName: 'Kavárna',
+      status,
+      permissions,
+    });
+  };
+
+  it('storeInvites a zápis do members/storeMemberships jsou pro klienty zcela zavřené', async () => {
+    await seed('storeInvites/hash123', { ownerUid: UID, storeId: STORE, email: 'emp@example.com', status: 'pending' });
+    await seedStoreWithMember('emp', { posSell: true });
+
+    await assertFails(getDoc(doc(alice(), 'storeInvites/hash123')));
+    await assertFails(setDoc(doc(alice(), 'storeInvites/hash999'), { ownerUid: UID }));
+    await assertFails(getDoc(doc(memberContext('emp'), 'storeInvites/hash123')));
+    await assertFails(getDoc(doc(anon(), 'storeInvites/hash123')));
+
+    // Ani majitel ani zaměstnanec nezapisuje members / storeMemberships z klienta
+    await assertFails(setDoc(doc(alice(), `${STORE_PATH}/members/emp2`), { status: 'active', permissions: { posSell: true } }));
+    await assertFails(updateDoc(doc(memberContext('emp'), `${STORE_PATH}/members/emp`), { 'permissions.settingsManage': true }));
+    await assertFails(setDoc(doc(memberContext('emp'), `users/emp/storeMemberships/${UID}_store2`), { status: 'active' }));
+
+    // Zaměstnanec smí číst svůj vlastní member dokument a vlastní storeMemberships
+    await assertSucceeds(getDoc(doc(memberContext('emp'), `${STORE_PATH}/members/emp`)));
+    await assertSucceeds(getDoc(doc(memberContext('emp'), `users/emp/storeMemberships/${UID}_${STORE}`)));
+    // Cizí member záznam nepřečte
+    await assertFails(getDoc(doc(memberContext('bob'), `${STORE_PATH}/members/emp`)));
+  });
+
+  it('brigádník (temp): smí prodávat bez slev/vratek a odbavovat výdej, nesmí měnit katalog ani reporty', async () => {
+    await seedStoreWithMember('temp1', {
+      posSell: true,
+      posDiscount: false,
+      posRefund: false,
+      dispatchManage: true,
+      receiptsView: false,
+      catalogView: true,
+      catalogManage: false,
+      catalogDelete: false,
+      reportsView: false,
+      reportsClose: false,
+      reportsProfit: false,
+      aiUse: false,
+      loyaltyManage: false,
+      settingsManage: false,
+    });
+    const db = memberContext('temp1');
+
+    await assertSucceeds(getDoc(doc(db, STORE_PATH)));
+    await assertSucceeds(getDoc(doc(db, `${STORE_PATH}/products/p1`)));
+    await assertSucceeds(updateDoc(doc(db, `${STORE_PATH}/products/p1`), { soldCount: 6, updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(db, `${STORE_PATH}/products/p1`), { price: 1 }));
+    await assertFails(deleteDoc(doc(db, `${STORE_PATH}/products/p1`)));
+
+    await assertSucceeds(setDoc(doc(db, salePath('sTemp')), { ...legacySale(), createdByUid: 'temp1' }));
+    await assertFails(setDoc(doc(db, salePath('sDisc')), { ...legacySale(), discountAmount: 10 }));
+    await assertFails(setDoc(doc(db, salePath('sRef')), { ...legacySale(), isRefund: true, totalAmount: -50 }));
+    await assertSucceeds(updateDoc(doc(db, salePath('existingSale')), { prepared: true, served: true }));
+    await assertFails(updateDoc(doc(db, salePath('existingSale')), { totalAmount: 1 }));
+    await assertFails(deleteDoc(doc(db, salePath('existingSale'))));
+    await assertFails(getDoc(doc(db, `${STORE_PATH}/reports/r1`)));
+    await assertFails(updateDoc(doc(db, STORE_PATH), { name: 'Hacked' }));
+  });
+
+  it('účetní (accountant): smí číst doklady, produkty a pracovat s reporty, nesmí prodávat ani upravovat', async () => {
+    await seedStoreWithMember('acc1', {
+      posSell: false,
+      posDiscount: false,
+      posRefund: false,
+      dispatchManage: false,
+      receiptsView: true,
+      catalogView: true,
+      catalogManage: false,
+      catalogDelete: false,
+      reportsView: true,
+      reportsClose: true,
+      reportsProfit: true,
+      aiUse: false,
+      loyaltyManage: false,
+      settingsManage: false,
+    });
+    const db = memberContext('acc1');
+
+    await assertSucceeds(getDoc(doc(db, STORE_PATH)));
+    await assertSucceeds(getDoc(doc(db, `${STORE_PATH}/products/p1`)));
+    await assertSucceeds(getDoc(doc(db, salePath('existingSale'))));
+    await assertSucceeds(getDoc(doc(db, `${STORE_PATH}/reports/r1`)));
+    await assertSucceeds(setDoc(doc(db, `${STORE_PATH}/reports/r2`), { totalSales: 200 }));
+
+    await assertFails(setDoc(doc(db, salePath('accSale')), legacySale()));
+    await assertFails(deleteDoc(doc(db, salePath('existingSale'))));
+    await assertFails(setDoc(doc(db, `${STORE_PATH}/products/p2`), { name: 'X', price: 10 }));
+    await assertFails(setDoc(doc(db, `${STORE_PATH}/state/cart`), { items: [] }));
+    await assertFails(updateDoc(doc(db, STORE_PATH), { name: 'Changed' }));
+  });
+
+  it('vedoucí (manager): spravuje provoz, ale nesmí smazat/deaktivovat prodejnu, měnit certifikát ani jinou prodejnu', async () => {
+    await seedStoreWithMember('mgr1', {
+      posSell: true,
+      posDiscount: true,
+      posRefund: true,
+      dispatchManage: true,
+      receiptsView: true,
+      catalogView: true,
+      catalogManage: true,
+      catalogDelete: true,
+      reportsView: true,
+      reportsClose: true,
+      reportsProfit: true,
+      aiUse: true,
+      loyaltyManage: true,
+      settingsManage: true,
+    });
+    const db = memberContext('mgr1');
+
+    await assertSucceeds(setDoc(doc(db, `${STORE_PATH}/products/p2`), { name: 'Čaj', price: 45 }));
+    await assertSucceeds(deleteDoc(doc(db, `${STORE_PATH}/products/p1`)));
+    await assertSucceeds(setDoc(doc(db, salePath('mgrRef')), { ...legacySale(), isRefund: true, totalAmount: -50, discountAmount: 5 }));
+    await assertSucceeds(deleteDoc(doc(db, salePath('existingSale'))));
+    await assertSucceeds(updateDoc(doc(db, STORE_PATH), { name: 'Kavárna Centrum', pinnedProductIds: ['p2'] }));
+
+    // Nesmí deaktivovat ani smazat prodejnu, měnit certifikát, číst private/counters ani vstoupit do store2
+    await assertFails(updateDoc(doc(db, STORE_PATH), { isActive: false }));
+    await assertFails(deleteDoc(doc(db, STORE_PATH)));
+    await assertFails(updateDoc(doc(db, STORE_PATH), { 'eet.certificate': { serial: '99' } }));
+    await assertFails(getDoc(doc(db, `${STORE_PATH}/private/eet`)));
+    await assertFails(getDoc(doc(db, `${STORE_PATH}/counters/receipts`)));
+    await assertFails(getDoc(doc(db, `users/${UID}/stores/store2`)));
+  });
+
+  it('odebraný zaměstnanec okamžitě ztrácí přístup ke všem datům prodejny', async () => {
+    await seedStoreWithMember(
+      'rev1',
+      {
+        posSell: true,
+        posDiscount: true,
+        posRefund: true,
+        dispatchManage: true,
+        receiptsView: true,
+        catalogView: true,
+        catalogManage: true,
+        catalogDelete: true,
+        reportsView: true,
+        reportsClose: true,
+        reportsProfit: true,
+        aiUse: true,
+        loyaltyManage: true,
+        settingsManage: true,
+      },
+      'revoked'
+    );
+    const db = memberContext('rev1');
+
+    // Svůj vlastní member záznam přečte (aby UI zobrazilo důvod), ale nic z prodejny
+    await assertSucceeds(getDoc(doc(db, `${STORE_PATH}/members/rev1`)));
+    await assertFails(getDoc(doc(db, STORE_PATH)));
+    await assertFails(getDoc(doc(db, `${STORE_PATH}/products/p1`)));
+    await assertFails(getDoc(doc(db, salePath('existingSale'))));
+    await assertFails(setDoc(doc(db, salePath('revSale')), legacySale()));
+    await assertFails(getDoc(doc(db, `${STORE_PATH}/reports/r1`)));
   });
 });

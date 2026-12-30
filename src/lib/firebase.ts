@@ -9,10 +9,17 @@ import {
   persistentMultipleTabManager,
 } from 'firebase/firestore';
 
-const firebaseConfig = {
+const firebaseConfig = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID === 'uctarna-sandbox-7f29' ? {
+  apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
+  authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN,
+  projectId: 'uctarna-sandbox-7f29',
+  storageBucket: process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET,
+  messagingSenderId: process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID,
+  appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID,
+} : {
   apiKey: 'AIzaSyAgpiNUApg_z3T98WnQem5Y6T9EOx6U_r4',
   authDomain: 'prodejni-system-uctarna.firebaseapp.com',
-  projectId: 'prodejni-system-uctarna',
+  projectId: process.env.NEXT_PUBLIC_FIREBASE_EMULATORS === '1' ? 'demo-uctarna-sandbox' : 'prodejni-system-uctarna',
   storageBucket: 'prodejni-system-uctarna.firebasestorage.app',
   messagingSenderId: '789375134911',
   appId: '1:789375134911:web:8f0fcfbbc57f852f6e2a0a',

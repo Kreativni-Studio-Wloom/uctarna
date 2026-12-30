@@ -1,3 +1,4 @@
+import { isQuickSaleProductId } from '@/lib/quickSaleId';
 import 'server-only';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { adminDb } from '@/lib/firebase-admin';
@@ -119,7 +120,7 @@ export async function recordSumUpPayment(input: RecordSumUpInput) {
   let inventoryFailed = 0;
   for (const item of cartItems as { productId?: string; quantity?: number }[]) {
     try {
-      if (!item?.productId) continue;
+      if (!item?.productId || isQuickSaleProductId(item.productId) || item.productId.includes('/')) continue;
       await adminDb.doc(`users/${userId}/stores/${storeId}/products/${item.productId}`).update({
         soldCount: FieldValue.increment(item.quantity ?? 0),
         updatedAt: FieldValue.serverTimestamp(),

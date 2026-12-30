@@ -10,7 +10,7 @@ export const generateReportPDF = functions.https.onCall(async (data: any, contex
   const requestId = Math.random().toString(36).substring(7);
   const startTime = Date.now();
   
-  console.log(`🚀 [${requestId}] generateReportPDF called with data:`, data);
+
   
   try {
     // Ověření autentifikace
@@ -19,7 +19,14 @@ export const generateReportPDF = functions.https.onCall(async (data: any, contex
       throw new functions.https.HttpsError('unauthenticated', 'Uživatel musí být přihlášen');
     }
 
+    const plan = (await admin.firestore().collection('billing').doc(context.auth.uid).get()).data();
+    if (!plan || !['active', 'trialing'].includes(plan.status) || !(plan.until?.toMillis() > Date.now())) {
+      throw new functions.https.HttpsError('permission-denied', 'Chybí platné předplatné.');
+    }
     const { reportData, userEmail } = data;
+    if (!context.auth.token.email_verified || userEmail !== context.auth.token.email) {
+      throw new functions.https.HttpsError('permission-denied', 'Použijte ověřený e-mail účtu.');
+    }
     
     if (!reportData || !userEmail) {
       console.log(`❌ [${requestId}] Missing required data`);

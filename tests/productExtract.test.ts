@@ -1,3 +1,4 @@
+vi.mock('@/lib/server/plan', () => ({ requirePlan: vi.fn() }));
 import { afterEach, expect, it, vi } from 'vitest';
 import { POST } from '@/app/api/products/extract/route';
 import { emptyRow } from '@/lib/productImport';
@@ -52,3 +53,23 @@ it.each(['image/jpeg', 'application/pdf'])(
     );
   },
 );
+
+it('bez AI přečte tištěný ceník a označí řádky ke kontrole', async () => {
+  vi.stubEnv('ANTHROPIC_API_KEY', '');
+  const { default: sharp } = await import('sharp');
+  const photo = await sharp(Buffer.from(`<svg width="800" height="230" xmlns="http://www.w3.org/2000/svg">
+    <rect width="100%" height="100%" fill="white"/>
+    <g font-family="sans-serif" font-size="54">
+      <text x="40" y="85">Espresso 49 Kč</text>
+      <text x="40" y="175">Latte 65 Kč</text>
+    </g></svg>`)).jpeg().toBuffer();
+  const response = await POST(new Request('https://example.test', {
+    method: 'POST',
+    headers: { authorization: 'Bearer test', 'content-type': 'image/jpeg' },
+    body: new Uint8Array(photo),
+  }));
+  expect(await response.json()).toMatchObject({ products: [
+    { name: 'Espresso', price: '49 Kč', uncertain: true },
+    { name: 'Latte', price: '65 Kč', uncertain: true },
+  ] });
+}, 15000);

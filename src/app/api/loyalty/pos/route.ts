@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { reply, requireUser } from '@/lib/eet/http';
 import { ID_RE } from '@/lib/eet/db';
+import { resolveStoreAccess } from '@/lib/employees/server';
 import { createAtTill, sendTillVerification } from '@/lib/loyalty/server/actions';
 import * as C from '@/lib/loyalty/server/cards';
 import { HttpError, rateLimitLocal, storeDoc, type Actor, type CardDoc, type ProgramDoc } from '@/lib/loyalty/server/core';
@@ -15,38 +16,43 @@ export const preferredRegion = 'fra1';
 export const maxDuration = 30;
 
 const id = z.string().regex(ID_RE);
+const optId = id.optional();
 const card = z.string().regex(/^[A-Za-z0-9]{10,40}$/);
 const session = z.string().min(6).max(60);
 const pin = z.string().regex(/^\d{4}$/).optional();
 const schema = z.discriminatedUnion('action', [
-  z.object({ action: z.literal('scan'), storeId: id, code: z.string().min(3).max(300), session }),
-  z.object({ action: z.literal('attach'), storeId: id, cardId: card, session, force: z.boolean().default(false) }),
-  z.object({ action: z.literal('release'), storeId: id, cardId: card, session }),
-  z.object({ action: z.literal('pin'), storeId: id, pin }),
-  z.object({ action: z.literal('redeem'), storeId: id, cardId: card, session, pin }),
-  z.object({ action: z.literal('search'), storeId: id, q: z.string().max(100) }),
-  z.object({ action: z.literal('create'), storeId: id, name: z.string().trim().min(1, 'Vyplňte jméno').max(80), email: z.string().trim().min(1, 'Vyplňte e-mail').max(120).email('Neplatný e-mail'), initialBalance: z.number().int().min(0).max(100_000).default(0), number: z.string().max(20).optional(), pin, session }),
-  z.object({ action: z.literal('verifySend'), storeId: id, cardId: card, email: z.union([z.literal(''), z.string().trim().email('Neplatný e-mail').max(120)]).default('') }),
-  z.object({ action: z.literal('verifyCode'), storeId: id, cardId: card, session, code: z.string().regex(/^\d{6}$/, 'Kód má 6 číslic') }),
-  z.object({ action: z.literal('verifyCheck'), storeId: id, cardId: card, session }),
-  z.object({ action: z.literal('pair'), storeId: id, cardId: card, number: z.string().max(20) }),
-  z.object({ action: z.literal('settle'), storeId: id, saleId: id }),
-  z.object({ action: z.literal('reverse'), storeId: id, saleId: id, reason: z.string().max(200).default('Doklad smazán') }),
-  z.object({ action: z.literal('flush'), storeId: id }),
-  z.object({ action: z.literal('late'), storeId: id, saleId: id, cardId: card, pin }),
-  z.object({ action: z.literal('adjust'), storeId: id, cardId: card, delta: z.number().int(), reason: z.string().trim().min(3, 'Napište důvod').max(300), pin }),
+  z.object({ action: z.literal('scan'), storeId: id, ownerUid: optId, code: z.string().min(3).max(300), session }),
+  z.object({ action: z.literal('attach'), storeId: id, ownerUid: optId, cardId: card, session, force: z.boolean().default(false) }),
+  z.object({ action: z.literal('release'), storeId: id, ownerUid: optId, cardId: card, session }),
+  z.object({ action: z.literal('pin'), storeId: id, ownerUid: optId, pin }),
+  z.object({ action: z.literal('redeem'), storeId: id, ownerUid: optId, cardId: card, session, pin }),
+  z.object({ action: z.literal('search'), storeId: id, ownerUid: optId, q: z.string().max(100) }),
+  z.object({ action: z.literal('create'), storeId: id, ownerUid: optId, name: z.string().trim().min(1, 'Vyplňte jméno').max(80), email: z.string().trim().min(1, 'Vyplňte e-mail').max(120).email('Neplatný e-mail'), initialBalance: z.number().int().min(0).max(100_000).default(0), number: z.string().max(20).optional(), pin, session }),
+  z.object({ action: z.literal('verifySend'), storeId: id, ownerUid: optId, cardId: card, email: z.union([z.literal(''), z.string().trim().email('Neplatný e-mail').max(120)]).default('') }),
+  z.object({ action: z.literal('verifyCode'), storeId: id, ownerUid: optId, cardId: card, session, code: z.string().regex(/^\d{6}$/, 'Kód má 6 číslic') }),
+  z.object({ action: z.literal('verifyCheck'), storeId: id, ownerUid: optId, cardId: card, session }),
+  z.object({ action: z.literal('pair'), storeId: id, ownerUid: optId, cardId: card, number: z.string().max(20) }),
+  z.object({ action: z.literal('settle'), storeId: id, ownerUid: optId, saleId: id }),
+  z.object({ action: z.literal('reverse'), storeId: id, ownerUid: optId, saleId: id, reason: z.string().max(200).default('Doklad smazán') }),
+  z.object({ action: z.literal('flush'), storeId: id, ownerUid: optId }),
+  z.object({ action: z.literal('late'), storeId: id, ownerUid: optId, saleId: id, cardId: card, pin }),
+  z.object({ action: z.literal('adjust'), storeId: id, ownerUid: optId, cardId: card, delta: z.number().int(), reason: z.string().trim().min(3, 'Napište důvod').max(300), pin }),
 ]);
 
 /** Zásah, který smí jen vedoucí. Prodejna bez nastaveného PINu ho nevyžaduje; u rozdávání bodů (`strict`) bez PINu nejde. */
-const manager = (uid: string, storeId: string, value: string | undefined, strict = false) => requireManager(uid, storeId, value, { strict });
+const manager = (ownerUid: string, storeId: string, value: string | undefined, strict = false) => requireManager(ownerUid, storeId, value, { strict });
 
 /** POST /api/loyalty/pos – operace pokladny s kartou zákazníka. */
 export async function POST(request: Request) {
   try {
-    const uid = await requireUser(request);
+    const actorUid = await requireUser(request);
     const b = schema.parse(await request.json().catch(() => null));
-    rateLimitLocal(`pos:${uid}:${b.storeId}`, 150, 60);
-    const actor: Actor = { uid, source: 'pos' };
+    const access = await resolveStoreAccess(actorUid, b.storeId, b.ownerUid, {
+      requireAll: [b.action === 'reverse' ? 'posRefund' : 'posSell'],
+    });
+    const uid = access.ownerUid;
+    rateLimitLocal(`pos:${actorUid}:${b.storeId}`, 150, 60);
+    const actor: Actor = { uid: actorUid, source: 'pos' };
     if (b.action === 'settle') { const r = await C.settleSale(uid, b.storeId, b.saleId); dispatch(r.eventIds); return reply(r); }
     if (b.action === 'reverse') { const r = await C.reverseSale(uid, b.storeId, b.saleId, b.reason); dispatch(r.eventIds); return reply(r); }
     if (b.action === 'flush') { const r = await C.flushOutbox(uid, b.storeId); dispatch(r.eventIds); return reply(r); }

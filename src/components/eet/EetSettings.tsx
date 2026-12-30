@@ -6,7 +6,7 @@ import { AlertTriangle, CheckCircle2, Info, Loader2, PlugZap, Receipt, Save, XCi
 import { doc, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
-import { useStore } from '@/contexts/StoreContext';
+import { useStore, useStoreOwnerUid } from '@/contexts/StoreContext';
 import { isEetEnabled } from '@/lib/eet/flags';
 import { verifyEetConnection } from '@/lib/eetClient';
 import { checkEetSettings, eetFormToUpdate, eetSettingsToForm, type EetSettingsForm } from '@/lib/eetUi';
@@ -42,6 +42,7 @@ const Field: React.FC<{ label: string; hint?: string; error?: string; htmlFor: s
  */
 export const EetSettings: React.FC<EetSettingsProps> = ({ storeId }) => {
   const { user } = useAuth();
+  const ownerUid = useStoreOwnerUid();
   const storeDoc = useStore();
   const enabled = isEetEnabled(storeDoc);
   const saved = useMemo(() => eetSettingsToForm(storeDoc?.eet, storeDoc?.dic), [storeDoc?.eet, storeDoc?.dic]);
@@ -64,7 +65,7 @@ export const EetSettings: React.FC<EetSettingsProps> = ({ storeId }) => {
   // Prázdné pole nesvítí červeně (chybějící údaj je vidět v textu u vypínače), jen špatně vyplněné.
   const shownError = (key: 'eic' | 'unitId' | 'registerId') => (form[key].trim() ? check.fieldErrors[key] : undefined);
   const set = <K extends keyof EetSettingsForm>(key: K, value: EetSettingsForm[K]) => setForm((f) => ({ ...f, [key]: value }));
-  const storeRef = () => doc(db, 'users', user!.uid, 'stores', storeId);
+  const storeRef = () => doc(db, 'users', ownerUid || user!.uid, 'stores', storeId);
 
   const setEnvironment = (env: EetSettingsForm['environment']) => {
     if (env === 'production' && form.environment !== 'production') {
@@ -120,7 +121,7 @@ export const EetSettings: React.FC<EetSettingsProps> = ({ storeId }) => {
   const runVerify = async () => {
     setVerify({ state: 'running' });
     try {
-      const r = await verifyEetConnection(storeId);
+      const r = await verifyEetConnection(storeId, ownerUid);
       setVerify({ state: r.ok ? 'ok' : 'fail', message: `${r.message} (${(r.ms / 1000).toFixed(1)} s${r.region ? `, server ${r.region}` : ''})` });
     } catch (e) {
       setVerify({ state: 'fail', message: (e as Error).message });

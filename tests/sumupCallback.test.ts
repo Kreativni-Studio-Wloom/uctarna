@@ -2,6 +2,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
 const h = vi.hoisted(() => ({ uid: null as string | null, pending: null as object | null, record: vi.fn(async (_: { authUid: string | null; cartItems: unknown[] }) => ({ success: true, saleId: 'doc1' })) }));
+vi.mock('@/lib/server/plan', () => ({ requirePlan: vi.fn() }));
+vi.mock('@/lib/firebase-admin', () => ({
+  adminDb: {doc: (path: string) => ({get: async () => ({
+    exists: path === 'users/majitel/stores/s1' || path === 'users/majitel/stores/s1/members/prodejce',
+    data: () => ({status:'active', permissions:{posSell:true}})
+  })})},
+}));
 vi.mock('@/lib/eet/http', () => ({ authenticate: async () => { if (!h.uid) throw new Error('bad token'); return h.uid; } }));
 vi.mock('@/lib/sumupRecord', () => ({ recordSumUpPayment: h.record, recordPendingPayment: async () => h.pending }));
 
@@ -21,8 +28,15 @@ describe('/api/sumup-callback', () => {
     expect((await post()).status).toBe(401);
     expect((await post({}, true)).status).toBe(401);
     h.uid = 'nekdo-jiny';
-    expect((await post({}, true)).status).toBe(401);
+    expect((await post({}, true)).status).toBe(403);
     expect(h.record).not.toHaveBeenCalled();
+  });
+  it('prodejce smí prodávat jen ve své provozovně a bez nepovolených slev', async () => {
+    h.uid = 'prodejce';
+    expect((await post({}, true)).status).toBe(200);
+    expect((await post({discountAmount:10}, true)).status).toBe(403);
+    expect((await post({storeId:'s2'}, true)).status).toBe(404);
+    expect(h.record).toHaveBeenCalledTimes(1);
   });
   it('bez přihlášení projde jen platba, kterou založila pokladna', async () => {
     h.pending = { success: true, saleId: 'doc1' };

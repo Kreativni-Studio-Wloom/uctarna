@@ -2,8 +2,49 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    function hasPlan(userId) {
+      let path = /databases/$(database)/documents/billing/$(userId);
+      return exists(path)
+        && get(path).data.status in ['active', 'trialing']
+        && get(path).data.until > request.time;
+    }
+
     function isOwner(userId) {
       return request.auth != null && request.auth.uid == userId;
+    }
+
+    function isOwnerWithPlan(userId) {
+      return isOwner(userId) && hasPlan(userId);
+    }
+
+    // ---------------------------------------------------------------------
+    // Zaměstnanci prodejny: dokument v `stores/{storeId}/members/{memberUid}`
+    // zapisuje výhradně server (Admin SDK, /api/employees/*).
+    // Aktivní přístup zaměstnance vždy vyžaduje aktivní plán majitele (`hasPlan(userId)`).
+    // ---------------------------------------------------------------------
+
+    function memberPath(ownerId, storeId) {
+      return /databases/$(database)/documents/users/$(ownerId)/stores/$(storeId)/members/$(request.auth.uid);
+    }
+
+    function activeMember(ownerId, storeId) {
+      let p = memberPath(ownerId, storeId);
+      let store = /databases/$(database)/documents/users/$(ownerId)/stores/$(storeId);
+      return request.auth != null && exists(p) && get(p).data.status == 'active'
+        && exists(store) && get(store).data.get('isActive', true) == true
+        ? get(p).data
+        : null;
+    }
+
+    function isActiveMember(ownerId, storeId) {
+      return request.auth != null && hasPlan(ownerId) && activeMember(ownerId, storeId) != null;
+    }
+
+    function hasPerm(ownerId, storeId, perm) {
+      let m = activeMember(ownerId, storeId);
+      return request.auth != null && hasPlan(ownerId) && m != null
+        && m.permissions is map
+        && m.permissions.get(perm, false) == true;
     }
 
     // ---------------------------------------------------------------------
@@ -58,17 +99,43 @@ service cloud.firestore {
     match /users/{userId} {
       allow read, write: if isOwner(userId);
 
+      // Seznam sdílených prodejen, do kterých byl uživatel pozván jako zaměstnanec.
+      // Zapisuje výhradně server (Admin SDK); zaměstnanec je čte bez vlastního předplatného.
+      match /storeMemberships/{membershipId} {
+        allow read: if isOwner(userId);
+        allow write: if false;
+      }
+
       // Prodejny uživatele
       match /stores/{storeId} {
-        allow read, delete: if isOwner(userId);
+        allow read: if isOwnerWithPlan(userId) || isActiveMember(userId, storeId);
+        allow delete: if isOwnerWithPlan(userId);
         // eet.certificate klient nezakládá ani nemění (Duplikovat prodejnu ho vynechává).
         // Novou prodejnu založí jen účet s potvrzeným e-mailem (/api/account/verify-email).
-        allow create: if isOwner(userId) && request.auth.token.get('email_verified', false) == true
+        allow create: if isOwnerWithPlan(userId) && request.auth.token.get('email_verified', false) == true
           && eetCertificate(request.resource.data) == null
           && loyaltyLink(request.resource.data) == null;
-        allow update: if isOwner(userId)
-          && eetCertificate(request.resource.data) == eetCertificate(resource.data)
-          && loyaltyLink(request.resource.data) == loyaltyLink(resource.data);
+        allow update: if (
+            isOwnerWithPlan(userId)
+            && eetCertificate(request.resource.data) == eetCertificate(resource.data)
+            && loyaltyLink(request.resource.data) == loyaltyLink(resource.data)
+          ) || (
+            hasPerm(userId, storeId, 'settingsManage')
+            && eetCertificate(request.resource.data) == eetCertificate(resource.data)
+            && loyaltyLink(request.resource.data) == loyaltyLink(resource.data)
+            && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['isActive'])
+          ) || (
+            hasPerm(userId, storeId, 'catalogManage')
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pinnedProductIds', 'updatedAt'])
+          );
+
+        // Členové (zaměstnanci) prodejny: zapisuje jen server (Admin SDK).
+        // Majitel vidí celý seznam; zaměstnanec čte jen svůj vlastní záznam (kvůli živým oprávněním a odebrání).
+        match /members/{memberUid} {
+          allow read: if isOwnerWithPlan(userId)
+            || (request.auth != null && request.auth.uid == memberUid);
+          allow write: if false;
+        }
 
         // Číselná řada dokladů a šifrovaný certifikát: jen server (Admin SDK).
         match /counters/{docId} {
@@ -81,49 +148,100 @@ service cloud.firestore {
         // Produkty prodejny (výjimka pro nepřihlášené úpravy soldCount odstraněna:
         // SumUp callback zapisuje přes Admin SDK).
         match /products/{productId} {
-          allow read, write: if isOwner(userId);
+          allow read: if isOwnerWithPlan(userId)
+            || hasPerm(userId, storeId, 'catalogView')
+            || hasPerm(userId, storeId, 'catalogManage')
+            || hasPerm(userId, storeId, 'posSell')
+            || hasPerm(userId, storeId, 'reportsView');
+          allow delete: if isOwnerWithPlan(userId)
+            || (hasPerm(userId, storeId, 'catalogManage') && hasPerm(userId, storeId, 'catalogDelete'));
+          allow create: if isOwnerWithPlan(userId)
+            || hasPerm(userId, storeId, 'catalogManage');
+          allow update: if isOwnerWithPlan(userId)
+            || hasPerm(userId, storeId, 'catalogManage')
+            || ((hasPerm(userId, storeId, 'posSell') || hasPerm(userId, storeId, 'posRefund'))
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['soldCount', 'updatedAt']));
         }
 
         // Prodeje prodejny (výjimka pro nepřihlášený zápis kartového prodeje odstraněna:
         // SumUp callback zapisuje přes Admin SDK, záloha v payment/success běží přihlášená).
         match /sales/{saleId} {
-          allow read: if isOwner(userId);
+          allow read: if isOwnerWithPlan(userId)
+            || hasPerm(userId, storeId, 'receiptsView')
+            || hasPerm(userId, storeId, 'reportsView')
+            || hasPerm(userId, storeId, 'dispatchManage')
+            || (hasPerm(userId, storeId, 'posSell')
+                && resource.data.get('createdByUid', '') == request.auth.uid);
 
-          allow create: if isOwner(userId)
-            && (hasNoEetFields(request.resource.data) || isOfflineSale(request.resource.data));
+          allow create: if (hasNoEetFields(request.resource.data) || isOfflineSale(request.resource.data))
+            && (
+              isOwnerWithPlan(userId)
+              || (
+                hasPerm(userId, storeId, 'posSell')
+                && ((request.resource.data.get('isRefund', false) == false
+                     && request.resource.data.get('totalAmount', 0) >= 0
+                     && request.resource.data.get('finalAmount', 0) >= 0
+                     && request.resource.data.get('refundAmount', null) == null)
+                    || hasPerm(userId, storeId, 'posRefund'))
+                && ((request.resource.data.get('discountAmount', 0) <= 0
+                     && request.resource.data.get('discount', null) == null)
+                    || hasPerm(userId, storeId, 'posDiscount'))
+              )
+            );
 
-          allow update: if isOwner(userId) && (
-            // běžná úprava (served, prepared, items/costs…): EET pole a vazby storna beze změny,
-            // u dokladu s EET identitou ani isTest (jinak by šel „přeznačit“ a smazat)
-            (!request.resource.data.diff(resource.data).affectedKeys()
-                .hasAny(['receiptNo', 'eet', 'pendingNumber', 'storno', 'stornoOf'])
-              && (!hasEetIdentity(resource.data)
-                  || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['isTest'])))
-            // opakovaná offline záloha přes doklad, který je pořád jen offline záloha
-            || (isOfflineSale(resource.data) && isOfflineSale(request.resource.data)
-              && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['storno', 'stornoOf', 'isTest']))
+          allow update: if (
+            // Majitel: běžná úprava nebo opakovaná offline záloha (EET pole chráněná)
+            isOwnerWithPlan(userId) && (
+              (!request.resource.data.diff(resource.data).affectedKeys()
+                  .hasAny(['receiptNo', 'eet', 'pendingNumber', 'storno', 'stornoOf'])
+                && (!hasEetIdentity(resource.data)
+                    || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['isTest'])))
+              || (isOfflineSale(resource.data) && isOfflineSale(request.resource.data)
+                && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['storno', 'stornoOf', 'isTest']))
+            )
+          ) || (
+            // Výdej objednávek: zaměstnanec s dispatchManage mění jen stav přípravy/výdeje
+            hasPerm(userId, storeId, 'dispatchManage')
+            && request.resource.data.diff(resource.data).affectedKeys()
+                .hasOnly(['prepared', 'preparedAt', 'served', 'servedAt'])
+          ) || (
+            // Opakovaná offline EET záloha zaměstnancem s posSell přes dosud jen offline zálohu
+            hasPerm(userId, storeId, 'posSell')
+            && isOfflineSale(resource.data) && isOfflineSale(request.resource.data)
+            && resource.data.get('createdByUid', '') == request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['updatedAt'])
           );
 
           // Doklad bez čísla a EET se maže jako dřív; s nimi jen testovací (jinak storno přes server).
-          allow delete: if isOwner(userId)
-            && (!hasEetIdentity(resource.data) || resource.data.get('isTest', false) == true);
+          allow delete: if (!hasEetIdentity(resource.data) || resource.data.get('isTest', false) == true)
+            && (isOwnerWithPlan(userId) || hasPerm(userId, storeId, 'posRefund'));
         }
 
         // Reporty prodejny
         match /reports/{reportId} {
-          allow read, write: if isOwner(userId);
+          allow read: if isOwnerWithPlan(userId) || hasPerm(userId, storeId, 'reportsView');
+          allow write: if isOwnerWithPlan(userId)
+            || (hasPerm(userId, storeId, 'reportsView') && hasPerm(userId, storeId, 'reportsClose'));
         }
 
         // Stav košíku a odložené nákupy
         match /state/{document=**} {
-          allow read, write: if isOwner(userId);
+          allow read, write: if isOwnerWithPlan(userId)
+            || hasPerm(userId, storeId, 'posSell')
+            || hasPerm(userId, storeId, 'posRefund');
         }
 
         // Odložené nákupy
         match /pendingPurchases/{purchaseId} {
-          allow read, write: if isOwner(userId);
+          allow read, write: if isOwnerWithPlan(userId)
+            || hasPerm(userId, storeId, 'posSell');
         }
       }
+    }
+
+    // Pozvánky zaměstnanců (hash tokenu, e-mail, oprávnění): výhradně server (Admin SDK).
+    match /storeInvites/{inviteHash} {
+      allow read, write: if false;
     }
 
     // MCP klíče (hash klíče, účty s přístupem): jen server (Admin SDK, /api/mcp-keys).

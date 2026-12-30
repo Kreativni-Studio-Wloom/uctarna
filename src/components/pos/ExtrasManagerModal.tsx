@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Package, Plus, Trash2, Pencil } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
+import { useStoreOwnerUid } from '@/contexts/StoreContext';
 import { Product } from '@/types';
 import { collection, query, where, onSnapshot, addDoc, doc, updateDoc, deleteDoc, serverTimestamp } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
@@ -16,6 +17,7 @@ interface ExtrasManagerModalProps {
 
 export const ExtrasManagerModal: React.FC<ExtrasManagerModalProps> = ({ storeId, onClose }) => {
   const { user } = useAuth();
+  const ownerUid = useStoreOwnerUid();
   const [extras, setExtras] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [name, setName] = useState('');
@@ -27,8 +29,8 @@ export const ExtrasManagerModal: React.FC<ExtrasManagerModalProps> = ({ storeId,
   const [editingCost, setEditingCost] = useState<number | undefined>(undefined);
 
   useEffect(() => {
-    if (!user || !storeId) return;
-    const productsRef = collection(db, 'users', user.uid, 'stores', storeId, 'products');
+    if (!user || !ownerUid || !storeId) return;
+    const productsRef = collection(db, 'users', ownerUid, 'stores', storeId, 'products');
     const q = query(productsRef, where('isExtra', '==', true));
     const unsubscribe = onSnapshot(q, (snapshot) => {
       const data: Product[] = snapshot.docs.map((d) => {
@@ -50,13 +52,13 @@ export const ExtrasManagerModal: React.FC<ExtrasManagerModalProps> = ({ storeId,
       setLoading(false);
     });
     return unsubscribe;
-  }, [user, storeId]);
+  }, [user, ownerUid, storeId]);
 
   const handleAdd = async () => {
-    if (!user || !storeId) return;
+    if (!user || !ownerUid || !storeId) return;
     if (!name.trim()) return;
     try {
-      await addDoc(collection(db, 'users', user.uid, 'stores', storeId, 'products'), {
+      await addDoc(collection(db, 'users', ownerUid, 'stores', storeId, 'products'), {
         name: name.trim(),
         price: Number(price) || 0,
         cost: typeof cost === 'number' ? cost : null,
@@ -82,9 +84,9 @@ export const ExtrasManagerModal: React.FC<ExtrasManagerModalProps> = ({ storeId,
   };
 
   const saveEdit = async () => {
-    if (!user || !storeId || !editingId) return;
+    if (!user || !ownerUid || !storeId || !editingId) return;
     try {
-      await updateDoc(doc(db, 'users', user.uid, 'stores', storeId, 'products', editingId), {
+      await updateDoc(doc(db, 'users', ownerUid, 'stores', storeId, 'products', editingId), {
         name: editingName.trim(),
         price: Number(editingPrice) || 0,
         cost: typeof editingCost === 'number' ? editingCost : null,
@@ -97,9 +99,9 @@ export const ExtrasManagerModal: React.FC<ExtrasManagerModalProps> = ({ storeId,
   };
 
   const removeExtra = async (id: string) => {
-    if (!user || !storeId) return;
+    if (!user || !ownerUid || !storeId) return;
     try {
-      await deleteDoc(doc(db, 'users', user.uid, 'stores', storeId, 'products', id));
+      await deleteDoc(doc(db, 'users', ownerUid, 'stores', storeId, 'products', id));
     } catch (e) {
       console.error('Failed to delete extra', e);
     }

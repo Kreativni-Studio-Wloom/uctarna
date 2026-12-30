@@ -1,5 +1,6 @@
 'use client';
 
+import { useStoreOwnerUid } from '@/contexts/StoreContext';
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, CreditCard, DollarSign, Euro, Calculator, QrCode } from 'lucide-react';
@@ -23,6 +24,7 @@ import { EetEvidenceRow } from '@/components/eet/EetEvidenceRow';
 import { applySaleVat, type VatRate } from '@/lib/vat';
 import { formatBalance } from '@/lib/loyalty/units';
 import { settleSale } from '@/components/loyalty/pos/api';
+import { filterCatalogCartItems, formatPosCzk, roundCzk } from './quickSale';
 
 interface CheckoutModalProps {
   onClose: () => void;
@@ -60,6 +62,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   onEetResult
 }) => {
   const { user } = useAuth();
+  const storeOwnerUid = useStoreOwnerUid() ?? '';
   const storeDoc = useStore();
   // Položky dokladu podle plátcovství DPH v okamžiku placení (neplátce: beze změny jako dřív).
   const saleCart = applySaleVat(cart, storeDoc, productVatRates);
@@ -96,7 +99,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       : 0;
   /** Příspěvek spropitného k celkové částce v Kč (u plateb v EUR je vstup v €). */
   const tipAmountKč = payInEUR ? tipParsed * eurRate : tipParsed;
-  const actualTotalAmount = baseAmount + tipAmountKč;
+  const actualTotalAmount = roundCzk(baseAmount + tipAmountKč);
   const isRefund = baseAmount < 0;
   const eurAmount = actualTotalAmount / eurRate;
 
@@ -304,7 +307,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const saveSale = async (userId: string, draft: SaleDraftObject) => {
     const legacySave = async () => {
       const salesRef = collection(db, 'users', userId, 'stores', storeId, 'sales');
-      const saleData = withTestFlag({ ...draft, createdAt: serverTimestamp() }, isTestSale);
+      const saleData = withTestFlag({ ...draft, createdByUid: user!.uid, createdAt: serverTimestamp() }, isTestSale);
       let saleRef;
       if (draft.loyalty && !isTestSale) {
         // Doklad i pokyn k připsání bodů se uloží najednou, takže se nic neztratí ani při výpadku.
@@ -313,15 +316,16 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         batch.set(saleRef, saleData);
         batch.set(doc(db, 'users', userId, 'stores', storeId, 'state', 'loyalty', 'loyaltyOutbox', saleRef.id), { op: 'settle', saleId: saleRef.id, at: serverTimestamp() });
         await batch.commit();
-        void settleSale(storeId, saleRef.id);
+        void settleSale(storeId, saleRef.id, userId);
       } else {
         saleRef = await addDoc(salesRef, saleData);
       }
       // Tisk běží na pozadí – pokladna nečeká na tiskárnu.
       autoPrintReceipt({ ...draft, id: saleRef.id, createdAt: new Date() } as unknown as Sale, storeDoc);
 
-      // Aktualizuj počet prodaných kusů pro každý produkt (vratky se odečítají)
-      for (const item of cart) {
+      // Aktualizuj počet prodaných kusů pro každý katalogový produkt (vratky se odečítají).
+      // Položky z rychlého prodeje (volná částka) nemají dokument v kolekci `products`.
+      for (const item of filterCatalogCartItems(cart)) {
         const productRef = doc(db, 'users', userId, 'stores', storeId, 'products', item.productId);
         await updateDoc(productRef, {
           soldCount: increment(item.quantity), // item.quantity je záporné pro vratky
@@ -335,6 +339,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     }
     const result = await saveSaleWithEet({
       uid: userId,
+      actorUid: user?.uid,
       storeId,
       draft,
       isTest: isTestSale,
@@ -358,12 +363,12 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         const documentId = qrDocumentId || SumUpService.generateDocumentId();
         const variableSymbol = qrVariableSymbol;
         const sale = buildQrSaleDraft({
-          ...commonSaleParams(user.uid),
+          ...commonSaleParams(storeOwnerUid),
           documentId,
           variableSymbol,
         });
 
-        await saveSale(user.uid, sale);
+        await saveSale(storeOwnerUid, sale);
 
         onSuccess();
         return;
@@ -383,7 +388,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         // `eet: true` jen při zapnutém EET: číslo dokladu a odeslání pak řeší server v callbacku.
         localStorage.setItem('uctarna_payment_data', JSON.stringify(buildSumUpPaymentData({
           storeId,
-          userId: user.uid,
+          userId: storeOwnerUid,
           cart: saleCart,
           actualTotalAmount,
           documentId,
@@ -397,7 +402,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         
         // Jistota zápisu: rozpracovaná platba i do Firestore. Kdyby se návrat ze SumUp
         // nepovedl (zavřený prohlížeč, chyba sítě…), doklad dořeší pokladna nebo noční kontrola.
-        await recordPendingSumUpPayment(user.uid, storeId, documentId);
+        await recordPendingSumUpPayment(storeOwnerUid, storeId, documentId);
 
         const paymentParams: SumUpPaymentParams = {
           amount: actualTotalAmount,
@@ -407,7 +412,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
           skipSuccessScreen: true,
           // Přidáno pro callback handling
           storeId,
-          userId: user.uid,
+          userId: storeOwnerUid,
           cartItems: saleCart
         };
         
@@ -422,7 +427,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       const trimmedManualSumUpCode = manualSumUpCode.trim();
       // Hotovostní vratka (záporná částka) jde se zapnutým EET jako záporná tržba.
       const sale = buildCashCardSaleDraft({
-        ...commonSaleParams(user.uid),
+        ...commonSaleParams(storeOwnerUid),
         paymentMethod: paymentMethod as 'cash' | 'card',
         documentId,
         payInEUR,
@@ -436,7 +441,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         manualSumUpCode: trimmedManualSumUpCode,
       });
 
-      await saveSale(user.uid, sale);
+      await saveSale(storeOwnerUid, sale);
 
       onSuccess();
     } catch (error) {
@@ -495,13 +500,18 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 Přehled nákupu
               </h3>
               <div className="space-y-1.5 max-h-28 overflow-y-auto pr-1">
-                {cart.map((item) => (
-                  <div key={item.productId} className="flex justify-between items-center gap-3 text-sm">
+                {saleCart.map((item, index) => (
+                  <div key={item.itemId || `${item.productId}-${index}`} className="flex justify-between items-center gap-3 text-sm">
                     <span className="text-gray-700 dark:text-gray-300 truncate">
                       {item.productName} × {item.quantity}
+                      {typeof item.vatRate === 'number' && (
+                        <span className="ml-1.5 text-xs text-gray-500 dark:text-gray-400">
+                          ({item.vatRate} % DPH)
+                        </span>
+                      )}
                     </span>
                     <span className="font-medium text-gray-900 dark:text-white whitespace-nowrap">
-                      {item.price * item.quantity} Kč
+                      {formatPosCzk(roundCzk(item.price * item.quantity))}
                     </span>
                   </div>
                 ))}
@@ -613,7 +623,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6" />
                   </svg>
                   <span className="text-red-700 dark:text-red-300 font-medium">
-                    Vratka: Zákazníkovi se musí vrátit {refundAmount} Kč
+                    Vratka: Zákazníkovi se musí vrátit {formatPosCzk(roundCzk(refundAmount))}
                   </span>
                 </div>
               </div>
@@ -870,7 +880,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 isRefund ?
                   (displayCurrency === 'EUR'
                     ? `Vrátit zákazníkovi ${displayAmount.toFixed(2)} €`
-                    : `Vrátit zákazníkovi ${refundAmount} Kč`) :
+                    : `Vrátit zákazníkovi ${formatPosCzk(roundCzk(refundAmount))}`) :
                   paymentMethod === 'qr' ?
                     'Dokončit prodej' :
                   displayCurrency === 'EUR' ?

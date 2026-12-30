@@ -1,7 +1,18 @@
-import { readdirSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { ANNEX_VERSION, PRIVACY_VERSION, isValidIco, LEGAL_FOOTER_LINKS, LOYALTY_ACCOUNT_VERSION, LOYALTY_AGREEMENT_VERSION, TERMS_VERSION, withLegalEmailFooter } from '@/lib/legal';
+import {
+  ANNEX_VERSION,
+  OPERATOR_VERSION,
+  PRIVACY_VERSION,
+  SUBPROCESSORS_VERSION,
+  isValidIco,
+  LEGAL_FOOTER_LINKS,
+  LOYALTY_ACCOUNT_VERSION,
+  LOYALTY_AGREEMENT_VERSION,
+  TERMS_VERSION,
+  withLegalEmailFooter,
+} from '@/lib/legal';
 import { getLegalDoc, LEGAL_DOC_SLUGS, parseLegalMarkdown, slugifyHeading } from '@/lib/legalDocs';
 import { decideRetention, lastActivity } from '@/lib/retention';
 import { mustVerifyEmail } from '@/lib/emailVerification';
@@ -41,12 +52,40 @@ describe('patička e-mailů', () => {
 
 describe('právní dokumenty', () => {
   it('každý dokument má správnou verzi a nadpis', () => {
+    const expectedVersions: Record<(typeof LEGAL_DOC_SLUGS)[number], string> = {
+      podminky: TERMS_VERSION,
+      'ochrana-osobnich-udaju': PRIVACY_VERSION,
+      'zpracovatelska-smlouva': ANNEX_VERSION,
+      subzpracovatele: SUBPROCESSORS_VERSION,
+      provozovatel: OPERATOR_VERSION,
+      'vernostni-karty-podminky': LOYALTY_AGREEMENT_VERSION,
+      'vernostni-karty-ucet': LOYALTY_ACCOUNT_VERSION,
+    };
     for (const slug of LEGAL_DOC_SLUGS) {
       const doc = getLegalDoc(slug);
-      expect(doc.version, slug).toBe(slug === 'ochrana-osobnich-udaju' ? PRIVACY_VERSION : slug === 'vernostni-karty-podminky' ? LOYALTY_AGREEMENT_VERSION : slug === 'vernostni-karty-ucet' ? LOYALTY_ACCOUNT_VERSION : slug === 'podminky' ? TERMS_VERSION : ANNEX_VERSION);
+      expect(doc.version, slug).toBe(expectedVersions[slug]);
       expect(doc.title.length).toBeGreaterThan(5);
       expect(doc.body).not.toMatch(/^#\s/m);
     }
+  });
+  it('obchodní a veřejné texty netvrdí, že je služba pro podnikatele bezplatná', () => {
+    const forbidden = [
+      /je v současnosti poskytována bezplatně/i,
+      /je v současnosti bezplatná/i,
+      /součástí bezplatné služby/i,
+      /bezúplatnou,\s*nevýhradní/i,
+      /Založit účet zdarma/i,
+      /Teď nic\./i,
+    ];
+    for (const slug of ['podminky', 'provozovatel', 'vernostni-karty-podminky'] as const) {
+      const body = getLegalDoc(slug).body;
+      for (const re of forbidden) expect(body, `${slug} matched ${re}`).not.toMatch(re);
+    }
+    const landing = readFileSync(path.resolve(__dirname, '../public/predstaveni/index.html'), 'utf8');
+    for (const re of forbidden) expect(landing, `landing matched ${re}`).not.toMatch(re);
+    expect(landing).toContain('249');
+    expect(landing).toContain('490');
+    expect(landing).toContain('14');
   });
   it('interní odkazy v dokumentech vedou na existující stránky', () => {
     const routes = new Set(['/', ...LEGAL_DOC_SLUGS.map((s) => `/${s}`), '/pravni/archiv']);

@@ -1,6 +1,6 @@
 # Zásady ochrany osobních údajů
 
-**Účinné od:** 30. 12. 2026 · **Verze:** 1.1 · [Archiv verzí](/pravni/archiv)
+**Účinné od:** 30. 12. 2026 · **Verze:** 1.2 · [Archiv verzí](/pravni/archiv)
 
 ## Ve zkratce
 
@@ -50,14 +50,20 @@ Tyto zásady se týkají **uživatelů Účtárny** (podnikatelů a osob, které
 - **Právní základ:** oprávněný zájem na prokázání uzavření smlouvy a ochraně našich práv (čl. 6 odst. 1 písm. f) GDPR).
 - **Doba:** po dobu trvání smlouvy a 5 let po jejím skončení.
 
-### 2.5 Provozní a servisní e-maily
+### 2.5 Předplatné, platby a fakturace
+
+- **Údaje:** fakturační údaje podnikatele (jméno nebo název, IČO, sídlo, e-mail), zvolený plán předplatného, stav zkušebního období a předplatného, identifikátory u platební brány Stripe, historie plateb a vystavené doklady. Údaje o platební kartě zadáváte přímo platební bráně Stripe; my číslo karty neukládáme a nemáme k němu přístup.
+- **Právní základ:** plnění smlouvy (čl. 6 odst. 1 písm. b) GDPR) a plnění zákonných povinností v oblasti účetnictví a daní (čl. 6 odst. 1 písm. c) GDPR).
+- **Doba:** po dobu trvání předplatného; účetní a daňové doklady po dobu stanovenou právními předpisy (až 10 let).
+
+### 2.6 Provozní a servisní e-maily
 
 - **Údaje:** e-mail, obsah zprávy (potvrzení registrace, upozornění na změnu podmínek, na smazání neaktivního účtu, bezpečnostní oznámení, odpovědi na dotazy).
 - **Právní základ:** plnění smlouvy (čl. 6 odst. 1 písm. b) GDPR), u dotazů oprávněný zájem na jejich vyřízení (písm. f)).
 - **Doba:** korespondenci uchováváme po dobu trvání smlouvy a 5 let po jejím skončení.
 - Obchodní sdělení (newslettery) neposíláme.
 
-### 2.6 Bezpečnost a ochrana práv
+### 2.7 Bezpečnost a ochrana práv
 
 - **Údaje:** technické údaje o přístupu (IP adresa, čas, typ prohlížeče, záznamy chyb v provozních lozích).
 - **Právní základ:** oprávněný zájem na zabezpečení služby, odhalování zneužití a ochraně našich práv (čl. 6 odst. 1 písm. f) GDPR).
@@ -69,7 +75,7 @@ Pokud si zapnete dvoufázové ověření, ověřovací údaje spravuje Firebase.
 
 Ověřovací kód pro registraci platí 30 minut, e-mailový kód pro obnovu druhého faktoru 10 minut a výzva pro přístupový klíč 3 minuty. Prošlé záznamy mažeme při pravidelném úklidu. Údaje z bezpečnostní historie zahrnujeme do exportu účtu. Tajné údaje pro ověření neexportujeme.
 
-### 2.7 Anonymizované statistiky
+### 2.8 Anonymizované statistiky
 
 Z dat ve službě vytváříme anonymizované a agregované statistiky (například počty prodejů nebo využívání funkcí) pro vývoj a zlepšování služby. Anonymizace probíhá na základě našeho oprávněného zájmu (čl. 6 odst. 1 písm. f) GDPR). Výsledné statistiky už neobsahují osobní údaje a nelze z nich identifikovat vás, vaši prodejnu ani vaše zákazníky.
 
@@ -91,6 +97,7 @@ Přímo od vás (registrace, nastavení, data vložená do pokladny), automatick
 | Vercel Inc. | hosting aplikace a serverových funkcí | EU (Frankfurt), správa a podpora i z USA |
 | Anthropic, PBC | AI asistent | USA |
 | Seznam.cz, a.s. | odesílání e-mailů | ČR |
+| Stripe Payments Europe, Limited / Stripe, Inc. | platby kartou, správa předplatného a fakturace Účtárny | EU (Irsko) a USA |
 
 Aktuální seznam je i na stránce [Subzpracovatelé](/subzpracovatele).
 
@@ -103,7 +110,7 @@ Dále předáváme údaje, jen když to vyplývá z vašeho pokynu nebo ze záko
 
 ## 6. Předávání mimo EU
 
-Někteří zpracovatelé (Google, Vercel, Anthropic) jsou společnosti z USA nebo mají přístup k údajům z USA. Předání probíhá na základě rozhodnutí Evropské komise o odpovídající ochraně pro společnosti certifikované v rámci **EU-US Data Privacy Framework**, nebo na základě **standardních smluvních doložek** schválených Evropskou komisí, které jsou součástí smluv o zpracování s těmito poskytovateli. Kopii záruk vám na požádání poskytneme.
+Někteří zpracovatelé (Google, Vercel, Anthropic, Stripe) jsou společnosti z USA nebo mají přístup k údajům z USA. Předání probíhá na základě rozhodnutí Evropské komise o odpovídající ochraně pro společnosti certifikované v rámci **EU-US Data Privacy Framework**, nebo na základě **standardních smluvních doložek** schválených Evropskou komisí, které jsou součástí smluv o zpracování s těmito poskytovateli. Kopii záruk vám na požádání poskytneme.
 
 ## 7. Automatizované rozhodování a profilování
 
@@ -121,6 +128,7 @@ Služba **nepoužívá analytické, marketingové ani reklamní cookies** a nena
 | Údaje o rozpracované platbě (`uctarna_payment_*`) | localStorage | návrat z aplikace SumUp k dokladu | do dokončení platby |
 | Rozpoznání prohlížeče (`uctarna_device_v1`) | localStorage | náhodný identifikátor pro upozornění na nové zařízení | 90 dní od obnovení |
 | Rychlé přepínání účtů (`uctarna_account_emails_v2`) | localStorage | volitelně e-mail, zobrazované jméno a čas posledního použití. Při přepnutí se znovu ověříte. | do odebrání účtu ze seznamu nebo vymazání dat prohlížeče |
+| Zvolený plán předplatného (`billingPlan`) | localStorage | uchování volby měsíčního nebo ročního tarifu (`month` / `year`) během registrace a aktivace zkušebního období | do změny volby nebo vymazání dat prohlížeče |
 
 Poskytovatelem všech uvedených úložišť jsme my (pro přihlášení s využitím technologie Google Firebase). Úložiště můžete kdykoli vymazat v nastavení prohlížeče; pak se budete muset znovu přihlásit. Pokud bychom v budoucnu chtěli používat analytické nástroje, vyžádáme si nejdřív váš souhlas.
 
@@ -136,7 +144,7 @@ Máte právo:
 - kdykoli **odvolat souhlas**, pokud jsme nějaký zpracování založili na souhlasu, aniž by tím byla dotčena zákonnost zpracování před odvoláním,
 - podat **stížnost** u Úřadu pro ochranu osobních údajů, Pplk. Sochora 27, 170 00 Praha 7, [uoou.gov.cz](https://uoou.gov.cz).
 
-> **Právo vznést námitku (čl. 21 GDPR).** Proti zpracování na základě našeho oprávněného zájmu (čl. 2.4, 2.6 a 2.7) můžete kdykoli vznést námitku. Zpracování ukončíme, pokud neprokážeme závažné oprávněné důvody, které převažují nad vašimi zájmy, nebo pokud údaje nepotřebujeme k ochraně právních nároků.
+> **Právo vznést námitku (čl. 21 GDPR).** Proti zpracování na základě našeho oprávněného zájmu (čl. 2.4, 2.7 a 2.8) můžete kdykoli vznést námitku. Zpracování ukončíme, pokud neprokážeme závažné oprávněné důvody, které převažují nad vašimi zájmy, nebo pokud údaje nepotřebujeme k ochraně právních nároků.
 
 Žádosti vyřizujeme bezplatně do 1 měsíce od doručení; ve složitých případech můžeme lhůtu o 2 měsíce prodloužit, o čemž vás informujeme. Abychom údaje nevydali nesprávné osobě, můžeme ověřit vaši totožnost.
 

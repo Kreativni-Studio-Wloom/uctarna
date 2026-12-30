@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, ListPlus } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
+import { useStoreOwnerUid } from '@/contexts/StoreContext';
 import { Product } from '@/types';
 import { isValidVatRate } from '@/lib/vat';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
@@ -17,13 +18,14 @@ interface SelectExtrasModalProps {
 
 export const SelectExtrasModal: React.FC<SelectExtrasModalProps> = ({ storeId, onClose, onSelect }) => {
   const { user } = useAuth();
+  const ownerUid = useStoreOwnerUid();
   const [extras, setExtras] = useState<Product[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [search, setSearch] = useState('');
 
   useEffect(() => {
-    if (!user || !storeId) return;
-    const productsRef = collection(db, 'users', user.uid, 'stores', storeId, 'products');
+    if (!user || !ownerUid || !storeId) return;
+    const productsRef = collection(db, 'users', ownerUid, 'stores', storeId, 'products');
     const q = query(productsRef, where('isExtra', '==', true));
     const unsubscribe = onSnapshot(q, (snapshot) => {
       const data: Product[] = snapshot.docs.map((d) => {
@@ -45,7 +47,7 @@ export const SelectExtrasModal: React.FC<SelectExtrasModalProps> = ({ storeId, o
       setExtras(data);
     });
     return unsubscribe;
-  }, [user, storeId]);
+  }, [user, ownerUid, storeId]);
 
   const filtered = useMemo(() => {
     const n = search.trim().toLowerCase();

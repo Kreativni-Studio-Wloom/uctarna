@@ -3,6 +3,7 @@
 import React, { useRef, useState } from 'react';
 import { FileKey2, Loader2, Trash2, Upload } from 'lucide-react';
 import { deleteEetCertificate, uploadEetCertificate } from '@/lib/eetClient';
+import { useStoreOwnerUid } from '@/contexts/StoreContext';
 import { envLabel, toDateLoose, type CertificateMeta } from '@/lib/eetUi';
 import type { EetEnvironmentId } from '@/types';
 
@@ -22,6 +23,7 @@ const fmtDate = (v: unknown) => {
 
 /** Nahrání certifikátu .p12 (POST /api/eet/certificate). Metadata pak přijdou přes StoreContext. */
 export const EetCertificateUpload: React.FC<EetCertificateUploadProps> = ({ storeId, certificate, environment, eic, eetEnabled }) => {
+  const ownerUid = useStoreOwnerUid();
   const fileRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [password, setPassword] = useState('');
@@ -36,7 +38,7 @@ export const EetCertificateUpload: React.FC<EetCertificateUploadProps> = ({ stor
     setError(null);
     setInfo(null);
     try {
-      const r = await uploadEetCertificate({ storeId, file, password, environment, eic: eic.trim().toUpperCase() || undefined });
+      const r = await uploadEetCertificate({ storeId, ownerUid, file, password, environment, eic: eic.trim().toUpperCase() || undefined });
       setInfo(`Certifikát pro ${r.certificate.subjectEic} uložen (platný do ${fmtDate(r.certificate.validTo)}).`);
       setFile(null);
       setPassword('');
@@ -55,7 +57,7 @@ export const EetCertificateUpload: React.FC<EetCertificateUploadProps> = ({ stor
     setError(null);
     setInfo(null);
     try {
-      await deleteEetCertificate(storeId);
+      await deleteEetCertificate(storeId, ownerUid);
       setShowForm(true);
     } catch (e) {
       setError((e as Error).message || 'Certifikát se nepodařilo odstranit.');

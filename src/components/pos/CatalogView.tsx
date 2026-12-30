@@ -1,5 +1,7 @@
 'use client';
 
+import { useStoreOwnerUid } from '@/contexts/StoreContext';
+import { useStorePermission as useGrantedPermission } from '@/contexts/StoreContext';
 import styles from './Catalog.module.css';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
@@ -220,11 +222,12 @@ interface CatalogTableProps {
   showTestToggle: boolean;
   editing: EditState | null;
   saving: boolean;
-  onStartEdit: (p: Product) => void;
+  onStartEdit?: (p: Product) => void;
   onCancelEdit: () => void;
   onSaveEdit: () => void;
   onEditChange: (patch: Partial<EditState>) => void;
-  onDelete: (p: Product) => void;
+  onDelete?: (p: Product) => void;
+  showProfit?: boolean;
   /** Sloupec/pole pro EAN (u hlavních produktů). */
   showEan?: boolean;
   onScanEan?: () => void;
@@ -244,6 +247,7 @@ function CatalogTable({
   onSaveEdit,
   onEditChange,
   onDelete,
+  showProfit = true,
   showEan = false,
   onScanEan,
   emptyMessage,
@@ -280,20 +284,24 @@ function CatalogTable({
                   DPH
                 </th>
               )}
-              <th className="text-right py-3 px-4 font-semibold text-gray-600 dark:text-gray-300 whitespace-nowrap min-w-[8.5rem]">
-                {showVat ? 'Nákupní bez DPH' : 'Nákupní cena'}
-              </th>
-              <th className="text-right py-3 px-4 font-semibold text-gray-600 dark:text-gray-300 whitespace-nowrap min-w-[10rem]">
-                Marže
-              </th>
-              <th className="w-24 py-3 px-4" />
+              {showProfit && (
+                <>
+                  <th className="text-right py-3 px-4 font-semibold text-gray-600 dark:text-gray-300 whitespace-nowrap min-w-[8.5rem]">
+                    {showVat ? 'Nákupní bez DPH' : 'Nákupní cena'}
+                  </th>
+                  <th className="text-right py-3 px-4 font-semibold text-gray-600 dark:text-gray-300 whitespace-nowrap min-w-[10rem]">
+                    Marže
+                  </th>
+                </>
+              )}
+              {(onStartEdit || onDelete) && <th className="w-24 py-3 px-4" />}
             </tr>
           </thead>
           <tbody>
             {items.length === 0 ? (
               <tr>
                 <td
-                  colSpan={(showCategory ? 6 : 5) + (showVat ? 1 : 0)}
+                  colSpan={(showCategory ? 4 : 3) + (showVat ? 1 : 0) + (showProfit ? 2 : 0) + (onStartEdit || onDelete ? 1 : 0)}
                   className="py-10 text-center text-gray-500 dark:text-gray-400"
                 >
                   {emptyMessage}
@@ -425,32 +433,37 @@ function CatalogTable({
                         )}
                       </td>
                     )}
-                    <td data-field="cost" data-label={showVat ? 'Nákupní bez DPH' : 'Nákupní cena'} className="py-2.5 px-4 text-right text-gray-600 dark:text-gray-300 whitespace-nowrap">
-                      {isEditing ? (
-                        <input
-                          type="number"
-                          inputMode="decimal"
-                          min={0}
-                          aria-label="Nákupní cena"
-                          value={editing.cost}
-                          onChange={(e) => onEditChange({ cost: e.target.value })}
-                          onKeyDown={handleKeyDown}
-                          placeholder="—"
-                          className={`${inputClass} w-28 ml-auto text-right`}
-                        />
-                      ) : typeof product.cost === 'number' ? (
-                        formatCZK(product.cost)
-                      ) : (
-                        <span className="text-gray-400 dark:text-gray-500">—</span>
-                      )}
-                    </td>
-                    <td data-field="margin" data-label="Marže" className="py-2.5 px-4 text-right whitespace-nowrap">
-                      <MarginCell
-                        price={product.price}
-                        cost={product.cost}
-                        vatRate={showVat ? productVatRate(product, vatStore) : null}
-                      />
-                    </td>
+                    {showProfit && (
+                      <>
+                        <td data-field="cost" data-label={showVat ? 'Nákupní bez DPH' : 'Nákupní cena'} className="py-2.5 px-4 text-right text-gray-600 dark:text-gray-300 whitespace-nowrap">
+                          {isEditing ? (
+                            <input
+                              type="number"
+                              inputMode="decimal"
+                              min={0}
+                              aria-label="Nákupní cena"
+                              value={editing.cost}
+                              onChange={(e) => onEditChange({ cost: e.target.value })}
+                              onKeyDown={handleKeyDown}
+                              placeholder="—"
+                              className={`${inputClass} w-28 ml-auto text-right`}
+                            />
+                          ) : typeof product.cost === 'number' ? (
+                            formatCZK(product.cost)
+                          ) : (
+                            <span className="text-gray-400 dark:text-gray-500">—</span>
+                          )}
+                        </td>
+                        <td data-field="margin" data-label="Marže" className="py-2.5 px-4 text-right whitespace-nowrap">
+                          <MarginCell
+                            price={product.price}
+                            cost={product.cost}
+                            vatRate={showVat ? productVatRate(product, vatStore) : null}
+                          />
+                        </td>
+                      </>
+                    )}
+                    {(onStartEdit || onDelete) && (
                     <td data-field="actions" className="py-2.5 px-4">
                       <div className="flex items-center justify-end gap-1">
                         {isEditing ? (
@@ -475,14 +488,16 @@ function CatalogTable({
                         ) : (
                           <>
                             <button
-                              onClick={() => onStartEdit(product)}
+                              disabled={!onStartEdit} hidden={!onStartEdit} onClick={() => onStartEdit?.(product)}
                               className="w-8 h-8 flex items-center justify-center rounded-lg text-gray-400 dark:text-gray-500 hover:text-brand-600 dark:hover:text-brand-400 hover:bg-brand-50 dark:hover:bg-brand-900/20 transition-colors"
                               title="Upravit"
                             >
                               <Pencil className="h-4 w-4" />
                             </button>
                             <button
-                              onClick={() => onDelete(product)}
+                              hidden={!onDelete}
+                              disabled={!onDelete}
+                              onClick={() => onDelete?.(product)}
                               className="w-8 h-8 flex items-center justify-center rounded-lg text-gray-400 dark:text-gray-500 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
                               title="Smazat"
                             >
@@ -492,6 +507,7 @@ function CatalogTable({
                         )}
                       </div>
                     </td>
+                    )}
                   </tr>
                 );
               })
@@ -504,7 +520,12 @@ function CatalogTable({
 }
 
 export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
+  const canEditCatalog = useGrantedPermission('catalogManage');
+  const granted = useGrantedPermission('catalogDelete') && canEditCatalog;
+  const canSeeProfit = useGrantedPermission('reportsProfit');
+  const canReadSales = useGrantedPermission('receiptsView') || useGrantedPermission('reportsView');
   const { user } = useAuth();
+  const storeOwnerUid = useStoreOwnerUid() ?? '';
   const storeDoc = useStore();
   const showTestToggle = testSalesUiEnabled(storeDoc);
   const vatPayer = isVatPayer(storeDoc);
@@ -535,7 +556,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
     if (!user || !storeId) return;
     setProductsLoading(true);
     const productsQuery = query(
-      collection(db, 'users', user.uid, 'stores', storeId, 'products')
+      collection(db, 'users', storeOwnerUid, 'stores', storeId, 'products')
     );
     const unsubscribe = onSnapshot(productsQuery, (snapshot) => {
       const data: Product[] = snapshot.docs.map((d) => {
@@ -564,12 +585,12 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
 
   // Prodeje pro žebříčky – posledních 30 dní (pokrývá i 7denní okno)
   useEffect(() => {
-    if (!showStats || activeTab !== 'products' || !user || !storeId) return;
+    if (!showStats || activeTab !== 'products' || !user || !storeOwnerUid || !storeId || !canReadSales) return;
     setSalesLoading(true);
     const now = new Date();
     const since = startOfLastNDays(now, 30);
     const salesQuery = query(
-      collection(db, 'users', user.uid, 'stores', storeId, 'sales'),
+      collection(db, 'users', storeOwnerUid, 'stores', storeId, 'sales'),
       where('createdAt', '>=', Timestamp.fromDate(since))
     );
     const unsubscribe = onSnapshot(salesQuery, (snapshot) => {
@@ -662,7 +683,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
     try {
       const parsedCost = editing.cost.trim() === '' ? null : Number(editing.cost);
       await updateDoc(
-        doc(db, 'users', user.uid, 'stores', storeId, 'products', editing.id),
+        doc(db, 'users', storeOwnerUid, 'stores', storeId, 'products', editing.id),
         {
           name: editing.name.trim(),
           price: Number(editing.price) || 0,
@@ -691,7 +712,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
     if (!user || !storeId || !deleteTarget) return;
     setDeleting(true);
     try {
-      await deleteDoc(doc(db, 'users', user.uid, 'stores', storeId, 'products', deleteTarget.id));
+      await deleteDoc(doc(db, 'users', storeOwnerUid, 'stores', storeId, 'products', deleteTarget.id));
       setDeleteTarget(null);
     } catch (e) {
       console.error('Nepodařilo se smazat položku katalogu', e);
@@ -703,7 +724,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
   const handleAdd = async (name: string, price: number, cost?: number, vatRate?: VatRate, ean?: string) => {
     if (!user || !storeId || !addModal) return;
     try {
-      await addDoc(collection(db, 'users', user.uid, 'stores', storeId, 'products'), {
+      await addDoc(collection(db, 'users', storeOwnerUid, 'stores', storeId, 'products'), {
         name,
         price,
         ...(ean ? { ean } : {}),
@@ -790,21 +811,21 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
                     </option>
                   ))}
                 </select>
-                <button
+                {canEditCatalog && <button
                   onClick={() => setImportOpen(true)}
                   disabled={productsLoading}
                   className="col-span-2 order-last flex items-center justify-center gap-2 min-h-11 rounded-lg border dark:border-gray-600 px-3 text-sm font-medium text-brand-700 dark:text-brand-300"
                 >
-                  <Upload size={16}/> Importovat
-                </button>
-                <button
+                  <Upload size={16}/> Ze souboru nebo fotky
+                </button>}
+                {canEditCatalog && <button
                   data-tour="novy-produkt"
                   onClick={() => setAddModal('product')}
                   className="flex items-center justify-center gap-2 px-2 sm:px-4 min-h-11 py-2.5 bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium rounded-lg transition-colors whitespace-nowrap"
                 >
                   <Plus className="h-4 w-4" />
                   Nový produkt
-                </button>
+                </button>}
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-gray-600 dark:text-gray-300">
@@ -812,10 +833,12 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
                 {(productSearch || categoryFilter) && (
                   <button className="min-h-11 underline" onClick={() => { setProductSearch(''); setCategoryFilter(''); }}>Zrušit filtry</button>
                 )}
+                {canReadSales && (
                 <button aria-expanded={showStats} onClick={() => setShowStats(!showStats)}
                   className="flex min-h-11 items-center gap-2 font-medium text-brand-700 dark:text-brand-300">
                   <Trophy className="h-4 w-4" /> {showStats ? 'Skrýt žebříčky' : 'Nejprodávanější'}
                 </button>
+                )}
               </div>
               {showStats && (
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -851,13 +874,14 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
                     showTestToggle={showTestToggle}
                     editing={editing}
                     saving={saving}
-                    onStartEdit={startEdit}
+                    onStartEdit={canEditCatalog ? startEdit : undefined}
                     onCancelEdit={() => setEditing(null)}
                     onSaveEdit={saveEdit}
                         onEditChange={(patch) =>
                           setEditing((prev) => (prev ? { ...prev, ...patch } : prev))
                         }
-                        onDelete={setDeleteTarget}
+                        onDelete={granted ? setDeleteTarget : undefined}
+                        showProfit={canSeeProfit}
                         showEan
                         onScanEan={() => {
                           unlockScanAudio();
@@ -889,13 +913,13 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
                     className={searchInputClass}
                   />
                 </div>
-                <button
+                {canEditCatalog && <button
                   onClick={() => setAddModal('extra')}
                   className="flex items-center justify-center gap-2 px-2 sm:px-4 min-h-11 py-2.5 bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium rounded-lg transition-colors whitespace-nowrap"
                 >
                   <Plus className="h-4 w-4" />
                   Nové extra
-                </button>
+                </button>}
               </div>
 
               {/* Tabulka extras */}
@@ -909,13 +933,14 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
                     showTestToggle={false}
                     editing={editing}
                     saving={saving}
-                    onStartEdit={startEdit}
+                    onStartEdit={canEditCatalog ? startEdit : undefined}
                     onCancelEdit={() => setEditing(null)}
                     onSaveEdit={saveEdit}
                     onEditChange={(patch) =>
                       setEditing((prev) => (prev ? { ...prev, ...patch } : prev))
                     }
-                    onDelete={setDeleteTarget}
+                    onDelete={granted ? setDeleteTarget : undefined}
+                    showProfit={canSeeProfit}
                     vatStore={vatStore}
                     emptyMessage={
                       extras.length === 0
@@ -936,7 +961,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
 
       <AnimatePresence>
         {importOpen && user && (
-          <BulkImportModal key={user.uid + storeId} uid={user.uid} storeId={storeId}
+          <BulkImportModal key={storeOwnerUid + storeId} uid={storeOwnerUid} storeId={storeId}
             existing={allProducts} vat={vatPayer} onClose={() => setImportOpen(false)}
             onSaved={() => { setImportOpen(false); setProductSearch(''); setCategoryFilter(''); }} />
         )}

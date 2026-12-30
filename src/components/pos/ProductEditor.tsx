@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
+import { useStoreOwnerUid } from '@/contexts/StoreContext';
 import { collection, query, onSnapshot, updateDoc, deleteDoc, doc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { Product } from '@/types';
@@ -16,6 +17,7 @@ interface ProductEditorProps {
 
 export const ProductEditor: React.FC<ProductEditorProps> = ({ storeId, onClose }) => {
   const { user } = useAuth();
+  const ownerUid = useStoreOwnerUid();
   const [products, setProducts] = useState<Product[]>([]);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [editName, setEditName] = useState('');
@@ -34,10 +36,10 @@ export const ProductEditor: React.FC<ProductEditorProps> = ({ storeId, onClose }
 
   // Načtení produktů
   useEffect(() => {
-    if (!user || !storeId) return;
+    if (!user || !ownerUid || !storeId) return;
 
     const productsQuery = query(
-      collection(db, 'users', user.uid, 'stores', storeId, 'products')
+      collection(db, 'users', ownerUid, 'stores', storeId, 'products')
     );
 
     const unsubscribe = onSnapshot(productsQuery, (snapshot) => {
@@ -70,7 +72,7 @@ export const ProductEditor: React.FC<ProductEditorProps> = ({ storeId, onClose }
     });
 
     return unsubscribe;
-  }, [user, storeId]);
+  }, [user, ownerUid, storeId]);
 
   // Zahájení editace produktu
   const startEditing = (product: Product) => {
@@ -94,11 +96,11 @@ export const ProductEditor: React.FC<ProductEditorProps> = ({ storeId, onClose }
 
   // Uložení změn
   const saveProduct = async () => {
-    if (!user || !storeId || !editingProduct) return;
+    if (!user || !ownerUid || !storeId || !editingProduct) return;
 
     setSaving(true);
     try {
-      const productRef = doc(db, 'users', user.uid, 'stores', storeId, 'products', editingProduct.id);
+      const productRef = doc(db, 'users', ownerUid, 'stores', storeId, 'products', editingProduct.id);
       
       await updateDoc(productRef, {
         name: editName.trim(),
@@ -119,7 +121,7 @@ export const ProductEditor: React.FC<ProductEditorProps> = ({ storeId, onClose }
 
   // Smazání produktu
   const deleteProduct = async (productId: string) => {
-    if (!user || !storeId) return;
+    if (!user || !ownerUid || !storeId) return;
 
     if (!confirm('Opravdu chcete smazat tento produkt? Tato akce je nevratná.')) {
       return;
@@ -127,7 +129,7 @@ export const ProductEditor: React.FC<ProductEditorProps> = ({ storeId, onClose }
 
     setDeleting(productId);
     try {
-      const productRef = doc(db, 'users', user.uid, 'stores', storeId, 'products', productId);
+      const productRef = doc(db, 'users', ownerUid, 'stores', storeId, 'products', productId);
       await deleteDoc(productRef);
 
       console.log('✅ Produkt úspěšně smazán:', productId);

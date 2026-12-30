@@ -1,3 +1,4 @@
+import { requirePlan } from '@/lib/server/plan';
 import { createHash, randomBytes } from 'node:crypto';
 import { Timestamp } from 'firebase-admin/firestore';
 import { adminDb } from '@/lib/firebase-admin';
@@ -16,6 +17,7 @@ export const dynamic = 'force-dynamic';
 export async function POST(request: Request, { params }: { params: Promise<{ keyId: string }> }) {
   try {
     const uid = await requireUser(request);
+    await requirePlan(uid);
     const { keyId } = await params;
     if (!/^[a-f0-9]{64}$/.test(keyId)) throw new HttpError(404, 'key_not_found', 'Klíč neexistuje.');
     const snap = await adminDb.collection(MCP_KEYS).doc(keyId).get();

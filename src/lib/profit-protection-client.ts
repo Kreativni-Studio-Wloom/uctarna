@@ -1,16 +1,26 @@
 import { auth } from '@/lib/firebase';
 
-export async function profitProtectionRequest(storeId: string, body?: { action: 'verify' | 'enable' | 'disable' | 'hide-enable' | 'hide-disable'; pin?: string }) {
+export async function profitProtectionRequest(
+  storeId: string,
+  body?: { action: 'verify' | 'enable' | 'disable' | 'hide-enable' | 'hide-disable'; pin?: string },
+  ownerUid?: string
+) {
   const user = auth.currentUser;
   if (!user) throw new Error('Přihlaste se znovu.');
   const token = await user.getIdToken();
   let response: Response;
   try {
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+      'X-Store-Id': storeId,
+    };
+    if (ownerUid) headers['X-Store-Owner'] = ownerUid;
     response = await fetch('/api/profit-protection', {
       method: body ? 'POST' : 'GET',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'X-Store-Id': storeId },
+      headers,
       cache: 'no-store',
-    ...(body ? { body: JSON.stringify({ ...body, storeId }) } : {}),
+      ...(body ? { body: JSON.stringify({ ...body, storeId, ...(ownerUid ? { ownerUid } : {}) }) } : {}),
     });
   } catch {
     throw new Error('Ochranu zisku se nepodařilo ověřit. Zkontrolujte připojení a zkuste to znovu.');

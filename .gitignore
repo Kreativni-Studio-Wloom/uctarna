@@ -48,3 +48,5 @@ next-env.d.ts
 /Podpis*.png
 /Vernostni-karty-zadani.md
 *-debug.log
+
+.next-sandbox/

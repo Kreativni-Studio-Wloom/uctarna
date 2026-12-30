@@ -1,3 +1,4 @@
+import { requirePlan } from '@/lib/server/plan';
 import 'server-only';
 import { resolveMcpKey, resolveMcpKeyById } from '@/lib/mcp/keys';
 import {
@@ -111,6 +112,7 @@ export async function handleMcpPost(request: Request, keyFromPath?: string): Pro
     return json(rpcError(null, -32700, 'Parse error'), 400);
   }
 
+  try { await Promise.all(access.uids.map(requirePlan)); } catch { return json(rpcError(null, -32000, 'Subscription required'), 402); }
   const ctx: McpContext = { uids: access.uids, scopes: access.scopes ?? null, origin: publicOrigin(request) };
   if (Array.isArray(body)) {
     const results = (await Promise.all(body.map((m) => handleOne(m as RpcRequest, ctx)))).filter(Boolean);

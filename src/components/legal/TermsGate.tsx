@@ -19,7 +19,7 @@ type GateState =
  * Modal pro uživatele bez souhlasu s aktuální verzí podmínek (stávající účty, nová verze).
  * Blokuje jen podle odpovědi serveru – offline (data z cache) pokladnu nikdy nezablokuje.
  */
-export function TermsGate() {
+export function TermsGate({ disabled = false }: { disabled?: boolean } = {}) {
   const { user, signOutUser } = useAuth();
   const uid = user?.uid;
   const [settings, setSettings] = useState(false);
@@ -30,7 +30,7 @@ export function TermsGate() {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    if (!uid) return;
+    if (!uid || disabled) return;
     let cancelled = false;
     let unsubscribe: (() => void) | undefined;
 
@@ -64,9 +64,9 @@ export function TermsGate() {
       cancelled = true;
       unsubscribe?.();
     };
-  }, [uid]);
+  }, [uid, disabled]);
 
-  if (state.kind !== 'required') return null;
+  if (disabled || state.kind !== 'required') return null;
   if (settings) return <UserSettingsModal onClose={() => setSettings(false)} />;
 
   const isUpdate = state.previousVersion !== null;
@@ -110,8 +110,8 @@ export function TermsGate() {
 
         <p className="text-sm text-gray-600 dark:text-gray-300 leading-relaxed">
           {isUpdate
-            ? `Podmínky ${TERMS_VERSION} popisují bezpečnější přepínání účtů bez ukládání hesel a nové možnosti přihlášení. Aktualizovali jsme i zásady ochrany osobních údajů.`
-            : 'Účtárna má nově podmínky užívání a zpracovatelskou smlouvu. Služba je určena jen podnikatelům, proto prosíme o IČO a souhlas.'}{' '}
+            ? `Podmínky ${TERMS_VERSION} nově upravují předplatné Účtárny (14 dní zdarma s kartou, poté 249 Kč měsíčně nebo 2 490 Kč ročně s automatickým obnovením a možností zrušení kdykoli před účtováním). Aktualizovali jsme i zásady ochrany osobních údajů.`
+            : 'Účtárna má podmínky užívání a zpracovatelskou smlouvu. Služba je určena jen podnikatelům, proto prosíme o IČO a souhlas.'}{' '}
           Pokud nesouhlasíte, můžete se odhlásit nebo <button type="button" className="underline" onClick={() => setSettings(true)}>otevřít nastavení účtu pro export dat a smazání účtu</button>.
         </p>
 

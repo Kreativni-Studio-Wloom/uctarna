@@ -50,6 +50,7 @@ export async function POST(request: Request) {
       !origin ||
       !(
         origin === 'https://app.uctarna.eu' ||
+        origin === 'https://uctarna-sandbox-7f29.vercel.app' ||
         (process.env.NODE_ENV !== 'production' && /^http:\/\/localhost(:\d+)?$/.test(origin))
       )
     )

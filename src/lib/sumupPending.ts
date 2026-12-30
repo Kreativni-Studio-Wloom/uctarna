@@ -36,12 +36,12 @@ export type ReconcileResponse = {
 };
 
 /** Ověří platbu u SumUp a na serveru uloží doklad (idempotentně). */
-export async function reconcileSumUpPayment(storeId: string, documentId: string): Promise<ReconcileResponse> {
+export async function reconcileSumUpPayment(storeId: string, documentId: string, ownerUid?: string): Promise<ReconcileResponse> {
   try {
     const res = await fetch('/api/sumup/reconcile', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(await eetAuthHeaders()) },
-      body: JSON.stringify({ storeId, documentId }),
+      body: JSON.stringify({ storeId, documentId, ...(ownerUid ? { ownerUid } : {}) }),
       cache: 'no-store',
     });
     if (!res.ok) return { state: 'error' };
@@ -64,7 +64,7 @@ export async function sweepPendingSumUpPayments(uid: string, storeId: string, sk
       const createdAt = d.data().createdAt;
       const ms = createdAt instanceof Timestamp ? createdAt.toMillis() : 0;
       if (ms && Date.now() - ms < 2 * 60 * 1000) continue;
-      const r = await reconcileSumUpPayment(storeId, d.id);
+      const r = await reconcileSumUpPayment(storeId, d.id, uid);
       if (r.state === 'saved') console.log('✅ Dořešena dříve nezapsaná SumUp platba:', d.id);
     }
   } catch (e) {

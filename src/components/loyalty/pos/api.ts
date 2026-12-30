@@ -11,12 +11,12 @@ export class LoyaltyApiError extends Error {
 /** Bez odpovědi do 8 s bere pokladna kartu jako načtenou offline a nezdržuje frontu. */
 const TIMEOUT_MS = 8000;
 
-export async function posCall<T>(storeId: string, action: string, args: Record<string, unknown> = {}): Promise<T> {
+export async function posCall<T>(storeId: string, action: string, args: Record<string, unknown> = {}, ownerUid?: string): Promise<T> {
   const go = async (fresh: boolean) =>
     fetch('/api/loyalty/pos', {
       method: 'POST', cache: 'no-store', keepalive: action === 'settle' || action === 'reverse' || action === 'release',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await getIdTokenOrNull(4000, fresh)}` },
-      body: JSON.stringify({ action, storeId, ...args }), signal: AbortSignal.timeout(TIMEOUT_MS),
+      body: JSON.stringify({ action, storeId, ...(ownerUid ? { ownerUid } : {}), ...args }), signal: AbortSignal.timeout(TIMEOUT_MS),
     });
   let r: Response;
   try {
@@ -45,5 +45,5 @@ export function posSession(): string {
 }
 
 /** Připsání / vrácení hned po dokladu. Když nevyjde, dožene to fronta (pokladna nebo cron). */
-export const settleSale = (storeId: string, saleId: string) => posCall(storeId, 'settle', { saleId }).catch(() => undefined);
-export const reverseSale = (storeId: string, saleId: string, reason = 'Doklad smazán') => posCall(storeId, 'reverse', { saleId, reason }).catch(() => undefined);
+export const settleSale = (storeId: string, saleId: string, ownerUid?: string) => posCall(storeId, 'settle', { saleId }, ownerUid).catch(() => undefined);
+export const reverseSale = (storeId: string, saleId: string, reason = 'Doklad smazán', ownerUid?: string) => posCall(storeId, 'reverse', { saleId, reason }, ownerUid).catch(() => undefined);

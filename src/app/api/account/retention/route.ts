@@ -1,3 +1,4 @@
+import { sync, closeBilling } from '@/lib/server/stripe';
 import { Timestamp } from 'firebase-admin/firestore';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { errorReply, reply, verifyCronSecret } from '@/lib/eet/http';
@@ -40,6 +41,11 @@ export async function GET(request: Request) {
           continue;
         }
         try {
+          const plan = await sync(u.uid);
+          if (plan && !['none', 'canceled', 'incomplete_expired'].includes(plan.status)) {
+            await retRef.delete();
+            continue;
+          }
           const retSnap = await retRef.get();
           const w = retSnap.exists
             ? { warnedAt: (retSnap.get('warnedAt') as Timestamp).toDate(), deleteAfter: (retSnap.get('deleteAfter') as Timestamp).toDate() }
@@ -64,8 +70,10 @@ export async function GET(request: Request) {
             });
             stats.warned++;
           } else if (action.kind === 'delete' && stats.deleted < MAX_DELETIONS) {
+            await closeBilling(u.uid);
             await deleteAccountData(adminDb, u.uid, 'inactivity');
             await adminAuth.deleteUser(u.uid);
+            await adminDb.collection('billing').doc(u.uid).delete();
             await retRef.delete();
             stats.deleted++;
             console.info('account/retention: smazán neaktivní účet', u.uid);

@@ -17,12 +17,16 @@ interface Props {
   onSaved: () => void;
 }
 
-async function extract(body: Blob): Promise<Draft[]> {
+async function extract(body: Blob, storeId: string, ownerUid: string): Promise<Draft[]> {
   if (body.size > 4000000) throw Error('Pro AI přepis rozdělte soubor na části do 4 MB.');
   const token = await auth.currentUser?.getIdToken();
   const response = await fetch('/api/products/extract', {
     method: 'POST',
-    headers: { Authorization: 'Bearer ' + token },
+    headers: {
+      Authorization: 'Bearer ' + token,
+      'X-Store-Id': storeId,
+      'X-Store-Owner': ownerUid,
+    },
     body,
   });
   const result = await response.json();
@@ -43,10 +47,12 @@ export function BulkImportModal({ existing, uid, storeId, vat, onClose, onSaved 
     element.showModal();
     return () => element.close();
   }, []);
-  const [rows, setRows] = useState<Draft[]>([]);
+  const [rows, setRows] = useState<(Draft & { skipped?: boolean })[]>([]);
   const [busy, setBusy] = useState('');
   const [errors, setErrors] = useState<string[]>([]);
-  const checked = review(rows, existing, vat);
+  const checked = review(rows.filter((r) => !r.skipped), existing, vat);
+  let selectedIndex = 0;
+  const results = rows.map((row) => row.skipped ? undefined : checked[selectedIndex++]);
   const invalid = checked.filter((r) => r.error).length;
 
   async function load(input: HTMLInputElement) {
@@ -57,7 +63,7 @@ export function BulkImportModal({ existing, uid, storeId, vat, onClose, onSaved 
     for (const file of files) {
       setBusy('Načítám ' + file.name + '…');
       try {
-        const products = await readProducts(file, extract);
+        const products = await readProducts(file, (blob) => extract(blob, storeId, uid));
         if (!products.length) throw Error('Žádné produkty k načtení.');
         if (rows.length + added.length + products.length > limit)
           throw Error('Najednou lze přidat až 500 produktů. Rozdělte import.');
@@ -72,7 +78,7 @@ export function BulkImportModal({ existing, uid, storeId, vat, onClose, onSaved 
   }
 
   async function save() {
-    if (busy || invalid || !rows.length) return;
+    if (busy || invalid || !checked.length) return;
     setBusy('Ukládám…');
     try {
       const batch = writeBatch(db);
@@ -132,8 +138,9 @@ export function BulkImportModal({ existing, uid, storeId, vat, onClose, onSaved 
             </label>
           </div>
           <p className="text-sm text-gray-600 dark:text-gray-300">
-            CSV, Excel, ODS a jednoduché TXT se čtou v zařízení. Fotky včetně rukopisu, PDF, Word (DOCX), ODT
-            a další texty se odešlou k přepisu AI (Anthropic). PDF do 4 MB.
+            CSV, Excel, ODS a jednoduché TXT se čtou v zařízení. Fotky a dokumenty posíláme na server.
+            Je-li zapnutá AI (Anthropic), přečte i rukopis, PDF do 4 MB, DOCX a ODT.
+            Bez AI vyfoťte tištěný ceník s názvem a cenou na každém řádku.
           </p>
           {errors.map((error, i) => (
             <p role="alert" key={i} className="text-red-600 dark:text-red-400 break-words">
@@ -144,13 +151,20 @@ export function BulkImportModal({ existing, uid, storeId, vat, onClose, onSaved 
             <>
               <h3 className="font-semibold">Náhled ({rows.length})</h3>
               <p className="text-sm">
-                Zkontrolujte přepis a ceny{vat && ' včetně DPH'}. Prázdné náklady se uloží jako 0 Kč.
+                Odškrtnuté řádky se nepřidají. Zkontrolujte přepis a ceny{vat && ' včetně DPH'}. Prázdné náklady se uloží jako 0 Kč.
               </p>
               {rows.map((row, i) => {
                 const edit = (key: keyof typeof labels | 'vatRate', value: string) =>
                   setRows((prev) => prev.map((r, index) => (i === index ? { ...r, [key]: value } : r)));
                 return (
                   <div key={i} className="border-t dark:border-gray-700 pt-3">
+                    <label className="mb-2 inline-flex items-center gap-2 text-sm cursor-pointer">
+                      <input type="checkbox" className="size-4 accent-brand-600"
+                        checked={!row.skipped}
+                        onChange={() => setRows((prev) => prev.map((r, n) =>
+                          n === i ? { ...r, skipped: !r.skipped } : r))} />
+                      Přidat řádek {i + 1}
+                    </label>
                     <div className="grid grid-cols-2 sm:flex items-end gap-2">
                       {(Object.keys(labels) as (keyof typeof labels)[]).map((key) => (
                         <label
@@ -193,10 +207,10 @@ export function BulkImportModal({ existing, uid, storeId, vat, onClose, onSaved 
                         <Trash2 size={18} />
                       </button>
                     </div>
-                    {checked[i].error ? (
-                      <p className="text-sm text-red-600 dark:text-red-400">{checked[i].error}</p>
+                    {results[i]?.error ? (
+                      <p className="text-sm text-red-600 dark:text-red-400">{results[i]?.error}</p>
                     ) : (
-                      row.uncertain && (
+                      !row.skipped && row.uncertain && (
                         <p className="text-sm text-amber-700 dark:text-amber-400">
                           Nejistý přepis, ověřte údaje.
                         </p>
@@ -219,11 +233,11 @@ export function BulkImportModal({ existing, uid, storeId, vat, onClose, onSaved 
             {busy || (invalid ? 'K opravě: ' + invalid : '')}
           </span>
           <button
-            disabled={!!busy || !rows.length || !!invalid}
+            disabled={!!busy || !checked.length || !!invalid}
             onClick={save}
             className="shrink-0 rounded-lg bg-brand-600 px-4 py-3 text-white disabled:opacity-40"
           >
-            Přidat do katalogu ({rows.length})
+            Přidat do katalogu ({checked.length})
           </button>
         </footer>
       </fieldset>

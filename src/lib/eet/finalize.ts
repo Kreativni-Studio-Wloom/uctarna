@@ -1,3 +1,4 @@
+import { isQuickSaleProductId } from '@/lib/quickSaleId';
 import 'server-only';
 import { FieldValue, type Transaction } from 'firebase-admin/firestore';
 import { z } from 'zod';
@@ -70,6 +71,7 @@ export const saleDraftSchema = z.object({
 export const finalizeInputSchema = z
   .object({
     storeId: z.string().regex(ID_RE),
+    ownerUid: z.string().regex(ID_RE).optional(),
     documentId: z.string().regex(/^[A-Za-z0-9]{6,40}$/),
     sale: saleDraftSchema,
     isTest: z.boolean().optional(),
@@ -129,7 +131,7 @@ export async function prepareNewSaleEet(
 /** Best-effort jako v SumUp callbacku: chyba u jednoho produktu (smazaný produkt) nic nezastaví. */
 export async function incrementSoldCounts(db: Db, uid: string, storeId: string, items: Pick<CartItem, 'productId' | 'quantity'>[], sign = 1) {
   const results = await Promise.allSettled(
-    items.map((item) =>
+    items.filter(item => !isQuickSaleProductId(item.productId) && !item.productId.includes('/')).map((item) =>
       db.doc(paths.product(uid, storeId, item.productId)).update({
         soldCount: FieldValue.increment(sign * item.quantity),
         updatedAt: FieldValue.serverTimestamp(),
@@ -148,6 +150,7 @@ export interface FinalizeResult {
 }
 
 export interface FinalizeOptions {
+  actorUid?: string;
   now?: () => Date;
   /** false = neodesílat hned (jen testy); odeslání pak převezme fronta. */
   registerNow?: boolean;
@@ -183,6 +186,7 @@ export async function finalizeSale(db: Db, uid: string, input: FinalizeInput, op
       createdAt: ts(now),
       storeId,
       userId: uid,
+      createdByUid: opts.actorUid ?? uid,
       ...(input.isTest ? { isTest: true } : {}),
       ...prepared.fields,
     });

@@ -37,9 +37,9 @@ export const buildOfflineSale = (programId: string, o: { code: string; number?: 
 });
 
 /** Doklady, které se nestihly připsat (výpadek internetu, zavřená pokladna). Prázdná fronta = jedno levné čtení. */
-export async function flushQueue(storeId: string) {
-  const uid = auth.currentUser?.uid;
+export async function flushQueue(storeId: string, ownerUid?: string) {
+  const uid = ownerUid || auth.currentUser?.uid;
   if (!uid) return;
   const snap = await getDocs(query(collection(db, 'users', uid, 'stores', storeId, 'state', 'loyalty', 'loyaltyOutbox'), limit(1)));
-  if (!snap.empty) await posCall(storeId, 'flush');
+  if (!snap.empty) await posCall(storeId, 'flush', {}, ownerUid);
 }

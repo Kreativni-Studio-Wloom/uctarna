@@ -6,6 +6,12 @@ const CARDS_HOST = 'vernostni.uctarna.eu'
 const POS_HOSTS = '((?:www|app)\\.)?uctarna\\.eu|uctarna\\.vercel\\.app'
 const LOYALTY_FONTS = ['./public/fonts/loyalty/*.woff']
 
+// Test Checkout must never be published into the live project from main.
+if (process.env.VERCEL === '1' && (
+  process.env.VERCEL_PROJECT_ID !== 'prj_gnoMy8KWH3Pqe0KRl6LENITUoh4a' ||
+  process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID !== 'uctarna-sandbox-7f29'
+)) throw new Error('This revision is for the isolated Uctarna sandbox only.');
+
 const nextConfig: NextConfig = {
   // Volitelně vlastní výstupní složka – dva dev servery ve stejné složce si jinak přepisují .next.
   ...(process.env.NEXT_DIST_DIR ? { distDir: process.env.NEXT_DIST_DIR } : {}),
@@ -24,10 +30,17 @@ const nextConfig: NextConfig = {
   // Obrázky karet a plakáty se kreslí na serveru, písma proto musí být součástí funkcí.
   outputFileTracingIncludes: {
     '/api/loyalty/**': LOYALTY_FONTS,
+    '/api/products/extract': [
+      './node_modules/@tesseract.js-data/ces/4.0.0_best_int/*',
+      './node_modules/tesseract.js/src/**/*',
+      './node_modules/tesseract.js-core/*-lstm.wasm',
+      './node_modules/tesseract.js-core/*-lstm.js',
+      './node_modules/{wasm-feature-detect,bmp-js,is-url,regenerator-runtime}/**/*',
+    ],
     '/api/mcp': LOYALTY_FONTS,
     '/api/mcp/**': LOYALTY_FONTS,
   },
-  serverExternalPackages: ['sharp', 'web-push'],
+  serverExternalPackages: ['sharp', 'web-push', 'tesseract.js'],
 
   // Karty zákazníků žijí jen na své doméně, na doméně pokladny se neotevřou.
   // Výjimka je náhled v editoru karet: rámeček musí být ze stejné adresy jako administrace.

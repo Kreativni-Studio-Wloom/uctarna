@@ -1,6 +1,7 @@
 'use client';
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useStoreOwnerUid } from '@/contexts/StoreContext';
 import { configSchema, type ProgramConfig } from '@/lib/loyalty/config';
 import type { ProgramView } from '@/lib/loyalty/server/actions';
 import type { PublishCheck } from '@/lib/loyalty/server/programs';
@@ -17,10 +18,10 @@ export async function adminFetch(url: string, init: RequestInit = {}): Promise<R
   const r = await go(false);
   return r.status === 401 ? go(true) : r;
 }
-export async function callAdmin<T>(storeId: string, action: string, args: unknown = {}, pin?: string): Promise<T> {
+export async function callAdmin<T>(storeId: string, action: string, args: unknown = {}, pin?: string, ownerUid?: string): Promise<T> {
   let r: Response;
   try {
-    r = await adminFetch('/api/loyalty/admin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, storeId, args, ...(pin ? { pin } : {}) }) });
+    r = await adminFetch('/api/loyalty/admin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, storeId, ...(ownerUid ? { ownerUid } : {}), args, ...(pin ? { pin } : {}) }) });
   } catch {
     throw new AdminError('Nejde se připojit. Zkontrolujte internet.', 'offline');
   }
@@ -37,6 +38,7 @@ export type SaveState = 'saved' | 'dirty' | 'saving' | 'error';
 const issueMap = (l: { path: string; message: string }[]) => Object.fromEntries(l.map((i) => [i.path, i.message]));
 
 export function useProgram(storeId: string) {
+  const ownerUid = useStoreOwnerUid();
   const [data, setData] = useState<Loaded | null>(null);
   const [draft, setDraft] = useState<ProgramConfig | null>(null);
   const [save, setSave] = useState<SaveState>('saved');
@@ -54,7 +56,7 @@ export function useProgram(storeId: string) {
   const run = useCallback(async <T,>(action: string, args: unknown = {}): Promise<T> => {
     let pin: string | undefined;
     for (;;) {
-      try { return await callAdmin<T>(storeId, action, args, pin); } catch (e) {
+      try { return await callAdmin<T>(storeId, action, args, pin, ownerUid); } catch (e) {
         const x = e as AdminError;
         if (x.code !== 'pin_required' && x.code !== 'bad_pin') throw e;
         const got = await new Promise<string | null>((answer) => setPinAsk({ error: x.code === 'bad_pin' ? x.message : '', answer }));
@@ -63,7 +65,7 @@ export function useProgram(storeId: string) {
         pin = got;
       }
     }
-  }, [storeId]);
+  }, [storeId, ownerUid]);
   /** Převezme program ze serveru jako nový výchozí stav. */
   const adopt = useCallback((p: ProgramView) => {
     rev.current = p.draftRev;

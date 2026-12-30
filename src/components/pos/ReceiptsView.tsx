@@ -1,5 +1,6 @@
 'use client';
 
+import { useStoreOwnerUid, useStorePermission } from '@/contexts/StoreContext';
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Receipt, Calendar, Eye, DollarSign, CreditCard, QrCode, Trash2, AlertTriangle, ChevronLeft, ChevronRight, Loader2, Download, X, RotateCcw } from 'lucide-react';
@@ -26,6 +27,7 @@ import { pluralPolozka } from '@/lib/eetUi';
 import { SaleLoyaltyDetail } from '@/components/loyalty/pos/SaleLoyaltyDetail';
 import { reverseSale } from '@/components/loyalty/pos/api';
 import { saleDiscountRows } from '@/lib/saleDiscounts';
+import { filterCatalogCartItems } from './quickSale';
 
 interface ReceiptsViewProps {
   storeId: string;
@@ -189,6 +191,8 @@ const DeleteSaleModal: React.FC<DeleteSaleModalProps> = ({ sale, onClose, onDele
 export const ReceiptsView: React.FC<ReceiptsViewProps> = ({ storeId }) => {
   const ITEMS_PER_PAGE = 12;
   const { user } = useAuth();
+  const storeOwnerUid = useStoreOwnerUid() ?? '';
+  const canRefund = useStorePermission('posRefund');
   const storeDoc = useStore();
   const [pageSales, setPageSales] = useState<Sale[]>([]);
   const [allSales, setAllSales] = useState<Sale[]>([]);
@@ -211,7 +215,7 @@ export const ReceiptsView: React.FC<ReceiptsViewProps> = ({ storeId }) => {
   const pageCursorsRef = useRef<(QueryDocumentSnapshot<DocumentData> | null)[]>([]);
   // EET 2.0 (jen při zapnutém EET): fronta neodeslaných dokladů, filtr chyb, storno místo mazání.
   const eetEnabled = isEetEnabled(storeDoc);
-  const eetQueue = useEetQueue<Sale>(user?.uid, storeId, eetEnabled);
+  const eetQueue = useEetQueue<Sale>(storeOwnerUid, storeId, eetEnabled);
   const minuteNow = useMinuteTick(eetEnabled);
   const [eetErrorsOnly, setEetErrorsOnly] = useState(false);
   const [saleToStorno, setSaleToStorno] = useState<Sale | null>(null);
@@ -265,7 +269,7 @@ export const ReceiptsView: React.FC<ReceiptsViewProps> = ({ storeId }) => {
     if (!user || !storeId || isSearchMode || isDayMode) return;
 
     setPageLoading(true);
-    const salesRef = collection(db, 'users', user.uid, 'stores', storeId, 'sales');
+    const salesRef = collection(db, 'users', storeOwnerUid, 'stores', storeId, 'sales');
 
     const prevCursor = currentPage > 1 ? pageCursorsRef.current[currentPage - 2] : null;
     if (currentPage > 1 && !prevCursor) {
@@ -315,7 +319,7 @@ export const ReceiptsView: React.FC<ReceiptsViewProps> = ({ storeId }) => {
     }
 
     setDayLoading(true);
-    const salesRef = collection(db, 'users', user.uid, 'stores', storeId, 'sales');
+    const salesRef = collection(db, 'users', storeOwnerUid, 'stores', storeId, 'sales');
     const q = query(
       salesRef,
       where('createdAt', '>=', Timestamp.fromDate(startOfDay(filterDate))),
@@ -354,7 +358,7 @@ export const ReceiptsView: React.FC<ReceiptsViewProps> = ({ storeId }) => {
 
     let cancelled = false;
     setSearchLoading(true);
-    const salesRef = collection(db, 'users', user.uid, 'stores', storeId, 'sales');
+    const salesRef = collection(db, 'users', storeOwnerUid, 'stores', storeId, 'sales');
     const q = query(salesRef, orderBy('createdAt', 'desc'));
 
     getDocs(q)
@@ -495,20 +499,20 @@ export const ReceiptsView: React.FC<ReceiptsViewProps> = ({ storeId }) => {
     }
 
     try {
-      const saleRef = doc(db, 'users', user.uid, 'stores', storeId, 'sales', sale.id);
+      const saleRef = doc(db, 'users', storeOwnerUid, 'stores', storeId, 'sales', sale.id);
       if (sale.loyalty) {
         // Smazání a pokyn k vrácení bodů v jednom zápisu; vrácení pak doběhne na serveru.
         const batch = writeBatch(db);
         batch.delete(saleRef);
-        batch.set(doc(db, 'users', user.uid, 'stores', storeId, 'state', 'loyalty', 'loyaltyOutbox', sale.id), { op: 'reverse', saleId: sale.id, reason: 'Doklad smazán', at: serverTimestamp() });
+        batch.set(doc(db, 'users', storeOwnerUid, 'stores', storeId, 'state', 'loyalty', 'loyaltyOutbox', sale.id), { op: 'reverse', saleId: sale.id, reason: 'Doklad smazán', at: serverTimestamp() });
         await batch.commit();
-        void reverseSale(storeId, sale.id);
+        void reverseSale(storeId, sale.id, 'Doklad smazán', storeOwnerUid);
       } else {
         await deleteDoc(saleRef);
       }
 
-      for (const item of sale.items) {
-        const productRef = doc(db, 'users', user.uid, 'stores', storeId, 'products', item.productId);
+      for (const item of filterCatalogCartItems(sale.items)) {
+        const productRef = doc(db, 'users', storeOwnerUid, 'stores', storeId, 'products', item.productId);
         await updateDoc(productRef, {
           soldCount: increment(-item.quantity),
         });
@@ -523,14 +527,14 @@ export const ReceiptsView: React.FC<ReceiptsViewProps> = ({ storeId }) => {
   };
 
   const handleResendEet = async (saleId: string) => {
-    const r = await sendSaleToEet(storeId, saleId);
+    const r = await sendSaleToEet(storeId, saleId, storeOwnerUid);
     setSelectedSale((current) =>
       current && current.id === saleId ? { ...current, receiptNo: r.receiptNo ?? current.receiptNo, eet: (r.eet as Sale['eet']) ?? current.eet } : current
     );
   };
 
   const handleStornoSale = async (sale: Sale) => {
-    await stornoSaleRequest(storeId, sale.id);
+    await stornoSaleRequest(storeId, sale.id, storeOwnerUid);
   };
 
   const handleOpenReceiptPdf = async (sale: Sale) => {
@@ -900,7 +904,7 @@ export const ReceiptsView: React.FC<ReceiptsViewProps> = ({ storeId }) => {
                     <Eye className="h-4 w-4 mr-2" />
                     Detail
                   </button>
-                  {(() => {
+                  {canRefund && (() => {
                     const removal = saleRemovalPolicy(storeDoc, sale);
                     if (removal.action === 'storno') {
                       return (

@@ -1,3 +1,4 @@
+import { requirePlan } from '@/lib/server/plan';
 import { z } from 'zod';
 import { FieldValue, type Timestamp } from 'firebase-admin/firestore';
 import { adminDb } from '@/lib/firebase-admin';
@@ -17,6 +18,7 @@ const Body = z.object({ key: z.string().trim().min(10).max(200) });
 export async function POST(request: Request) {
   try {
     const uid = await requireUser(request);
+    await requirePlan(uid);
     const { key } = await parseJson(request, Body);
     const isLinkCode = key.startsWith(LINK_CODE_PREFIX);
     if (!isLinkCode && !looksLikeKey(key)) {

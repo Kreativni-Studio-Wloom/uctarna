@@ -9,7 +9,12 @@ import { duplicateSaleData, duplicateStoreData } from '@/lib/storeDuplicate';
 import { db } from '@/lib/firebase';
 import { Store } from '@/types';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Plus, Store as StoreIcon, User, Trash2, Check, MoreHorizontal, Copy } from 'lucide-react';
+import { Plus, Store as StoreIcon, User, Trash2, Check, MoreHorizontal, Copy, UtensilsCrossed, ChevronRight, Shield, LogOut } from 'lucide-react';
+import Link from 'next/link';
+import { useHasOwnPlan } from '@/components/Billing';
+import { ROLE_LABELS, normalizePermissions, type EmployeePreset } from '@/lib/employees/permissions';
+import type { EmployeeMembership } from '@/lib/employees/types';
+import { leaveStoreRequest } from '@/lib/employees/client';
 import { DashboardSkeleton } from '@/components/ui/Skeleton';
 import { StoreCard } from './StoreCard';
 import { AddStoreModal } from './AddStoreModal';
@@ -25,9 +30,12 @@ const FirstStore = dynamic(() => import('@/components/onboarding/FirstStore').th
 
 export const Dashboard: React.FC = () => {
   const { user, profileReady, emailVerified } = useAuth();
+  const hasOwnPlan = useHasOwnPlan();
   const router = useRouter();
   const [stores, setStores] = useState<Store[]>([]);
+  const [sharedStores, setSharedStores] = useState<EmployeeMembership[]>([]);
   const [loading, setLoading] = useState(true);
+  const [leavingKey, setLeavingKey] = useState<string | null>(null);
   const [showAddStore, setShowAddStore] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [switchEmail, setSwitchEmail] = useState<string | null>(null);
@@ -53,6 +61,11 @@ export const Dashboard: React.FC = () => {
 
   useEffect(() => {
     if (!user || !user.uid) return;
+    if (!hasOwnPlan) {
+      setStores([]);
+      setLoading(false);
+      return;
+    }
 
     const storesQuery = query(
       collection(db, 'users', user.uid, 'stores'),
@@ -89,7 +102,52 @@ export const Dashboard: React.FC = () => {
     });
 
     return unsubscribe;
-  }, [user]);
+  }, [user, hasOwnPlan]);
+
+  // Sdílené prodejny (zaměstnanecký přístup)
+  useEffect(() => {
+    if (!user?.uid) return;
+    const ref = collection(db, 'users', user.uid, 'storeMemberships');
+    return onSnapshot(
+      ref,
+      (snapshot) => {
+        const list: EmployeeMembership[] = [];
+        snapshot.forEach((d) => {
+          const v = d.data();
+          if (v.status !== 'active') return;
+          list.push({
+            id: d.id,
+            ownerUid: String(v.ownerUid ?? ''),
+            storeId: String(v.storeId ?? ''),
+            storeName: String(v.storeName ?? 'Prodejna'),
+            storeType: v.storeType === 'bistro' ? 'bistro' : 'prodejna',
+            ownerEmail: String(v.ownerEmail ?? ''),
+            ownerName: typeof v.ownerName === 'string' ? v.ownerName : null,
+            preset: (typeof v.preset === 'string' ? v.preset : 'custom') as EmployeePreset,
+            permissions: normalizePermissions(v.permissions),
+            status: 'active',
+            acceptedAt: v.acceptedAt?.toDate ? v.acceptedAt.toDate().toISOString() : null,
+            updatedAt: v.updatedAt?.toDate ? v.updatedAt.toDate().toISOString() : null,
+          });
+        });
+        list.sort((a, b) => a.storeName.localeCompare(b.storeName, 'cs'));
+        setSharedStores(list);
+      },
+      () => setSharedStores([])
+    );
+  }, [user?.uid]);
+
+  const handleLeaveSharedStore = async (m: EmployeeMembership) => {
+    if (!window.confirm(`Opravdu chcete opustit prodejnu „${m.storeName}“?`)) return;
+    setLeavingKey(m.id);
+    try {
+      await leaveStoreRequest(m.ownerUid, m.storeId);
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Nepodařilo se opustit prodejnu.');
+    } finally {
+      setLeavingKey(null);
+    }
+  };
 
   // Zavřít user menu po kliknutí mimo
   useEffect(() => {
@@ -336,7 +394,9 @@ export const Dashboard: React.FC = () => {
   }
 
   const showFirstStore =
-    openingFirst || (stores.length === 0 && profileReady && !!user && !hasSeenOnboarding(user));
+    hasOwnPlan &&
+    sharedStores.length === 0 &&
+    (openingFirst || (stores.length === 0 && profileReady && !!user && !hasSeenOnboarding(user)));
 
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-gradient-to-br dark:from-gray-900 dark:to-gray-800">
@@ -375,7 +435,63 @@ export const Dashboard: React.FC = () => {
       </header>
 
       {/* Main Content */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-8">
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-8 space-y-10">
+        {sharedStores.length > 0 && (
+          <section aria-labelledby="shared-stores-heading">
+            <div className="mb-4">
+              <h2 id="shared-stores-heading" className="text-2xl sm:text-3xl font-bold text-gray-900 dark:text-white">
+                Sdílené prodejny
+              </h2>
+              <p className="text-gray-500 dark:text-gray-400 mt-1 text-sm">
+                Prodejny, kam vás pozval majitel
+              </p>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {sharedStores.map((m) => {
+                const Icon = m.storeType === 'bistro' ? UtensilsCrossed : StoreIcon;
+                return (
+                  <div key={m.id} className="group relative">
+                    <Link
+                      href={`/store/${m.storeId}?owner=${encodeURIComponent(m.ownerUid)}`}
+                      className="flex items-center gap-4 p-5 bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm hover:shadow-md hover:border-gray-300 dark:hover:border-gray-600 transition-all duration-150"
+                    >
+                      <div className="w-12 h-12 shrink-0 rounded-lg bg-brand-600 flex items-center justify-center">
+                        <Icon className="h-6 w-6 text-white" aria-hidden="true" />
+                      </div>
+                      <div className="flex-1 min-w-0 pr-8">
+                        <h3 className="text-lg font-semibold text-gray-900 dark:text-white truncate">
+                          {m.storeName}
+                        </h3>
+                        <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-brand-50 text-brand-700 dark:bg-brand-900/30 dark:text-brand-300">
+                            <Shield className="h-3 w-3" />
+                            {ROLE_LABELS[m.preset]}
+                          </span>
+                          <span className="text-xs text-gray-500 dark:text-gray-400 truncate">
+                            {m.ownerName || m.ownerEmail}
+                          </span>
+                        </div>
+                      </div>
+                      <ChevronRight className="h-5 w-5 shrink-0 text-gray-300 dark:text-gray-600 group-hover:text-gray-500 dark:group-hover:text-gray-400 transition-all mr-6" aria-hidden="true" />
+                    </Link>
+                    <button
+                      type="button"
+                      disabled={leavingKey === m.id}
+                      onClick={() => void handleLeaveSharedStore(m)}
+                      title="Opustit prodejnu"
+                      aria-label={`Opustit prodejnu ${m.storeName}`}
+                      className="absolute top-1/2 -translate-y-1/2 right-3 w-8 h-8 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors flex items-center justify-center disabled:opacity-50"
+                    >
+                      <LogOut className="h-4 w-4" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {(hasOwnPlan || stores.length > 0) && (
         <div className="mb-8">
           {!showFirstStore && (
           <div className="flex justify-between items-end mb-6 gap-3">
@@ -478,10 +594,11 @@ export const Dashboard: React.FC = () => {
             </div>
           )}
         </div>
+        )}
       </main>
 
       <LegalFooter className="px-4 pb-8 pt-2" />
-      <TermsGate />
+      <TermsGate disabled={!hasOwnPlan && sharedStores.length > 0 && stores.length === 0} />
       {switchEmail !== null && (
         <div role="dialog" aria-label="Přepnout účet" className="fixed inset-0 z-50 overflow-y-auto bg-black/60 p-4">
           <div className="mx-auto max-w-md py-6">

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { HttpError, ID_RE } from '@/lib/eet/db';
 import { authenticate } from '@/lib/eet/http';
+import { assertStorePermission, resolveStoreAccess } from '@/lib/employees/server';
 import { recordPendingPayment, recordSumUpPayment } from '@/lib/sumupRecord';
 
 // Uložení prodeje po návratu ze SumUp. Data platby se berou:
@@ -49,7 +50,23 @@ export async function POST(request: NextRequest) {
     }
 
     const authUid = await signedInUid(request);
-    if (authUid !== userId) {
+    let effectiveAuthUid: string | null = null;
+    if (authUid) {
+      if (authUid === userId) {
+        await resolveStoreAccess(authUid, storeId, userId, { ownerOnly: true });
+        effectiveAuthUid = userId;
+      } else {
+        const access = await resolveStoreAccess(authUid, storeId, userId, { requireAll: ['posSell'] });
+        const discountAmount = body.discountAmount || body['discount_amount'] || 0;
+        const discount = body.discount || body['discount_info'] || null;
+        if ((typeof discountAmount === 'number' && discountAmount > 0) || discount != null) {
+          assertStorePermission(access, 'posDiscount', 'Nemáte oprávnění poskytovat slevy.');
+        }
+        effectiveAuthUid = access.ownerUid;
+      }
+    }
+
+    if (!effectiveAuthUid) {
       const result = await recordPendingPayment(userId, storeId, documentId, typeof txCode === 'string' ? txCode : null);
       if (!result) throw new HttpError(401, 'auth_required', 'Uložení platby vyžaduje přihlášení');
       return NextResponse.json(result);
@@ -77,7 +94,7 @@ export async function POST(request: NextRequest) {
       customerName: body.customerName || body['customer_name'] || null,
       appTipAmount: typeof tipAmountRaw === 'number' && tipAmountRaw > 0 ? tipAmountRaw : 0,
       loyalty: body.loyalty,
-      authUid,
+      authUid: effectiveAuthUid,
     });
     return NextResponse.json(result);
   } catch (error) {

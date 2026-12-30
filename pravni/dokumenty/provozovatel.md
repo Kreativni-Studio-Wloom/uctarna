@@ -1,6 +1,6 @@
 # Provozovatel a kontakt
 
-**Aktualizováno:** 20. 11. 2026 · **Verze:** 1.0
+**Aktualizováno:** 30. 12. 2026 · **Verze:** 1.1
 
 Pokladní aplikaci **Účtárna** ([uctarna.eu](https://uctarna.eu)) provozuje:
 
@@ -9,7 +9,7 @@ Pokladní aplikaci **Účtárna** ([uctarna.eu](https://uctarna.eu)) provozuje:
 - **Sídlo:** Tyršova 843, 357 35 Chodov
 - **E-mail:** [info@uctarna.eu](mailto:info@uctarna.eu)
 
-Služba je určena výhradně podnikatelům a je v současnosti bezplatná.
+Služba je určena výhradně podnikatelům a je poskytována formou placeného předplatného po 14denním zkušebním období zdarma s platební kartou (249 Kč/měsíc nebo 2 490 Kč/rok, provozovatel není plátcem DPH). Podrobnosti najdete v [Podmínkách užívání služby](/podminky).
 
 ## Právní dokumenty
 

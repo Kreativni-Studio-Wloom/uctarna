@@ -4,19 +4,20 @@ import React, { createContext, useContext, useEffect, useRef, useState } from 'r
 import { motion, useReducedMotion } from 'framer-motion';
 import { profitProtectionRequest } from '@/lib/profit-protection-client';
 import { auth } from '@/lib/firebase';
+import { useStoreOwnerUid } from '@/contexts/StoreContext';
 
 // Poslední známé „skrývat zisk“ pro toto zařízení – přehled ho ukáže hned, server ho ověří na pozadí
 // (dotaz na serverovou funkci trvá i několik sekund). PIN se vždy ověřuje jen na serveru.
-const cacheKey = (storeId: string) => `uctarna_hide_profit_${auth.currentUser?.uid ?? ''}_${storeId}`;
-function readCachedHideProfit(storeId: string): boolean | null {
+const cacheKey = (storeId: string, ownerUid?: string) => `uctarna_hide_profit_${ownerUid ?? auth.currentUser?.uid ?? ''}_${storeId}`;
+function readCachedHideProfit(storeId: string, ownerUid?: string): boolean | null {
   if (typeof window === 'undefined' || !auth.currentUser) return null;
   try {
-    const v = localStorage.getItem(cacheKey(storeId));
+    const v = localStorage.getItem(cacheKey(storeId, ownerUid));
     return v === '1' ? true : v === '0' ? false : null;
   } catch { return null; }
 }
-export function writeCachedHideProfit(storeId: string, hide: boolean) {
-  try { if (auth.currentUser) localStorage.setItem(cacheKey(storeId), hide ? '1' : '0'); } catch { /* bez cache */ }
+export function writeCachedHideProfit(storeId: string, hide: boolean, ownerUid?: string) {
+  try { if (auth.currentUser) localStorage.setItem(cacheKey(storeId, ownerUid), hide ? '1' : '0'); } catch { /* bez cache */ }
 }
 
 // hideProfit: null = nastavení se ještě načítá (nezobrazí se ani zisk, ani blur).
@@ -24,12 +25,13 @@ const Privacy = createContext<{ revealed: boolean; hideProfit: boolean | null; b
   { revealed: false, hideProfit: true, busy: false, reveal: () => {}, hide: () => {} });
 
 export function ProfitPrivacy({ children, storeId }: { children: React.ReactNode; storeId: string }) {
-  return <ProfitPrivacyState key={storeId} storeId={storeId}>{children}</ProfitPrivacyState>;
+  const ownerUid = useStoreOwnerUid();
+  return <ProfitPrivacyState key={`${ownerUid ?? ''}_${storeId}`} storeId={storeId} ownerUid={ownerUid}>{children}</ProfitPrivacyState>;
 }
 
-function ProfitPrivacyState({ children, storeId }: { children: React.ReactNode; storeId: string }) {
+function ProfitPrivacyState({ children, storeId, ownerUid }: { children: React.ReactNode; storeId: string; ownerUid?: string }) {
   const [revealed, setRevealed] = useState(false);
-  const [hideProfit, setHideProfit] = useState<boolean | null>(() => readCachedHideProfit(storeId));
+  const [hideProfit, setHideProfit] = useState<boolean | null>(() => readCachedHideProfit(storeId, ownerUid));
   const [busy, setBusy] = useState(false);
   const [needsPin, setNeedsPin] = useState(false);
   const [pin, setPin] = useState('');
@@ -54,18 +56,18 @@ function ProfitPrivacyState({ children, storeId }: { children: React.ReactNode; 
   // závislé na odezvě sítě.
   useEffect(() => {
     let active = true;
-    profitProtectionRequest(storeId).then(status => {
+    profitProtectionRequest(storeId, undefined, ownerUid).then(status => {
       if (!active) return;
       setProtectionEnabled(status.enabled === true);
       setHideProfit(status.hideProfit === true);
-      writeCachedHideProfit(storeId, status.hideProfit === true);
+      writeCachedHideProfit(storeId, status.hideProfit === true, ownerUid);
       setProtectionLoaded(true);
     }).catch(() => {
       // Bez ověřeného nastavení zůstává zisk skrytý (blur); kliknutí načtení zopakuje.
       if (active) setHideProfit(current => current ?? true);
     });
     return () => { active = false; };
-  }, [storeId]);
+  }, [storeId, ownerUid]);
 
   const reveal = async () => {
     if (busy) return;
@@ -76,12 +78,12 @@ function ProfitPrivacyState({ children, storeId }: { children: React.ReactNode; 
       let hidden = hideProfit !== false;
       let protectedByPin = protectionEnabled;
       if (!protectionLoaded) {
-        const status = await profitProtectionRequest(storeId);
+        const status = await profitProtectionRequest(storeId, undefined, ownerUid);
         if (!active.current || document.hidden) return;
         hidden = status.hideProfit === true;
         protectedByPin = status.enabled === true;
         setHideProfit(hidden);
-        writeCachedHideProfit(storeId, hidden);
+        writeCachedHideProfit(storeId, hidden, ownerUid);
         setProtectionEnabled(protectedByPin);
         setProtectionLoaded(true);
       }
@@ -106,7 +108,7 @@ function ProfitPrivacyState({ children, storeId }: { children: React.ReactNode; 
     setBusy(true);
     setError('');
     try {
-      await profitProtectionRequest(storeId, { action: 'verify', pin });
+      await profitProtectionRequest(storeId, { action: 'verify', pin }, ownerUid);
       if (active.current && dialog.current?.open) {
         setRevealed(true);
         dialog.current.close();

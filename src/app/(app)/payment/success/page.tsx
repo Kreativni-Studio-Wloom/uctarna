@@ -1,12 +1,13 @@
 'use client';
 
+import { isQuickSaleProductId } from '@/lib/quickSaleId';
 import React, { useEffect, useState, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
 import { CheckCircle, ArrowLeft, Receipt, Home } from 'lucide-react';
 import { SumUpCallbackParams } from '@/lib/sumup';
 import { doc, setDoc, serverTimestamp, deleteDoc } from 'firebase/firestore';
-import { db } from '@/lib/firebase';
+import { auth, db } from '@/lib/firebase';
 import { buildFallbackSale, saveEetFallbackSale } from '@/lib/sumupFallback';
 import { eetAuthHeaders } from '@/lib/eetClient';
 import { handOffToPos, shouldHandOffToPos } from '@/lib/browserReturn';
@@ -280,6 +281,7 @@ function PaymentSuccessContent() {
 
         try {
           for (const item of cartItems) {
+            if (isQuickSaleProductId(item.productId)) continue;
             const productRef = doc(db, 'users', userId, 'stores', storeId, 'products', item.productId);
             await setDoc(productRef, {
               updatedAt: serverTimestamp()
@@ -295,19 +297,29 @@ function PaymentSuccessContent() {
   };
 
   const handleBackToStore = () => {
-    // Navigace přímo do prodejny na záložku POS
+    // Navigace přímo do prodejny na záložku POS (včetně ?owner= u zaměstnanců)
+    const buildTarget = (sid: string, owner?: string | null) => {
+      const qs = new URLSearchParams({ view: 'pos' });
+      if (owner && owner !== auth.currentUser?.uid) qs.set('owner', owner);
+      return `/store/${sid}?${qs.toString()}`;
+    };
     const targetStoreId = storeIdState;
     if (targetStoreId) {
-      router.push(`/store/${targetStoreId}?view=pos`);
+      let owner: string | null = null;
+      try {
+        const raw = localStorage.getItem('uctarna_payment_data');
+        if (raw) owner = JSON.parse(raw)?.userId ?? null;
+      } catch {}
+      router.push(buildTarget(targetStoreId, owner));
       return;
     }
     // Fallback přes localStorage
     try {
       const paymentData = localStorage.getItem('uctarna_payment_data');
       if (paymentData) {
-        const { storeId } = JSON.parse(paymentData);
+        const { storeId, userId } = JSON.parse(paymentData);
         if (storeId) {
-          router.push(`/store/${storeId}?view=pos`);
+          router.push(buildTarget(storeId, userId));
           return;
         }
       }

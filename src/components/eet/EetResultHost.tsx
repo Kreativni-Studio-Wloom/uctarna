@@ -80,12 +80,12 @@ export const EetResultHost: React.FC<EetResultHostProps> = ({ uid, storeId, stor
 
   const retry = useCallback(async () => {
     try {
-      const r = await sendSaleToEet(storeId, source.saleId);
+      const r = await sendSaleToEet(storeId, source.saleId, uid);
       setSale((s) => ({ ...(s ?? {}), receiptNo: r.receiptNo ?? s?.receiptNo, eet: r.eet ?? s?.eet }));
     } catch (e) {
       setSale((s) => ({ ...(s ?? {}), eet: { ...(s?.eet ?? {}), status: s?.eet?.status ?? 'queued', message: (e as Error).message } }));
     }
-  }, [storeId, source.saleId]);
+  }, [storeId, source.saleId, uid]);
 
   if (!visible) return null;
   return (

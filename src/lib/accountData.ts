@@ -9,6 +9,7 @@ import {
 } from 'firebase-admin/firestore';
 import { TERMS_VERSION } from '@/lib/legal';
 import { eraseProgramsOf } from '@/lib/loyalty/server/erase';
+import { cleanupEmployeeDataForDeletedUser } from '@/lib/employees/server';
 
 /*
  * Export a smazání dat účtu (GDPR čl. 15, 17, 20; Podmínky čl. 3.5 a 13).
@@ -145,6 +146,7 @@ export async function deleteAccountData(db: Firestore, uid: string, reason: 'use
   await db.collection('accountRecovery').doc(uid).delete();
   await db.collection('emailVerifications').doc(uid).delete();
   await eraseProgramsOf(uid);
+  await cleanupEmployeeDataForDeletedUser(db, uid);
   await db.recursiveDelete(db.collection('users').doc(uid));
   await deleteUserChats(db, uid);
 

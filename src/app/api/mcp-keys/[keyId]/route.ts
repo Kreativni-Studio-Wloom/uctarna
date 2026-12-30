@@ -1,3 +1,4 @@
+import { requirePlan } from '@/lib/server/plan';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from '@/lib/firebase-admin';
 import { errorReply, reply, requireUser } from '@/lib/eet/http';
@@ -15,6 +16,7 @@ export const dynamic = 'force-dynamic';
 export async function DELETE(request: Request, { params }: { params: Promise<{ keyId: string }> }) {
   try {
     const uid = await requireUser(request);
+    await requirePlan(uid);
     const { keyId } = await params;
     if (!/^[a-f0-9]{64}$/.test(keyId)) throw new HttpError(404, 'key_not_found', 'Klíč neexistuje.');
     const target = new URL(request.url).searchParams.get('uid');

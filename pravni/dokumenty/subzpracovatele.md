@@ -1,6 +1,6 @@
 # Seznam subzpracovatelů
 
-**Příloha 2 Podmínek užívání služby Účtárna** · **Aktualizováno:** 20. 11. 2026 · **Verze:** 1.0 · [Archiv verzí](/pravni/archiv)
+**Příloha 2 Podmínek užívání služby Účtárna** · **Aktualizováno:** 30. 12. 2026 · **Verze:** 1.1 · [Archiv verzí](/pravni/archiv)
 
 Provozovatel Účtárny, Adam Grigar, IČO 23007966, e-mail [info@uctarna.eu](mailto:info@uctarna.eu), využívá při poskytování služby tyto další zpracovatele. O plánované změně informujeme uživatele e-mailem nejméně 30 dní předem (čl. 5 [Zpracovatelské smlouvy](/zpracovatelska-smlouva)).
 
@@ -13,3 +13,5 @@ Provozovatel Účtárny, Adam Grigar, IČO 23007966, e-mail [info@uctarna.eu](ma
 | Seznam.cz, a.s. | Praha, ČR | odesílání e-mailů (uzávěrky, servisní e-maily) | ČR | – |
 
 Nejsou subzpracovateli (údaje předáváte na svůj pokyn v rámci vlastních povinností a smluv): Finanční správa ČR (EET 2.0), SumUp (platby kartou), příjemci e-mailů, které odešlete.
+
+Platební brána pro předplatné samotné Účtárny: Stripe Payments Europe, Limited (Irsko) / Stripe, Inc. (USA) — zpracovává platby předplatného a fakturaci uživatele podle [Zásad ochrany osobních údajů](/ochrana-osobnich-udaju) a nezpracovává data vašich zákazníků z pokladny.

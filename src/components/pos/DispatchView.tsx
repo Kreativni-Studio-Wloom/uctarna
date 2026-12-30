@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
+import { useStoreOwnerUid } from '@/contexts/StoreContext';
 import { Sale } from '@/types';
 import { collection, query, where, onSnapshot, doc, updateDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
@@ -12,6 +13,7 @@ interface DispatchViewProps {
 
 export const DispatchView: React.FC<DispatchViewProps> = ({ storeId }) => {
 	const { user } = useAuth();
+	const ownerUid = useStoreOwnerUid();
 	const [orders, setOrders] = useState<Sale[]>([]);
 	const [loading, setLoading] = useState(true);
 	const [updatingId, setUpdatingId] = useState<string | null>(null);
@@ -19,9 +21,9 @@ export const DispatchView: React.FC<DispatchViewProps> = ({ storeId }) => {
 	const [sortOrder, setSortOrder] = useState<'oldest' | 'newest'>('oldest');
 
 	useEffect(() => {
-		if (!user || !storeId) return;
+		if (!user || !ownerUid || !storeId) return;
 
-		const salesRef = collection(db, 'users', user.uid, 'stores', storeId, 'sales');
+		const salesRef = collection(db, 'users', ownerUid, 'stores', storeId, 'sales');
 		const q = query(salesRef, where('served', '!=', true));
 
 		const unsubscribe = onSnapshot(q, (snapshot) => {
@@ -40,13 +42,13 @@ export const DispatchView: React.FC<DispatchViewProps> = ({ storeId }) => {
 		});
 
 		return unsubscribe;
-	}, [user, storeId]);
+	}, [user, ownerUid, storeId]);
 
 	const markPrepared = async (saleId: string) => {
-		if (!user) return;
+		if (!user || !ownerUid) return;
 		setUpdatingId(saleId);
 		try {
-			await updateDoc(doc(db, 'users', user.uid, 'stores', storeId, 'sales', saleId), {
+			await updateDoc(doc(db, 'users', ownerUid, 'stores', storeId, 'sales', saleId), {
 				prepared: true,
 				preparedAt: new Date(),
 			});
@@ -56,10 +58,10 @@ export const DispatchView: React.FC<DispatchViewProps> = ({ storeId }) => {
 	};
 
 	const markServed = async (saleId: string) => {
-		if (!user) return;
+		if (!user || !ownerUid) return;
 		setUpdatingId(saleId);
 		try {
-			await updateDoc(doc(db, 'users', user.uid, 'stores', storeId, 'sales', saleId), {
+			await updateDoc(doc(db, 'users', ownerUid, 'stores', storeId, 'sales', saleId), {
 				served: true,
 				servedAt: new Date(),
 			});
@@ -69,7 +71,7 @@ export const DispatchView: React.FC<DispatchViewProps> = ({ storeId }) => {
 	};
 
 	const markAllPrepared = async () => {
-		if (!user) return;
+		if (!user || !ownerUid) return;
 		const waitingOrders = orders.filter((o) => !o.prepared && !o.served);
 		if (waitingOrders.length === 0) return;
 
@@ -77,7 +79,7 @@ export const DispatchView: React.FC<DispatchViewProps> = ({ storeId }) => {
 		try {
 			await Promise.all(
 				waitingOrders.map((order) =>
-					updateDoc(doc(db, 'users', user.uid, 'stores', storeId, 'sales', order.id), {
+					updateDoc(doc(db, 'users', ownerUid, 'stores', storeId, 'sales', order.id), {
 						prepared: true,
 						preparedAt: new Date(),
 					})
@@ -89,7 +91,7 @@ export const DispatchView: React.FC<DispatchViewProps> = ({ storeId }) => {
 	};
 
 	const markAllServed = async () => {
-		if (!user) return;
+		if (!user || !ownerUid) return;
 		const queuedOrders = orders.filter((o) => !o.served);
 		if (queuedOrders.length === 0) return;
 
@@ -97,7 +99,7 @@ export const DispatchView: React.FC<DispatchViewProps> = ({ storeId }) => {
 		try {
 			await Promise.all(
 				queuedOrders.map((order) =>
-					updateDoc(doc(db, 'users', user.uid, 'stores', storeId, 'sales', order.id), {
+					updateDoc(doc(db, 'users', ownerUid, 'stores', storeId, 'sales', order.id), {
 						prepared: true,
 						preparedAt: (order as any).preparedAt || new Date(),
 						served: true,

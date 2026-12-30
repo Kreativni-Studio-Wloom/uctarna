@@ -1,21 +1,34 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import dynamic from 'next/dynamic';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
 import { VerifyEmail } from '@/components/auth/VerifyEmail';
 import { LoginRequiredModal } from '@/components/auth/LoginRequiredModal';
-import { StoreProvider } from '@/contexts/StoreContext';
+import { StoreProvider, ownerAccessFallback } from '@/contexts/StoreContext';
 import { TestModeBanner } from '@/components/pos/TestModeBanner';
 import { BrandColorProvider } from '@/components/BrandColorProvider';
-import { doc, onSnapshot } from 'firebase/firestore';
+import { collection, doc, getDocs, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { backfillSaleCosts } from '@/lib/migrateSaleCosts';
 import { Store } from '@/types';
 import { motion, AnimatePresence } from 'framer-motion';
 import Link from 'next/link';
-import { ArrowLeft, Store as StoreIcon, ShoppingCart, Receipt, BarChart3, Settings, UtensilsCrossed, Sparkles, BookOpen, WalletCards } from 'lucide-react';
+import {
+  ArrowLeft,
+  Store as StoreIcon,
+  ShoppingCart,
+  Receipt,
+  BarChart3,
+  Settings,
+  UtensilsCrossed,
+  Sparkles,
+  BookOpen,
+  WalletCards,
+  Shield,
+  ShieldAlert,
+} from 'lucide-react';
 import {
   StoreShellSkeleton,
   PosSkeleton,
@@ -30,6 +43,15 @@ import { rememberStorePreview } from '@/lib/storePreview';
 import { startTour } from '@/lib/onboarding';
 import { TourHost } from '@/components/onboarding/TourHost';
 import type { SettingsTabId } from '@/components/pos/SettingsView';
+import {
+  ROLE_LABELS,
+  canAccessStoreView,
+  defaultViewForAccess,
+  normalizePermissions,
+  type EmployeePreset,
+  type StoreViewId,
+} from '@/lib/employees/permissions';
+import type { StoreAccessInfo } from '@/lib/employees/types';
 
 const ReportsLoading = () => (
   <div className="space-y-6">
@@ -80,7 +102,7 @@ const LoyaltyAdmin = dynamic(
   { loading: () => <SettingsSkeleton /> }
 );
 
-type ViewType = 'pos' | 'receipts' | 'dispatch' | 'katalog' | 'aichat' | 'reports' | 'vernost' | 'settings';
+type ViewType = StoreViewId;
 const VIEWS: ViewType[] = ['pos', 'receipts', 'dispatch', 'katalog', 'aichat', 'reports', 'vernost', 'settings'];
 const isViewType = (v: unknown): v is ViewType => typeof v === 'string' && (VIEWS as string[]).includes(v);
 
@@ -111,6 +133,12 @@ export default function StorePage() {
   const searchParams = useSearchParams();
   const { user, loading: authLoading, verificationRequired } = useAuth();
   const storeId = params.id as string;
+  const queryOwner = searchParams.get('owner')?.trim() || null;
+
+  const [resolvedOwnerUid, setResolvedOwnerUid] = useState<string | null>(null);
+  const [ownerResolved, setOwnerResolved] = useState(false);
+  const [access, setAccess] = useState<StoreAccessInfo | null>(null);
+  const [accessError, setAccessError] = useState<string | null>(null);
 
   const [store, setStore] = useState<Store | null>(null);
   const [storeLoading, setStoreLoading] = useState(true);
@@ -121,12 +149,177 @@ export default function StorePage() {
 
   const [requestedTab, setRequestedTab] = useState<{ tab: SettingsTabId } | null>(null);
 
-  // Prodej (POS) se připojí až při první návštěvě a pak zůstane připojený (košík, odběry).
-  // Kdo otevře rovnou Doklady/Uzávěrky, nečeká na načítání produktů a košíku na pozadí.
+  // Určení vlastníka prodejny: ?owner= má přednost; jinak zkusíme vlastní prodejnu nebo membership zaměstnance.
+  useEffect(() => {
+    if (authLoading) return;
+    if (!user || !storeId) {
+      setResolvedOwnerUid(null);
+      setOwnerResolved(true);
+      return;
+    }
+    if (queryOwner) {
+      setResolvedOwnerUid(queryOwner);
+      setOwnerResolved(true);
+      return;
+    }
+    let active = true;
+    setOwnerResolved(false);
+    // Pokud existuje sdílené členství pro tento storeId a uživatel nemá vlastní prodejnu, přesměrujeme na majitele.
+    getDocs(query(collection(db, 'users', user.uid, 'storeMemberships'), where('storeId', '==', storeId)))
+      .then((snap) => {
+        if (!active) return;
+        const activeMem = snap.docs.find((d) => d.data().status === 'active');
+        if (activeMem && typeof activeMem.data().ownerUid === 'string') {
+          setResolvedOwnerUid(activeMem.data().ownerUid as string);
+        } else {
+          setResolvedOwnerUid(user.uid);
+        }
+        setOwnerResolved(true);
+      })
+      .catch(() => {
+        if (!active) return;
+        setResolvedOwnerUid(user.uid);
+        setOwnerResolved(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [user, authLoading, storeId, queryOwner]);
+
+  // Živý odběr oprávnění zaměstnance (okamžitě zachytí změnu oprávnění i odebrání přístupu!)
+  useEffect(() => {
+    if (authLoading || !ownerResolved || !user || !storeId || !resolvedOwnerUid) return;
+    setAccessError(null);
+
+    if (resolvedOwnerUid === user.uid) {
+      setAccess(ownerAccessFallback(user.uid, storeId));
+      return;
+    }
+
+    const memberRef = doc(db, 'users', resolvedOwnerUid, 'stores', storeId, 'members', user.uid);
+    const unsubscribe = onSnapshot(
+      memberRef,
+      (snap) => {
+        if (!snap.exists() || snap.data()?.status !== 'active') {
+          setAccess(null);
+          setAccessError('Váš přístup k této prodejně byl odebrán.');
+          setStoreLoading(false);
+          return;
+        }
+        const d = snap.data();
+        setAccess({
+          ownerUid: resolvedOwnerUid,
+          storeId,
+          isOwner: false,
+          role: (typeof d.preset === 'string' ? d.preset : 'custom') as EmployeePreset,
+          permissions: normalizePermissions(d.permissions),
+          memberEmail: typeof d.email === 'string' ? d.email : user.email,
+          memberNote: typeof d.note === 'string' ? d.note : null,
+        });
+        setAccessError(null);
+      },
+      () => {
+        setAccess(null);
+        setAccessError('K této prodejně nemáte oprávnění.');
+        setStoreLoading(false);
+      }
+    );
+    return unsubscribe;
+  }, [user, authLoading, ownerResolved, resolvedOwnerUid, storeId]);
+
+  // Odběr dokumentu prodejny
+  useEffect(() => {
+    if (authLoading || !ownerResolved) return;
+    if (!user || !storeId || !resolvedOwnerUid) {
+      setStoreLoading(false);
+      return;
+    }
+    if (resolvedOwnerUid !== user.uid && !access) {
+      return;
+    }
+
+    setStoreLoading(true);
+    const storeRef = doc(db, 'users', resolvedOwnerUid, 'stores', storeId);
+
+    const unsubscribe = onSnapshot(
+      storeRef,
+      (snapshot) => {
+        if (snapshot.exists() && snapshot.data()?.isActive !== false) {
+          const data = { id: snapshot.id, ...snapshot.data() } as Store;
+          setStore(data);
+          rememberStorePreview(snapshot.id, data);
+        } else if (resolvedOwnerUid === user.uid) {
+          router.push('/');
+        } else {
+          setStore(null);
+          setAccessError('Prodejna už neexistuje nebo byla odstraněna.');
+        }
+        setStoreLoading(false);
+      },
+      () => {
+        setStore(null);
+        setAccessError(
+          resolvedOwnerUid === user.uid
+            ? 'Přístup k prodejně vyžaduje aktivní předplatné.'
+            : 'Přístup k prodejně není momentálně dostupný (zkontrolujte předplatné majitele nebo svá oprávnění).'
+        );
+        setStoreLoading(false);
+      }
+    );
+
+    return unsubscribe;
+  }, [user, authLoading, ownerResolved, resolvedOwnerUid, storeId, access, router]);
+
+  // Povolené záložky podle role a oprávnění
+  const allowedViews = useMemo<ViewType[]>(() => {
+    if (!store || !access) return [];
+    const candidate: ViewType[] = [
+      'pos',
+      'receipts',
+      ...(store.type === 'bistro' ? (['dispatch'] as ViewType[]) : []),
+      'katalog',
+      'aichat',
+      'reports',
+      ...(store.loyalty || currentView === 'vernost' ? (['vernost'] as ViewType[]) : []),
+      'settings',
+    ];
+    return candidate.filter((v) =>
+      canAccessStoreView(v, {
+        isOwner: access.isOwner,
+        permissions: access.permissions,
+        storeType: store.type,
+        hasLoyalty: !!store.loyalty,
+      })
+    );
+  }, [store, access, currentView]);
+
+  // Pokud uživatel nemá oprávnění na aktuální pohled, automaticky přepneme na první povolený
+  useEffect(() => {
+    if (!store || !access) return;
+    const ok = canAccessStoreView(currentView, {
+      isOwner: access.isOwner,
+      permissions: access.permissions,
+      storeType: store.type,
+      hasLoyalty: !!store.loyalty,
+    });
+    if (!ok) {
+      const next = defaultViewForAccess({
+        isOwner: access.isOwner,
+        permissions: access.permissions,
+        storeType: store.type,
+        hasLoyalty: !!store.loyalty,
+      });
+      setCurrentView(next);
+    }
+  }, [store, access, currentView]);
+
+  // Prodej (POS) se připojí až při první návštěvě a jen pokud na něj má uživatel oprávnění.
+  const canUsePos = !!access && (access.isOwner || access.permissions.posSell);
   const [posMounted, setPosMounted] = useState(currentView === 'pos');
   useEffect(() => {
-    if (currentView === 'pos') setPosMounted(true);
-  }, [currentView]);
+    if (currentView === 'pos' && canUsePos) setPosMounted(true);
+    if (!canUsePos) setPosMounted(false);
+  }, [currentView, canUsePos]);
 
   // Aktuální pohled držet v URL – obnovení stránky nebo sdílený odkaz otevře stejnou záložku.
   const changeView = (view: ViewType) => {
@@ -139,65 +332,66 @@ export default function StorePage() {
     window.scrollTo({ top: 0 });
   };
 
+  // Historický backfill nákupních cen spouští jen majitel.
   useEffect(() => {
-    if (authLoading) return;
-
-    if (!user || !storeId) {
-      setStoreLoading(false);
-      return;
-    }
-
-    setStoreLoading(true);
-    const storeRef = doc(db, 'users', user.uid, 'stores', storeId);
-
-    const unsubscribe = onSnapshot(storeRef, (snapshot) => {
-      if (snapshot.exists()) {
-        const data = { id: snapshot.id, ...snapshot.data() } as Store;
-        setStore(data);
-        rememberStorePreview(snapshot.id, data);
-      } else {
-        router.push('/');
-      }
-      setStoreLoading(false);
-    });
-
-    return unsubscribe;
-  }, [user, authLoading, storeId, router]);
-
-  // Jednorázově zafixuj nákupní ceny u historických prodejů, aby změna nákupky
-  // v katalogu neovlivňovala zisk dříve prodaných produktů.
-  useEffect(() => {
-    if (!user || !storeId) return;
+    if (!user || !storeId || !access?.isOwner) return;
     void backfillSaleCosts(user.uid, storeId);
-  }, [user, storeId]);
+  }, [user, storeId, access?.isOwner]);
 
-  if (authLoading || (user && storeLoading)) {
+  if (authLoading || (user && (!ownerResolved || (storeLoading && !accessError)))) {
     return <StoreShellSkeleton storeId={storeId}>{viewSkeleton(currentView)}</StoreShellSkeleton>;
   }
 
   if (!user) {
-    const query = searchParams.toString();
-    const redirectPath = `/store/${storeId}${query ? `?${query}` : ''}`;
+    const queryStr = searchParams.toString();
+    const redirectPath = `/store/${storeId}${queryStr ? `?${queryStr}` : ''}`;
     return <LoginRequiredModal redirectPath={redirectPath} />;
   }
 
   if (verificationRequired) return <VerifyEmail key={user.uid} />;
 
-  if (!store) {
-    // Neexistující prodejna – přesměrování na dashboard už běží
+  if (accessError) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-900 p-4">
+        <div className="w-full max-w-md rounded-2xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 p-6 sm:p-8 text-center shadow-sm space-y-4">
+          <div className="w-12 h-12 rounded-full bg-red-100 dark:bg-red-900/30 flex items-center justify-center mx-auto">
+            <ShieldAlert className="h-6 w-6 text-red-600 dark:text-red-400" />
+          </div>
+          <h1 className="text-xl font-bold text-gray-900 dark:text-white">Přístup není dostupný</h1>
+          <p className="text-sm text-gray-600 dark:text-gray-300">{accessError}</p>
+          <Link
+            href="/"
+            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Zpět na přehled prodejen
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  if (!store || !access) {
     return <StoreShellSkeleton storeId={storeId}>{viewSkeleton(currentView)}</StoreShellSkeleton>;
   }
 
   const renderView = () => {
     return (
       <>
-        {currentView === 'receipts' && <ReceiptsView storeId={storeId} />}
-        {currentView === 'dispatch' && store.type === 'bistro' && <DispatchView storeId={storeId} />}
-        {currentView === 'katalog' && <CatalogView storeId={storeId} />}
-        {currentView === 'aichat' && <AICopilotView storeId={storeId} storeName={store.name} />}
-        {currentView === 'reports' && <ReportsView storeId={storeId} />}
-        {currentView === 'vernost' && <LoyaltyAdmin storeId={storeId} />}
-        {currentView === 'settings' && <SettingsView storeId={storeId} onOpenLoyalty={() => changeView('vernost')} requestedTab={requestedTab} onReplayTour={() => startTour(storeId)} />}
+        {currentView === 'receipts' && allowedViews.includes('receipts') && <ReceiptsView storeId={storeId} />}
+        {currentView === 'dispatch' && store.type === 'bistro' && allowedViews.includes('dispatch') && <DispatchView storeId={storeId} />}
+        {currentView === 'katalog' && allowedViews.includes('katalog') && <CatalogView storeId={storeId} />}
+        {currentView === 'aichat' && allowedViews.includes('aichat') && <AICopilotView storeId={storeId} storeName={store.name} />}
+        {currentView === 'reports' && allowedViews.includes('reports') && <ReportsView storeId={storeId} />}
+        {currentView === 'vernost' && allowedViews.includes('vernost') && <LoyaltyAdmin storeId={storeId} />}
+        {currentView === 'settings' && allowedViews.includes('settings') && (
+          <SettingsView
+            storeId={storeId}
+            onOpenLoyalty={access.isOwner || access.permissions.loyaltyManage ? () => changeView('vernost') : undefined}
+            requestedTab={requestedTab}
+            onReplayTour={access.isOwner ? () => startTour(storeId) : undefined}
+          />
+        )}
       </>
     );
   };
@@ -245,12 +439,12 @@ export default function StorePage() {
   };
 
   return (
-    <StoreProvider store={store}>
+    <StoreProvider store={store} access={access}>
       <BrandColorProvider store={store}>
       <div className="min-h-screen bg-gray-50 dark:bg-gradient-to-br dark:from-gray-900 dark:to-gray-800">
         <header className="sticky top-0 z-50 bg-white dark:bg-gray-800 shadow-sm border-b border-gray-200 dark:border-gray-700">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div className="flex items-center justify-between h-16">
+            <div className="flex items-center justify-between h-16 gap-3">
               <div className="flex items-center min-w-0">
                 <Link
                   href="/"
@@ -270,6 +464,12 @@ export default function StorePage() {
                   <p className="text-sm text-gray-500 dark:text-gray-400">{store.type === 'bistro' ? 'Bistro' : 'Prodejna'}</p>
                 </div>
               </div>
+              {!access.isOwner && (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-brand-50 text-brand-700 dark:bg-brand-900/30 dark:text-brand-300 shrink-0">
+                  <Shield className="h-3.5 w-3.5" aria-hidden="true" />
+                  {ROLE_LABELS[access.role]}
+                </span>
+              )}
             </div>
           </div>
         </header>
@@ -277,7 +477,7 @@ export default function StorePage() {
         <nav className="sticky top-16 z-40 bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <div className="w-full flex justify-between items-stretch" role="tablist" aria-label="Sekce prodejny">
-              {(['pos', 'receipts', ...(store.type === 'bistro' ? (['dispatch'] as ViewType[]) : []), 'katalog', 'aichat', 'reports', ...(store.loyalty || currentView === 'vernost' ? (['vernost'] as ViewType[]) : []), 'settings'] as ViewType[]).map((view) => (
+              {allowedViews.map((view) => (
                 <button
                   key={view}
                   role="tab"
@@ -303,7 +503,7 @@ export default function StorePage() {
 
         <main className={`max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 ${currentView === 'pos' ? 'pt-3 pb-6 md:pt-4' : 'py-8'}`}>
           {/* Prodej zůstává připojený i na jiných záložkách – košík a rozpracovaný nákup se neztratí. */}
-          {posMounted && (
+          {posMounted && canUsePos && (
             <div className={currentView === 'pos' ? undefined : 'hidden'} aria-hidden={currentView !== 'pos'}>
               <POSSystem storeId={storeId} storeName={store.name} />
             </div>
@@ -323,19 +523,20 @@ export default function StorePage() {
           </AnimatePresence>
         </main>
 
-        <TourHost
-          store={store}
-          onNavigate={(view, tab) => {
-            if (view !== currentView) changeView(view);
-            setRequestedTab(tab ? { tab } : null);
-            if (!tab) {
-              // Po průvodci nenechat v adrese záložku nastavení, kterou si uživatel nevybral.
-              const url = new URL(window.location.href);
-              url.searchParams.delete('tab');
-              window.history.replaceState(window.history.state, '', url.toString());
-            }
-          }}
-        />
+        {access.isOwner && (
+          <TourHost
+            store={store}
+            onNavigate={(view, tab) => {
+              if (view !== currentView) changeView(view);
+              setRequestedTab(tab ? { tab } : null);
+              if (!tab) {
+                const url = new URL(window.location.href);
+                url.searchParams.delete('tab');
+                window.history.replaceState(window.history.state, '', url.toString());
+              }
+            }}
+          />
+        )}
       </div>
       </BrandColorProvider>
     </StoreProvider>

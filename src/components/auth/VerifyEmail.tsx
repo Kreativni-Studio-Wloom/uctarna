@@ -77,12 +77,18 @@ export function VerifyEmail({ onVerified, onClose }: { onVerified?: () => void; 
       }}
       className="uc-panel space-y-4"
     >
+      {!onClose && <span className="uc-step-pill">Krok 2 z 2 · Ověření e-mailu</span>}
       <MailCheck size={36} color="#5a189a" aria-hidden />
       <h1 id="verify-email-title">Potvrďte e-mail</h1>
       <p>
         Zadejte šestimístný kód pro <strong>{firebaseUser?.email}</strong>. Platí 30 minut. Pokud zprávu nevidíte,
         zkontrolujte i spam.
       </p>
+      {!onClose && (
+        <p className="uc-verify-next">
+          Po potvrzení e-mailu dokončíte aktivaci 14denního zkušebního období zdarma a otevřete svou první prodejnu.
+        </p>
+      )}
       <div>
         <label htmlFor="verify-email-code">Kód z e-mailu</label>
         <input

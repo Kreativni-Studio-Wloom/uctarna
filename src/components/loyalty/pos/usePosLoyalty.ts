@@ -26,8 +26,8 @@ const storeKey = (storeId: string) => `uctarna_vernost_${storeId}`;
 const EMPTY_CART_MS = 5 * 60_000;
 const AFTER_EMPTIED_MS = 45_000;
 
-export function usePosLoyalty(p: { storeId: string; link: Store['loyalty']; cart: CartItem[]; products: Product[]; discount: { type: 'percentage' | 'amount'; value: number } | null; ready: boolean }) {
-  const { storeId, link, cart, products, discount, ready } = p;
+export function usePosLoyalty(p: { storeId: string; ownerUid?: string; link: Store['loyalty']; cart: CartItem[]; products: Product[]; discount: { type: 'percentage' | 'amount'; value: number } | null; ready: boolean }) {
+  const { storeId, ownerUid, link, cart, products, discount, ready } = p;
   const on = !!link?.enabled;
   const [mod, setMod] = useState<Module | null>(null);
   const [customer, setCustomer] = useState<Customer | null>(null);
@@ -46,19 +46,19 @@ export function usePosLoyalty(p: { storeId: string; link: Store['loyalty']; cart
   const load = useCallback(() => import('./module').then((m) => { setMod(m); return m; }), []);
   const call = useCallback(<T,>(action: string, args: Record<string, unknown> = {}) => {
     session.current ||= posSession();
-    return posCall<T>(storeId, action, { session: session.current, ...args });
-  }, [storeId]);
+    return posCall<T>(storeId, action, { session: session.current, ...args }, ownerUid);
+  }, [storeId, ownerUid]);
 
   // Modul i fronta se řeší až v nečinnosti, start pokladny nezdrží.
   useEffect(() => {
     if (!on || !ready) return;
     const idle = window.requestIdleCallback ?? ((f: () => void) => window.setTimeout(f, 1500));
     let live = true;
-    const run = () => { if (live) void load().then((m) => m.flushQueue(storeId)).catch(() => undefined); };
+    const run = () => { if (live) void load().then((m) => m.flushQueue(storeId, ownerUid)).catch(() => undefined); };
     idle(run);
     window.addEventListener('online', run);
     return () => { live = false; window.removeEventListener('online', run); };
-  }, [on, ready, storeId, load]);
+  }, [on, ready, storeId, ownerUid, load]);
 
   const put = useCallback((c: Customer | null, keep?: { rewardIds: string[]; removed: Removed[] }) => {
     const old = current.current?.card;

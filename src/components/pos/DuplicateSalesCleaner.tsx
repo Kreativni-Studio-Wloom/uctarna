@@ -7,7 +7,7 @@ import { Copy, AlertTriangle, Check, Trash2, Search, ClipboardCopy } from 'lucid
 import { db } from '@/lib/firebase';
 import { collection, getDocs, doc, writeBatch, serverTimestamp } from 'firebase/firestore';
 import { reverseSale } from '@/components/loyalty/pos/api';
-import { useStore } from '@/contexts/StoreContext';
+import { useStore, useStoreOwnerUid } from '@/contexts/StoreContext';
 import { canDeleteSale } from '@/lib/eetUi';
 
 interface DuplicateSalesCleanerProps {
@@ -83,6 +83,7 @@ function pickKeeper(records: SaleRecord[]): SaleRecord {
 
 export const DuplicateSalesCleaner: React.FC<DuplicateSalesCleanerProps> = ({ storeId }) => {
   const { user } = useAuth();
+  const ownerUid = useStoreOwnerUid();
   const storeDoc = useStore();
   const [scanning, setScanning] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -127,7 +128,7 @@ export const DuplicateSalesCleaner: React.FC<DuplicateSalesCleanerProps> = ({ st
   };
 
   const handleScan = async () => {
-    if (!user) return;
+    if (!user || !ownerUid) return;
     setScanning(true);
     setError(null);
     setDoneMessage(null);
@@ -135,7 +136,7 @@ export const DuplicateSalesCleaner: React.FC<DuplicateSalesCleanerProps> = ({ st
     setGroups([]);
 
     try {
-      const snapshot = await getDocs(collection(db, 'users', user.uid, 'stores', storeId, 'sales'));
+      const snapshot = await getDocs(collection(db, 'users', ownerUid, 'stores', storeId, 'sales'));
 
       const records: SaleRecord[] = snapshot.docs.map((d) => {
         const data = d.data() as Record<string, unknown>;
@@ -251,7 +252,7 @@ export const DuplicateSalesCleaner: React.FC<DuplicateSalesCleanerProps> = ({ st
   };
 
   const handleDelete = async () => {
-    if (!user || totalToRemove === 0) return;
+    if (!user || !ownerUid || totalToRemove === 0) return;
     const confirmed = window.confirm(
       `Opravdu smazat ${totalToRemove} duplicitních dokladů? Z každé skupiny zůstane jeden. Tuto akci nelze vrátit zpět.`
     );
@@ -265,10 +266,10 @@ export const DuplicateSalesCleaner: React.FC<DuplicateSalesCleanerProps> = ({ st
         for (const rec of group.remove) {
           if (!canDeleteSale(storeDoc, rec)) continue;
           const batch = writeBatch(db);
-          batch.delete(doc(db, 'users', user.uid, 'stores', storeId, 'sales', rec.id));
-          if (rec.loyalty) batch.set(doc(db, 'users', user.uid, 'stores', storeId, 'state', 'loyalty', 'loyaltyOutbox', rec.id), { op: 'reverse', saleId: rec.id, reason: 'Duplicitní doklad smazán', at: serverTimestamp() });
+          batch.delete(doc(db, 'users', ownerUid, 'stores', storeId, 'sales', rec.id));
+          if (rec.loyalty) batch.set(doc(db, 'users', ownerUid, 'stores', storeId, 'state', 'loyalty', 'loyaltyOutbox', rec.id), { op: 'reverse', saleId: rec.id, reason: 'Duplicitní doklad smazán', at: serverTimestamp() });
           await batch.commit();
-          if (rec.loyalty) void reverseSale(storeId, rec.id, 'Duplicitní doklad smazán');
+          if (rec.loyalty) void reverseSale(storeId, rec.id, 'Duplicitní doklad smazán', ownerUid);
           removed += 1;
         }
       }

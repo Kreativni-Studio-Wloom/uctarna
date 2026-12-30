@@ -1,5 +1,6 @@
 'use client';
 
+import { useStoreOwnerUid as useReportOwner, useStorePermission as useGrantedPermission } from '@/contexts/StoreContext';
 import React, { useState, useEffect, useMemo } from 'react';
 import { authHeaders } from '@/lib/authHeaders';
 import { useAuth } from '@/contexts/AuthContext';
@@ -20,6 +21,7 @@ import { filterSales, isTestSale, summarizeTestSales, testSalesUiEnabled } from 
 import { isEetEnabled } from '@/lib/eet/flags';
 import { pluralDoklad, pluralPolozka, summarizeEetReport } from '@/lib/eetUi';
 import { ReportsBodySkeleton } from '@/components/ui/Skeleton';
+import { isQuickSaleItem } from './quickSale';
 
 // Rozšířený User interface s prodejnami
 interface ExtendedUser {
@@ -103,6 +105,8 @@ const periodInputClassName =
   'px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm';
 
 export const ReportsView: React.FC<ReportsViewProps> = ({ storeId }) => {
+  const granted = useGrantedPermission('reportsClose');
+  const canSeeProfit = useGrantedPermission('reportsProfit');
   const { user, firebaseUser } = useAuth();
   const storeDoc = useStore();
   const [sales, setSales] = useState<Sale[]>([]);
@@ -139,7 +143,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ storeId }) => {
   );
   const isCustomRangeInvalid = customRangeStart.getTime() > customRangeEnd.getTime();
 
-  const uid = user?.uid;
+  const uid = useReportOwner();
   const storeKey = JSON.stringify([uid, storeId, retry]);
   const range = useMemo(() => {
     if (selectedPeriod === 'day') return [startOfDay(selectedDate), endOfDay(selectedDate)];
@@ -371,8 +375,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ storeId }) => {
       Array.from(
         reportData.sales.reduce((acc, sale) => {
           sale.items?.forEach((item) => {
-            const key = item.productId || item.productName;
-            const product = productMap.get(item.productId);
+            const quick = isQuickSaleItem(item);
+            const key = quick
+              ? `quick-sale:${item.productName.trim().toLowerCase()}`
+              : item.productId || item.productName;
+            const product = quick ? undefined : productMap.get(item.productId);
             const unitCost = typeof item.cost === 'number' ? item.cost : product?.cost || 0;
             const revenue = item.price * item.quantity;
             const costs = unitCost * item.quantity;
@@ -381,6 +388,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ storeId }) => {
 
             const existing = acc.get(key);
             if (existing) {
+              if (existing.unitPrice !== item.price) existing.unitPrice = null;
               existing.quantity += item.quantity;
               existing.revenue += revenue;
               existing.costs += costs;
@@ -402,7 +410,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ storeId }) => {
         }, new Map<string, {
           name: string;
           quantity: number;
-          unitPrice: number;
+          unitPrice: number | null;
           revenue: number;
           costs: number;
           profit: number;
@@ -471,7 +479,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ storeId }) => {
   };
 
   const generatePDFReport = async (customActionName?: string) => {
-    if (!reportReady) return;
+    if (!granted || !reportReady) return;
     if (!user || !firebaseUser) {
       alert('Pro generování uzávěrky musíte být přihlášeni');
       return;
@@ -534,7 +542,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ storeId }) => {
           'Content-Type': 'application/json',
           ...(await authHeaders()),
         },
-        body: JSON.stringify({ report: reportData, actionName: customActionName }),
+        body: JSON.stringify({ report: reportData, actionName: customActionName, ownerUid: uid, storeId }),
       });
 
       if (!response.ok) {
@@ -609,7 +617,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ storeId }) => {
                 generatePDFReport();
               }
             }}
-            disabled={!reportReady || generatingPDF || reportData.sales.length === 0}
+            disabled={!granted || !reportReady || generatingPDF || reportData.sales.length === 0}
             className="bg-green-600 text-white px-4 py-2 rounded-lg font-medium hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200 flex items-center"
           >
             {generatingPDF ? (
@@ -817,6 +825,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ storeId }) => {
         </motion.div>
 
         {/* zisk */}
+        {canSeeProfit && (
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
@@ -837,6 +846,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ storeId }) => {
             </div>
           </div>
         </motion.div>
+        )}
 
         {/* hotovost */}
         <motion.div
@@ -1147,8 +1157,12 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ storeId }) => {
                     <th className="text-right py-3 px-2 font-semibold text-gray-600 dark:text-gray-300">Počet ks</th>
                     <th className="hidden sm:table-cell text-right py-3 px-2 font-semibold text-gray-600 dark:text-gray-300">Cena / ks</th>
                     <th className="text-right py-3 px-2 font-semibold text-gray-600 dark:text-gray-300">Tržba celkem</th>
-                    <th className="text-right py-3 px-2 font-semibold text-gray-600 dark:text-gray-300">Náklady</th>
-                    <th className="text-right py-3 px-2 font-semibold text-gray-600 dark:text-gray-300">Zisk</th>
+                    {canSeeProfit && (
+                      <>
+                        <th className="text-right py-3 px-2 font-semibold text-gray-600 dark:text-gray-300">Náklady</th>
+                        <th className="text-right py-3 px-2 font-semibold text-gray-600 dark:text-gray-300">Zisk</th>
+                      </>
+                    )}
                   </tr>
                 </thead>
                 <tbody>
@@ -1156,10 +1170,16 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ storeId }) => {
                     <tr key={key} className="border-b border-gray-100 dark:border-gray-700/70">
                       <td className="py-3 px-2 font-medium text-gray-900 dark:text-white">{item.name}</td>
                       <td className="py-3 px-2 text-right whitespace-nowrap tabular-nums text-gray-700 dark:text-gray-300">{item.quantity}</td>
-                      <td className="hidden sm:table-cell py-3 px-2 text-right whitespace-nowrap tabular-nums text-gray-700 dark:text-gray-300">{item.unitPrice.toLocaleString('cs-CZ')} Kč</td>
+                      <td className="hidden sm:table-cell py-3 px-2 text-right whitespace-nowrap tabular-nums text-gray-700 dark:text-gray-300">
+                        {item.unitPrice === null ? 'různá' : `${item.unitPrice.toLocaleString('cs-CZ')} Kč`}
+                      </td>
                       <td className="py-3 px-2 text-right whitespace-nowrap tabular-nums font-medium text-gray-900 dark:text-white">{item.revenue.toLocaleString('cs-CZ')} Kč</td>
-                      <td className="py-3 px-2 text-right whitespace-nowrap tabular-nums text-gray-700 dark:text-gray-300"><PrivateAmount value={item.costs} label="náklady" /></td>
-                      <td className="py-3 px-2 text-right whitespace-nowrap tabular-nums font-semibold text-emerald-600 dark:text-emerald-400"><PrivateProfit value={item.profit} /></td>
+                      {canSeeProfit && (
+                        <>
+                          <td className="py-3 px-2 text-right whitespace-nowrap tabular-nums text-gray-700 dark:text-gray-300"><PrivateAmount value={item.costs} label="náklady" /></td>
+                          <td className="py-3 px-2 text-right whitespace-nowrap tabular-nums font-semibold text-emerald-600 dark:text-emerald-400"><PrivateProfit value={item.profit} /></td>
+                        </>
+                      )}
                     </tr>
                   ))}
                 </tbody>
@@ -1173,12 +1193,16 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ storeId }) => {
                     <td className="py-3 px-2 text-right whitespace-nowrap tabular-nums font-semibold text-gray-900 dark:text-white">
                       {soldProductsSummary.reduce((sum, [, item]) => sum + item.revenue, 0).toLocaleString('cs-CZ')} Kč
                     </td>
-                    <td className="py-3 px-2 text-right whitespace-nowrap tabular-nums font-semibold text-gray-900 dark:text-white">
-                      <PrivateAmount value={soldProductsSummary.reduce((sum, [, item]) => sum + item.costs, 0)} label="náklady" />
-                    </td>
-                    <td className="py-3 px-2 text-right whitespace-nowrap tabular-nums font-semibold text-emerald-600 dark:text-emerald-400">
-                      <PrivateProfit value={soldProductsSummary.reduce((sum, [, item]) => sum + item.profit, 0)} />
-                    </td>
+                    {canSeeProfit && (
+                      <>
+                        <td className="py-3 px-2 text-right whitespace-nowrap tabular-nums font-semibold text-gray-900 dark:text-white">
+                          <PrivateAmount value={soldProductsSummary.reduce((sum, [, item]) => sum + item.costs, 0)} label="náklady" />
+                        </td>
+                        <td className="py-3 px-2 text-right whitespace-nowrap tabular-nums font-semibold text-emerald-600 dark:text-emerald-400">
+                          <PrivateProfit value={soldProductsSummary.reduce((sum, [, item]) => sum + item.profit, 0)} />
+                        </td>
+                      </>
+                    )}
                   </tr>
                 </tfoot>
               </table>
@@ -1245,7 +1269,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ storeId }) => {
               </button>
               <button
                 onClick={handleActionNameSubmit}
-                disabled={!reportReady || generatingPDF}
+                disabled={!granted || !reportReady || generatingPDF}
                 className="disabled:opacity-50 disabled:cursor-not-allowed flex-1 px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors"
               >
                 Generovat uzávěrku

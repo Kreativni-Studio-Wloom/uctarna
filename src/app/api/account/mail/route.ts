@@ -46,7 +46,7 @@ async function deliver(email: string, current?: string) {
     const code = new URL(original).searchParams.get('oobCode');
     if (!code) throw new Error();
     // Fragment se neposílá do HTTP logů ani v hlavičce Referer. Host není z požadavku.
-    const url = new URL('https://app.uctarna.eu/ucet/potvrzeni');
+    const url = new URL('/ucet/potvrzeni', process.env.STRIPE_APP_URL || 'https://app.uctarna.eu');
     url.hash = new URLSearchParams({ code }).toString();
     await sendServiceEmail({ to: email, ...accountActionEmail(current ? 'change' : 'reset', url.href) });
     if (current)

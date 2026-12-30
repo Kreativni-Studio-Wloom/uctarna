@@ -1,8 +1,10 @@
+import { requirePlan } from '@/lib/server/plan';
 import { anthropic } from '@ai-sdk/anthropic';
 import { generateObject } from 'ai';
 import { z } from 'zod';
 import { adminAuth } from '@/lib/firebase-admin';
 import { assertEmailVerified, requireUser, reply } from '@/lib/eet/http';
+import { resolveStoreAccess } from '@/lib/employees/server';
 import { HttpError, rateLimit } from '@/lib/loyalty/server/core';
 
 export const maxDuration = 120;
@@ -27,9 +29,14 @@ const schema = z.object({
 export async function POST(request: Request) {
   try {
     const uid = await requireUser(request);
+    const storeId = request.headers.get('x-store-id')?.trim();
+    const requestedOwnerUid = request.headers.get('x-store-owner')?.trim() || undefined;
+    if (storeId) {
+      await resolveStoreAccess(uid, storeId, requestedOwnerUid, { requireAll: ['catalogManage'] });
+    } else {
+      await requirePlan(uid);
+    }
     assertEmailVerified(await adminAuth.getUser(uid));
-    if (!process.env.ANTHROPIC_API_KEY)
-      return reply({ error: 'AI přepis není nastaven. Použijte CSV nebo Excel.' }, 503);
     const mediaType = request.headers.get('content-type')?.split(';')[0] || '';
     const isText = mediaType === 'text/plain';
     const max = isText ? 60000 : 4000000;
@@ -44,6 +51,17 @@ export async function POST(request: Request) {
     const data = Buffer.from(await request.arrayBuffer());
     if (!data.length || data.length > max) return reply({ error: 'Prázdný nebo příliš velký soubor.' }, 400);
     await rateLimit('product-import:' + uid, 30, 86400);
+    if (!process.env.ANTHROPIC_API_KEY) {
+      if (!mediaType.startsWith('image/'))
+        return reply({ error: 'AI přepis není nastaven. Použijte fotku, CSV nebo Excel.' }, 503);
+      const { readPricePhoto } = await import('@/lib/server/productOcr');
+      const products = await readPricePhoto(data);
+      if (!products.length)
+        return reply({ error: 'Text se nepodařilo přečíst. Vyfoťte tištěný ceník zblízka.' }, 422);
+      if (products.length > 500)
+        return reply({ error: 'Rozdělte ceník na části do 500 položek.' }, 422);
+      return reply({ products, incomplete: false });
+    }
     const { object } = await generateObject({
       model: anthropic('claude-haiku-4-5-20251001'),
       schema,

@@ -1,6 +1,6 @@
 # Podmínky věrnostních karet pro podniky
 
-**Příloha 3 Podmínek užívání služby Účtárna** · **Účinné od:** 24. 12. 2026 · **Verze:** 1.1 · [Archiv verzí](/pravni/archiv)
+**Příloha 3 Podmínek užívání služby Účtárna** · **Účinné od:** 30. 12. 2026 · **Verze:** 1.2 · [Archiv verzí](/pravni/archiv)
 
 Tyto podmínky platí mezi **Adamem Grigarem**, IČO 23007966, se sídlem Tyršova 843, 357 35 Chodov, e-mail [info@uctarna.eu](mailto:info@uctarna.eu) (dále „my“), a uživatelem Účtárny, který si zapne volitelnou funkci **Věrnostní karty** (dále „podnik“ nebo „vy“). Doplňují [Podmínky užívání služby Účtárna](/podminky) (dále „hlavní podmínky“) a [Zpracovatelskou smlouvu](/zpracovatelska-smlouva).
 
@@ -8,7 +8,7 @@ Tyto podmínky platí mezi **Adamem Grigarem**, IČO 23007966, se sídlem Tyršo
 
 1.1 Podmínky přijímáte potvrzením před prvním publikováním věrnostního programu v aplikaci nebo přes připojeného AI asistenta. Kdo funkci nezapne, toho se netýkají a jeho hlavní podmínky se nemění.
 
-1.2 Funkce je součástí bezplatné služby. Můžeme jí stanovit technické limity (například počet zpráv za měsíc nebo počet zákazníků); aktuální limit vidíte v aplikaci. Pro případné zpoplatnění platí čl. 2.2 hlavních podmínek.
+1.2 Funkce je součástí předplatného služby Účtárna (včetně 14denního zkušebního období) bez zvláštního příplatku. Můžeme jí stanovit technické limity pro běžný provoz (například počet zákazníků nebo počet rozeslaných zpráv za měsíc); aktuální limity vidíte v aplikaci. Pro cenu, zkušební období a platby předplatného platí čl. 2.2 hlavních podmínek.
 
 1.3 Pokud jste přijali verzi 1.0, platí pro vás dál, dokud při dalším publikování programu nepotvrdíte tuto verzi. Do té doby nevedeme otisky zrušených karet podle čl. 4.3.
 

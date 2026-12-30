@@ -1,3 +1,4 @@
+import { requirePlan } from '@/lib/server/plan';
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticate } from '@/lib/eet/http';
 import { fetchSumUpTerminalTip, getSumUpApiKey } from '@/lib/sumup-server';
@@ -9,8 +10,12 @@ import { fetchSumUpTerminalTip, getSumUpApiKey } from '@/lib/sumup-server';
  * a vrátí spropitné z terminálu.
  */
 export async function GET(request: NextRequest) {
-  if (!(await authenticate(request))) {
+  const uid = await authenticate(request);
+  if (!uid) {
     return NextResponse.json({ error: 'Přihlaste se znovu' }, { status: 401 });
+  }
+  try { await requirePlan(uid); } catch {
+    return NextResponse.json({ error: 'Chybí platné předplatné.' }, { status: 402 });
   }
   const txCode = request.nextUrl.searchParams.get('txCode')?.trim();
   const foreignTxId = request.nextUrl.searchParams.get('foreignTxId')?.trim();

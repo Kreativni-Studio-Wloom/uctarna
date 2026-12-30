@@ -7,16 +7,23 @@ admin.initializeApp();
 // const db = admin.firestore();
 // Generování PDF reportu
 exports.generateReportPDF = functions.https.onCall(async (data, context) => {
+    var _a;
     const requestId = Math.random().toString(36).substring(7);
     const startTime = Date.now();
-    console.log(`🚀 [${requestId}] generateReportPDF called with data:`, data);
     try {
         // Ověření autentifikace
         if (!context.auth) {
             console.log(`❌ [${requestId}] No auth context`);
             throw new functions.https.HttpsError('unauthenticated', 'Uživatel musí být přihlášen');
         }
+        const plan = (await admin.firestore().collection('billing').doc(context.auth.uid).get()).data();
+        if (!plan || !['active', 'trialing'].includes(plan.status) || !(((_a = plan.until) === null || _a === void 0 ? void 0 : _a.toMillis()) > Date.now())) {
+            throw new functions.https.HttpsError('permission-denied', 'Chybí platné předplatné.');
+        }
         const { reportData, userEmail } = data;
+        if (!context.auth.token.email_verified || userEmail !== context.auth.token.email) {
+            throw new functions.https.HttpsError('permission-denied', 'Použijte ověřený e-mail účtu.');
+        }
         if (!reportData || !userEmail) {
             console.log(`❌ [${requestId}] Missing required data`);
             throw new functions.https.HttpsError('invalid-argument', 'Chybí povinná data');

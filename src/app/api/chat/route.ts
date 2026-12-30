@@ -1,3 +1,5 @@
+import { requirePlan } from '@/lib/server/plan';
+import { resolveStoreAccess, type ResolvedStoreAccess } from '@/lib/employees/server';
 import { createAnthropic } from '@ai-sdk/anthropic';
 import {
   streamText,
@@ -85,22 +87,38 @@ export async function POST(req: Request) {
       });
     }
 
-    try {
-      assertEmailVerified(await adminAuth.getUser(userId));
-      await rateLimit(`chat:${userId}`, CHAT_PER_DAY, 86_400);
-    } catch (e) {
-      if (!(e instanceof HttpError)) throw e;
-      if (e.code === 'email_unverified') return new Response(e.message, { status: 403, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
-      return new Response(`Dnešní limit ${CHAT_PER_DAY} zpráv asistentovi je vyčerpaný. Zítra můžete pokračovat.`, { status: 429, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
-    }
-
     const {
       messages,
       storeId,
+      ownerUid: requestedOwnerUid,
       id: chatId,
-    }: { messages: UIMessage[]; storeId?: string; id?: string } = await req.json();
+    }: { messages: UIMessage[]; storeId?: string; ownerUid?: string; id?: string } = await req.json();
 
-    const context: StoreContext = { storeId, userId };
+    let access: ResolvedStoreAccess | null = null;
+    try {
+      assertEmailVerified(await adminAuth.getUser(userId));
+      if (storeId) {
+        access = await resolveStoreAccess(userId, storeId, requestedOwnerUid, { requireAll: ['aiUse'] });
+      } else {
+        await requirePlan(userId);
+      }
+      await rateLimit(`chat:${userId}`, CHAT_PER_DAY, 86_400);
+    } catch (e) {
+      if (!(e instanceof HttpError)) throw e;
+      if (e.code === 'rate_limited') {
+        return new Response(`Dnešní limit ${CHAT_PER_DAY} zpráv asistentovi je vyčerpaný. Zítra můžete pokračovat.`, {
+          status: 429,
+          headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+        });
+      }
+      return new Response(e.message, { status: e.status, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+    }
+
+    const storeOwnerUid = access?.ownerUid ?? userId;
+    const isOwner = access ? access.isOwner : true;
+    const can = (perm: keyof ResolvedStoreAccess['permissions']) => isOwner || !!access?.permissions[perm];
+    const denied = { error: 'K této akci v prodejně nemáte oprávnění.' };
+    const context: StoreContext = { storeId, userId: storeOwnerUid };
 
     const result = streamText({
       model: anthropic('claude-haiku-4-5-20251001'),
@@ -127,6 +145,9 @@ export async function POST(req: Request) {
             if (!context.storeId || !context.userId) {
               return { error: missingContextError(), products: [] as TopProduct[] };
             }
+            if (!can('reportsView') && !can('catalogView') && !can('posSell')) {
+              return { ...denied, products: [] as TopProduct[] };
+            }
 
             try {
               const fromSales = await fetchTopProductsFromSales(context.userId, context.storeId, limit, includeTest);
@@ -150,9 +171,15 @@ export async function POST(req: Request) {
             if (!context.storeId || !context.userId) {
               return { error: missingContextError(), products: [] as CatalogProduct[] };
             }
+            if (!can('catalogView') && !can('catalogManage') && !can('posSell') && !can('reportsView')) {
+              return { ...denied, products: [] as CatalogProduct[] };
+            }
 
             try {
-              const products = await fetchProductsCatalog(context.userId, context.storeId);
+              // Explicit projection prevents future cost fields leaking through the AI tool.
+              const products = (await fetchProductsCatalog(context.userId, context.storeId))
+                .map(({ id, name, price, category, stock, soldCount, isExtra }) =>
+                  ({ id, name, price, category, stock, soldCount, isExtra }));
               return { products, count: products.length };
             } catch (error) {
               console.error('❌ getProductsCatalog tool error:', error);
@@ -173,6 +200,9 @@ export async function POST(req: Request) {
                 query: productName,
                 products: [] as ProductCostMatch[],
               };
+            }
+            if (!can('reportsProfit')) {
+              return { ...denied, query: productName, products: [] as ProductCostMatch[] };
             }
 
             try {
@@ -221,6 +251,9 @@ export async function POST(req: Request) {
             if (!context.storeId || !context.userId) {
               return { error: missingContextError(), invoices: [] as InvoiceSummary[] };
             }
+            if (!can('receiptsView') && !can('reportsView')) {
+              return { ...denied, invoices: [] as InvoiceSummary[] };
+            }
 
             try {
               const invoices = await fetchInvoices(context.userId, context.storeId, limit, paymentMethod);
@@ -246,6 +279,9 @@ export async function POST(req: Request) {
                 count: 0,
                 invoices: [] as InvoiceDetail[],
               };
+            }
+            if (!can('receiptsView') && !can('reportsView')) {
+              return { ...denied, summary: denied.error, count: 0, invoices: [] as InvoiceDetail[] };
             }
 
             try {
@@ -278,9 +314,28 @@ export async function POST(req: Request) {
             if (!context.storeId || !context.userId) {
               return { error: missingContextError(), closure: null };
             }
+            if (!can('reportsView')) {
+              return { ...denied, closure: null };
+            }
 
             try {
-              return await fetchClosure(context.userId, context.storeId, date, includeTest);
+              const res = await fetchClosure(context.userId, context.storeId, date, includeTest);
+              if (!can('reportsProfit') && res && typeof res === 'object') {
+                const clone = JSON.parse(JSON.stringify(res)) as Record<string, unknown>;
+                const strip = (obj: unknown) => {
+                  if (!obj || typeof obj !== 'object') return;
+                  for (const key of ['totalCosts', 'totalProfit', 'profit', 'cost', 'margin']) {
+                    if (key in (obj as Record<string, unknown>)) delete (obj as Record<string, unknown>)[key];
+                  }
+                  for (const val of Object.values(obj as Record<string, unknown>)) {
+                    if (Array.isArray(val)) val.forEach(strip);
+                    else if (val && typeof val === 'object') strip(val);
+                  }
+                };
+                strip(clone);
+                return clone;
+              }
+              return res;
             } catch (error) {
               console.error('❌ getClosures tool error:', error);
               return { error: 'Failed to load closure report from Firebase.', closure: null };
@@ -328,6 +383,9 @@ export async function POST(req: Request) {
             if (!context.storeId || !context.userId) {
               return { error: missingContextError(), sent: false };
             }
+            if (!can('reportsClose')) {
+              return { ...denied, sent: false };
+            }
 
             try {
               return await executeSendClosure(context.userId, context.storeId, {
@@ -372,6 +430,12 @@ export async function POST(req: Request) {
             if (!context.storeId || !context.userId) {
               return { error: missingContextError(), updated: false };
             }
+            if (!can('catalogManage')) {
+              return { ...denied, updated: false };
+            }
+            if (updates.cost !== undefined && !can('reportsProfit')) {
+              return { error: 'Nemáte oprávnění upravovat nákupní ceny.', updated: false };
+            }
 
             try {
               return await executeUpdateProduct(context.userId, context.storeId, {
@@ -406,6 +470,9 @@ export async function POST(req: Request) {
             if (!context.storeId || !context.userId) {
               return { error: missingContextError(), created: false };
             }
+            if (!can('catalogManage')) {
+              return { ...denied, created: false };
+            }
 
             try {
               return await executeCreateProduct(context.userId, context.storeId, {
@@ -439,6 +506,9 @@ export async function POST(req: Request) {
             if (!context.storeId || !context.userId) {
               return { error: missingContextError(), toggled: false };
             }
+            if (!can('catalogManage')) {
+              return { ...denied, toggled: false };
+            }
 
             try {
               return await executeTogglePinnedItem(context.userId, context.storeId, {
@@ -470,6 +540,9 @@ export async function POST(req: Request) {
           execute: async ({ name, price, category, confirmed }) => {
             if (!context.storeId || !context.userId) {
               return { error: missingContextError(), created: false };
+            }
+            if (!can('catalogManage')) {
+              return { ...denied, created: false };
             }
 
             try {
@@ -510,6 +583,12 @@ export async function POST(req: Request) {
             if (!context.storeId || !context.userId) {
               return { error: missingContextError(), updated: false };
             }
+            if (!can('settingsManage')) {
+              return { ...denied, updated: false };
+            }
+            if (!isOwner && settingKey === 'theme') {
+              return { error: 'Vzhled osobního účtu majitele může měnit jen majitel.', updated: false };
+            }
 
             try {
               return await executeUpdateSettings(context.userId, context.storeId, {
@@ -544,6 +623,9 @@ export async function POST(req: Request) {
           execute: async ({ invoiceId, confirmed }) => {
             if (!context.storeId || !context.userId) {
               return { error: missingContextError(), deleted: false };
+            }
+            if (!can('posRefund')) {
+              return { ...denied, deleted: false };
             }
 
             try {

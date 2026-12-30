@@ -1,4 +1,5 @@
 'use client';
+import { Billing } from '@/components/Billing';
 
 import { hasLoginIntent } from '@/lib/site';
 import { useEffect } from 'react';
@@ -44,5 +45,5 @@ export default function Home() {
 
   if (verificationRequired) return <VerifyEmail key={user.uid} />;
 
-  return <Dashboard key={user.uid} />;
+  return <Billing key={user.uid}><Dashboard /></Billing>;
 }

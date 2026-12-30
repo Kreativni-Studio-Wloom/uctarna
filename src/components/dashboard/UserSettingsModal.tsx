@@ -1,4 +1,5 @@
 'use client';
+import { Billing } from '@/components/Billing';
 
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
@@ -22,7 +23,7 @@ interface UserSettingsModalProps {
 
 export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({ onClose, onReplayTour }) => {
   const mfa = useSecondFactor();
-  const tabs = ['Profil', 'Zabezpečení', 'Zařízení', 'Data'];
+  const tabs = ['Profil', 'Zabezpečení', 'Zařízení', 'Data', 'Předplatné'];
   const [page, setPage] = useState(0);
   const { user, signOutUser, forgetAccountSession } = useAuth();
   const [displayName, setDisplayName] = useState(user?.displayName || '');
@@ -246,6 +247,7 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({ onClose, o
           ))}
         </nav>
         <div key={page} className="uc-contents p-5 space-y-6 overflow-y-auto">
+          {page === 4 && <Billing />}
           {page === 0 && (
             <>
               <div className="space-y-3">
@@ -408,7 +410,7 @@ export const UserSettingsModal: React.FC<UserSettingsModalProps> = ({ onClose, o
                 ) : (
                   <div className="space-y-3 rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-900/20 p-3">
                     <p className="text-sm text-red-800 dark:text-red-200">
-                      Trvale smažeme účet, všechny prodejny, produkty, doklady, uzávěrky, nastavení EET a historii AI
+                      Okamžitě ukončíme předplatné. Trvale smažeme účet, všechny prodejny, produkty, doklady, uzávěrky, nastavení EET a historii AI
                       chatů. <strong>Smazání nelze vrátit.</strong>
                     </p>
                     <p className="text-xs text-red-700 dark:text-red-300">
