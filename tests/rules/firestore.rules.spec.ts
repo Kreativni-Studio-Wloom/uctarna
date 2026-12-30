@@ -417,7 +417,7 @@ describe('zaměstnanci prodejny: předvolby, pozvánky, odebrání a izolace pro
     await assertFails(getDoc(doc(memberContext('bob'), `${STORE_PATH}/members/emp`)));
   });
 
-  it('brigádník (temp): smí prodávat bez slev/vratek a odbavovat výdej, nesmí měnit katalog ani reporty', async () => {
+  it('brigádník (temp): bez reportsProfit nesmí číst/upravovat produkty ani prodeje přímo, smí offline založit prodej', async () => {
     await seedStoreWithMember('temp1', {
       posSell: true,
       posDiscount: false,
@@ -437,19 +437,80 @@ describe('zaměstnanci prodejny: předvolby, pozvánky, odebrání a izolace pro
     const db = memberContext('temp1');
 
     await assertSucceeds(getDoc(doc(db, STORE_PATH)));
-    await assertSucceeds(getDoc(doc(db, `${STORE_PATH}/products/p1`)));
-    await assertSucceeds(updateDoc(doc(db, `${STORE_PATH}/products/p1`), { soldCount: 6, updatedAt: serverTimestamp() }));
+    // Přímé čtení ani úprava products/sales (vč. update-oracle) bez reportsProfit neprojdou
+    await assertFails(getDoc(doc(db, `${STORE_PATH}/products/p1`)));
+    await assertFails(updateDoc(doc(db, `${STORE_PATH}/products/p1`), { soldCount: 6, updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(db, `${STORE_PATH}/products/p1`), { cost: 15 }));
     await assertFails(updateDoc(doc(db, `${STORE_PATH}/products/p1`), { price: 1 }));
     await assertFails(deleteDoc(doc(db, `${STORE_PATH}/products/p1`)));
 
+    // Nový prodej (např. offline záloha) bez slev a vratek projde (create nemá přístup k existujícím cost)
     await assertSucceeds(setDoc(doc(db, salePath('sTemp')), { ...legacySale(), createdByUid: 'temp1' }));
     await assertFails(setDoc(doc(db, salePath('sDisc')), { ...legacySale(), discountAmount: 10 }));
     await assertFails(setDoc(doc(db, salePath('sRef')), { ...legacySale(), isRefund: true, totalAmount: -50 }));
-    await assertSucceeds(updateDoc(doc(db, salePath('existingSale')), { prepared: true, served: true }));
+
+    // Přímé čtení ani úprava (výdej / oracle) dokladů neprojdou bez reportsProfit
+    await assertFails(getDoc(doc(db, salePath('existingSale'))));
+    await assertFails(getDoc(doc(db, salePath('sTemp'))));
+    await assertFails(updateDoc(doc(db, salePath('existingSale')), { prepared: true, served: true }));
     await assertFails(updateDoc(doc(db, salePath('existingSale')), { totalAmount: 1 }));
     await assertFails(deleteDoc(doc(db, salePath('existingSale'))));
     await assertFails(getDoc(doc(db, `${STORE_PATH}/reports/r1`)));
     await assertFails(updateDoc(doc(db, STORE_PATH), { name: 'Hacked' }));
+
+    // Sdílený košík a odložené nákupy zůstávají dostupné pro pokladnu
+    await assertSucceeds(setDoc(doc(db, `${STORE_PATH}/state/cart`), { items: [{ productId: 'p1', productName: 'Káva', price: 60, quantity: 1 }] }));
+    await assertSucceeds(getDoc(doc(db, `${STORE_PATH}/state/cart`)));
+  });
+
+  it('izolace nákupních cen: ani zaměstnanec s catalogManage, receiptsView, reportsView a posRefund bez reportsProfit nečte raw data z Firestore', async () => {
+    await seedStoreWithMember('noprofit1', {
+      posSell: true,
+      posDiscount: true,
+      posRefund: true,
+      dispatchManage: true,
+      receiptsView: true,
+      catalogView: true,
+      catalogManage: true,
+      catalogDelete: true,
+      reportsView: true,
+      reportsClose: true,
+      reportsProfit: false,
+      aiUse: true,
+      loyaltyManage: false,
+      settingsManage: false,
+    });
+    await seed(salePath('ownSale'), {
+      ...legacySale(),
+      items: [{ productId: 'p1', productName: 'Káva', quantity: 1, price: 60, cost: 15 }],
+      createdByUid: 'noprofit1',
+    });
+    const db = memberContext('noprofit1');
+
+    // Přímé čtení produktů, prodejů i reportů je zablokované (vše přes redigované API)
+    await assertFails(getDoc(doc(db, `${STORE_PATH}/products/p1`)));
+    await assertFails(getDoc(doc(db, salePath('existingSale'))));
+    await assertFails(getDoc(doc(db, salePath('ownSale'))));
+    await assertFails(getDoc(doc(db, `${STORE_PATH}/reports/r1`)));
+
+    // Zablokované jsou i přímé zápisy/úpravy, které by mohly přepsat nebo hádat `cost`
+    await assertFails(setDoc(doc(db, `${STORE_PATH}/products/pNew`), { name: 'Čaj', price: 40 }));
+    await assertFails(updateDoc(doc(db, `${STORE_PATH}/products/p1`), { cost: 15 }));
+    await assertFails(updateDoc(doc(db, `${STORE_PATH}/products/p1`), { soldCount: 6, cost: 15 }));
+    await assertFails(updateDoc(doc(db, `${STORE_PATH}/products/p1`), { name: 'Nová káva' }));
+    await assertFails(deleteDoc(doc(db, `${STORE_PATH}/products/p1`)));
+    await assertFails(
+      updateDoc(doc(db, salePath('ownSale')), {
+        prepared: true,
+        items: [{ productId: 'p1', productName: 'Káva', quantity: 1, price: 60, cost: 15 }],
+      })
+    );
+    await assertFails(deleteDoc(doc(db, salePath('existingSale'))));
+    await assertFails(setDoc(doc(db, `${STORE_PATH}/reports/r2`), { totalSales: 100 }));
+
+    // Přístup k dokumentu prodejny a připnutým položkám (catalogManage) stále funguje
+    await assertSucceeds(getDoc(doc(db, STORE_PATH)));
+    await assertSucceeds(updateDoc(doc(db, STORE_PATH), { pinnedProductIds: ['p1'], updatedAt: serverTimestamp() }));
   });
 
   it('účetní (accountant): smí číst doklady, produkty a pracovat s reporty, nesmí prodávat ani upravovat', async () => {

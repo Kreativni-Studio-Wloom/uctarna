@@ -237,7 +237,7 @@ function testSalesEmailParts(reportData: EmailReportData) {
 }
 
 /** Rekapitulace DPH do uzávěrky (jen plátce). Bez daňových dokladů prázdné = e-mail jako dřív. */
-function vatEmailParts(vat: VatBreakdown | undefined) {
+function vatEmailParts(vat: VatBreakdown | undefined, hideProfit = false) {
   if (!vat || vat.rows.length === 0) return { html: '', text: '' };
   const cell = 'padding: 8px 12px; border-bottom: 1px solid #dee2e6;';
   const rows = [
@@ -259,7 +259,7 @@ function vatEmailParts(vat: VatBreakdown | undefined) {
                   .join('')}
               </tbody>
             </table>
-            <p style="font-size:12px; color:#666;">Z daňových dokladů v období. Spropitné není předmětem DPH. Zisk je bez DPH.</p>`;
+            <p style="font-size:12px; color:#666;">Z daňových dokladů v období. Spropitné není předmětem DPH.${hideProfit ? '' : ' Zisk je bez DPH.'}</p>`;
   const text = `
 🧾 REKAPITULACE DPH:
 ${rows.map((r) => `- ${r.label}: základ ${formatVatAmount(r.base)} Kč, DPH ${formatVatAmount(r.vat)} Kč, celkem ${formatVatAmount(r.gross)} Kč`).join('\n')}
@@ -271,10 +271,15 @@ ${rows.map((r) => `- ${r.label}: základ ${formatVatAmount(r.base)} Kč, DPH ${f
 export const reportSubject = (r: Pick<EmailReportData, 'period' | 'storeName'>, actionName?: string) =>
   `${r.period} uzávěrka${actionName ? ` - ${actionName}` : ''} - ${r.storeName}`.replace(/[\r\n]+/g, ' ').slice(0, 300);
 
-export function generateEmailContent(reportData: EmailReportData, actionName?: string) {
+export function generateEmailContent(
+  reportData: EmailReportData,
+  actionName?: string,
+  options: { hideProfit?: boolean } = {}
+) {
+  const hideProfit = options.hideProfit === true;
   const periodLabel = formatPeriodLabel(reportData);
   const testParts = testSalesEmailParts(reportData);
-  const vatParts = vatEmailParts(reportData.vatBreakdown);
+  const vatParts = vatEmailParts(reportData.vatBreakdown, hideProfit);
   const uniqueProductCount = reportData.productSummary.length;
 
   const productSummaryRows = reportData.productSummary
@@ -282,15 +287,17 @@ export function generateEmailContent(reportData: EmailReportData, actionName?: s
       <tr>
         <td style="padding: 12px; border-bottom: 1px solid #dee2e6; font-weight: bold;">${summary.quantity}x ${escapeHtml(summary.name)}</td>
         <td style="padding: 12px; border-bottom: 1px solid #dee2e6;">${summary.unitPrice.toLocaleString('cs-CZ')} Kč</td>
-        <td style="padding: 12px; border-bottom: 1px solid #dee2e6; font-weight: bold; color: #28a745;">${summary.totalPrice.toLocaleString('cs-CZ')} Kč</td>
-        <td style="padding: 12px; border-bottom: 1px solid #dee2e6; font-weight: bold;">${summary.totalProfit.toLocaleString('cs-CZ')} Kč</td>
+        <td style="padding: 12px; border-bottom: 1px solid #dee2e6; font-weight: bold; color: #28a745;">${summary.totalPrice.toLocaleString('cs-CZ')} Kč</td>${hideProfit ? '' : `
+        <td style="padding: 12px; border-bottom: 1px solid #dee2e6; font-weight: bold;">${summary.totalProfit.toLocaleString('cs-CZ')} Kč</td>`}
       </tr>
     `)
     .join('');
 
   const productSummaryText = reportData.productSummary
     .map((summary) =>
-      `${summary.quantity}x ${summary.name} - ${summary.totalPrice.toLocaleString('cs-CZ')} Kč (zisk: ${summary.totalProfit.toLocaleString('cs-CZ')} Kč)`
+      hideProfit
+        ? `${summary.quantity}x ${summary.name} - ${summary.totalPrice.toLocaleString('cs-CZ')} Kč`
+        : `${summary.quantity}x ${summary.name} - ${summary.totalPrice.toLocaleString('cs-CZ')} Kč (zisk: ${summary.totalProfit.toLocaleString('cs-CZ')} Kč)`
     )
     .join('\n');
 
@@ -338,14 +345,14 @@ export function generateEmailContent(reportData: EmailReportData, actionName?: s
                 </td>
               </tr>
               <tr>
-                <td style="background:#f8f9fa; padding:15px; border:1px solid #e9ecef; text-align:center; width:50%;">
+                <td${hideProfit ? ' colspan="2"' : ''} style="background:#f8f9fa; padding:15px; border:1px solid #e9ecef; text-align:center;${hideProfit ? '' : ' width:50%;'}">
                   <div style="font-size:24px; font-weight:bold; color:#6f42c1; margin-bottom:5px;">${reportData.salesInEUR.toFixed(2)} €</div>
                   <div style="font-size:14px; color:#666;">Eura (vybrané)</div>
-                </td>
+                </td>${hideProfit ? '' : `
                 <td style="background:#f8f9fa; padding:15px; border:1px solid #e9ecef; text-align:center; width:50%;">
                   <div style="font-size:24px; font-weight:bold; color:#28a745; margin-bottom:5px;">${reportData.totalProfit.toLocaleString('cs-CZ')} Kč</div>
                   <div style="font-size:14px; color:#666;">Zisk</div>
-                </td>
+                </td>`}
               </tr>
               <tr>
                 <td style="background:#f8f9fa; padding:15px; border:1px solid #e9ecef; text-align:center; width:50%;">
@@ -395,8 +402,8 @@ export function generateEmailContent(reportData: EmailReportData, actionName?: s
                 <tr>
                   <th>Položka</th>
                   <th>Cena za kus</th>
-                  <th>Celková hodnota</th>
-                  <th>Zisk</th>
+                  <th>Celková hodnota</th>${hideProfit ? '' : `
+                  <th>Zisk</th>`}
                 </tr>
               </thead>
               <tbody>
@@ -407,8 +414,8 @@ ${vatParts.html}
             <div class="summary">
               <h4>📊 Souhrn tržeb</h4>
               <p><strong>Období:</strong> ${escapeHtml(periodLabel)}</p>
-              <p><strong>Celková tržba:</strong> ${reportData.totalSales.toLocaleString('cs-CZ')} Kč</p>
-              <p><strong>Zisk:</strong> ${reportData.totalProfit.toLocaleString('cs-CZ')} Kč</p>
+              <p><strong>Celková tržba:</strong> ${reportData.totalSales.toLocaleString('cs-CZ')} Kč</p>${hideProfit ? '' : `
+              <p><strong>Zisk:</strong> ${reportData.totalProfit.toLocaleString('cs-CZ')} Kč</p>`}
               <p><strong>Hotovost:</strong> ${reportData.cashSales.toLocaleString('cs-CZ')} Kč (${reportData.numCashSales} prodejů)</p>
               <p><strong>Karty:</strong> ${reportData.cardSales.toLocaleString('cs-CZ')} Kč (${reportData.numCardSales} prodejů)</p>
               <p><strong>QR kód:</strong> ${reportData.qrSales.toLocaleString('cs-CZ')} Kč (${reportData.numQrSales} prodejů)</p>
@@ -437,8 +444,8 @@ Období: ${periodLabel}${testParts.headerText}
 - Celková tržba: ${reportData.totalSales.toLocaleString('cs-CZ')} Kč
 - Hotovost: ${reportData.cashSales.toLocaleString('cs-CZ')} Kč (${reportData.numCashSales} prodejů)
 - Karty: ${reportData.cardSales.toLocaleString('cs-CZ')} Kč (${reportData.numCardSales} prodejů)
-- QR kód: ${reportData.qrSales.toLocaleString('cs-CZ')} Kč (${reportData.numQrSales} prodejů)
-- Zisk: ${reportData.totalProfit.toLocaleString('cs-CZ')} Kč
+- QR kód: ${reportData.qrSales.toLocaleString('cs-CZ')} Kč (${reportData.numQrSales} prodejů)${hideProfit ? '' : `
+- Zisk: ${reportData.totalProfit.toLocaleString('cs-CZ')} Kč`}
 - Eura (vybrané): ${reportData.salesInEUR.toFixed(2)} €
 - Koruny (po vrácení): ${reportData.salesInCZK.toLocaleString('cs-CZ')} Kč
 - Zákazníci: ${reportData.customerCount}

@@ -3,6 +3,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
+import { useStorePermission } from '@/contexts/StoreContext';
+import { fetchRedactedSingleSale, notifyStoreSalesChanged } from '@/lib/employees/storeDataClient';
 import { resolveEetSettings } from '@/lib/eet/flags';
 import { sendSaleToEet } from '@/lib/eetClient';
 import type { EetSaveResult } from '@/lib/eetCheckout';
@@ -33,6 +35,7 @@ const fmtAmount = (sale: EetSaleLike) => {
  * takže zachytí i dokončení SumUp callbacku, frontu a ruční „Odeslat znovu“.
  */
 export const EetResultHost: React.FC<EetResultHostProps> = ({ uid, storeId, store, source, onClose }) => {
+  const canSeeProfit = useStorePermission('reportsProfit');
   const initial: EetSaleLike | null =
     source.kind === 'checkout' && source.save.kind === 'finalized'
       ? { receiptNo: source.save.result.receiptNo, eet: source.save.result.eet ?? null }
@@ -42,6 +45,31 @@ export const EetResultHost: React.FC<EetResultHostProps> = ({ uid, storeId, stor
   const [stalled, setStalled] = useState(false);
 
   useEffect(() => {
+    if (!canSeeProfit) {
+      let active = true;
+      let timer: number | null = null;
+      const poll = async () => {
+        try {
+          const found = await fetchRedactedSingleSale(storeId, uid, source.saleId);
+          if (!active) return;
+          if (found) setSale(found as unknown as EetSaleLike);
+          const status = found?.eet?.status;
+          const settled = status === 'sent' || status === 'test' || status === 'not_required' || status === 'failed_permanent';
+          if (!settled) {
+            timer = window.setTimeout(() => void poll(), 1500);
+          }
+        } catch (e) {
+          console.warn('EET okno (redigované API):', e);
+          if (active) timer = window.setTimeout(() => void poll(), 2500);
+        }
+      };
+      void poll();
+      return () => {
+        active = false;
+        if (timer !== null) window.clearTimeout(timer);
+      };
+    }
+
     return onSnapshot(
       doc(db, 'users', uid, 'stores', storeId, 'sales', source.saleId),
       (snap) => {
@@ -49,7 +77,7 @@ export const EetResultHost: React.FC<EetResultHostProps> = ({ uid, storeId, stor
       },
       (e) => console.warn('EET okno (posluchač dokladu):', e)
     );
-  }, [uid, storeId, source.saleId]);
+  }, [uid, storeId, source.saleId, canSeeProfit]);
 
   const settings = resolveEetSettings(store?.eet);
   const offline = source.kind === 'checkout' && source.save.kind === 'offline' && !sale?.receiptNo && !sale?.eet?.pok;
@@ -82,6 +110,7 @@ export const EetResultHost: React.FC<EetResultHostProps> = ({ uid, storeId, stor
     try {
       const r = await sendSaleToEet(storeId, source.saleId, uid);
       setSale((s) => ({ ...(s ?? {}), receiptNo: r.receiptNo ?? s?.receiptNo, eet: r.eet ?? s?.eet }));
+      notifyStoreSalesChanged(storeId);
     } catch (e) {
       setSale((s) => ({ ...(s ?? {}), eet: { ...(s?.eet ?? {}), status: s?.eet?.status ?? 'queued', message: (e as Error).message } }));
     }

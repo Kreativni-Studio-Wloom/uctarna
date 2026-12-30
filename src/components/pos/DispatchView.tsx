@@ -1,11 +1,16 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
-import { useStoreOwnerUid } from '@/contexts/StoreContext';
+import { useStoreOwnerUid, useStorePermission } from '@/contexts/StoreContext';
 import { Sale } from '@/types';
 import { collection, query, where, onSnapshot, doc, updateDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { CheckCircle2, Timer, Clock, ArrowDown, ArrowUp } from 'lucide-react';
 import { ListSkeleton } from '@/components/ui/Skeleton';
+import {
+	fetchRedactedDispatchOrders,
+	onStoreSalesChanged,
+	updateRedactedDispatch,
+} from '@/lib/employees/storeDataClient';
 
 interface DispatchViewProps {
 	storeId: string;
@@ -14,14 +19,45 @@ interface DispatchViewProps {
 export const DispatchView: React.FC<DispatchViewProps> = ({ storeId }) => {
 	const { user } = useAuth();
 	const ownerUid = useStoreOwnerUid();
+	const canSeeProfit = useStorePermission('reportsProfit');
 	const [orders, setOrders] = useState<Sale[]>([]);
 	const [loading, setLoading] = useState(true);
 	const [updatingId, setUpdatingId] = useState<string | null>(null);
 	const [bulkAction, setBulkAction] = useState<'prepare' | 'serve' | null>(null);
 	const [sortOrder, setSortOrder] = useState<'oldest' | 'newest'>('oldest');
 
+	const loadRedactedOrders = useCallback(async () => {
+		if (!ownerUid || !storeId) return;
+		try {
+			const data = await fetchRedactedDispatchOrders(storeId, ownerUid);
+			setOrders(data);
+		} catch (e) {
+			console.error('❌ Chyba při načítání objednávek výdeje:', e);
+		} finally {
+			setLoading(false);
+		}
+	}, [ownerUid, storeId]);
+
 	useEffect(() => {
 		if (!user || !ownerUid || !storeId) return;
+
+		if (!canSeeProfit) {
+			setLoading(true);
+			void loadRedactedOrders();
+			const unsubEvent = onStoreSalesChanged(storeId, () => void loadRedactedOrders());
+			const onVisible = () => {
+				if (document.visibilityState === 'visible') void loadRedactedOrders();
+			};
+			const timer = window.setInterval(() => {
+				if (document.visibilityState === 'visible') void loadRedactedOrders();
+			}, 4000);
+			document.addEventListener('visibilitychange', onVisible);
+			return () => {
+				unsubEvent();
+				window.clearInterval(timer);
+				document.removeEventListener('visibilitychange', onVisible);
+			};
+		}
 
 		const salesRef = collection(db, 'users', ownerUid, 'stores', storeId, 'sales');
 		const q = query(salesRef, where('served', '!=', true));
@@ -42,12 +78,17 @@ export const DispatchView: React.FC<DispatchViewProps> = ({ storeId }) => {
 		});
 
 		return unsubscribe;
-	}, [user, ownerUid, storeId]);
+	}, [user, ownerUid, storeId, canSeeProfit, loadRedactedOrders]);
 
 	const markPrepared = async (saleId: string) => {
 		if (!user || !ownerUid) return;
 		setUpdatingId(saleId);
 		try {
+			if (!canSeeProfit) {
+				await updateRedactedDispatch(storeId, ownerUid, 'prepare', [saleId]);
+				await loadRedactedOrders();
+				return;
+			}
 			await updateDoc(doc(db, 'users', ownerUid, 'stores', storeId, 'sales', saleId), {
 				prepared: true,
 				preparedAt: new Date(),
@@ -61,6 +102,11 @@ export const DispatchView: React.FC<DispatchViewProps> = ({ storeId }) => {
 		if (!user || !ownerUid) return;
 		setUpdatingId(saleId);
 		try {
+			if (!canSeeProfit) {
+				await updateRedactedDispatch(storeId, ownerUid, 'serve', [saleId]);
+				await loadRedactedOrders();
+				return;
+			}
 			await updateDoc(doc(db, 'users', ownerUid, 'stores', storeId, 'sales', saleId), {
 				served: true,
 				servedAt: new Date(),
@@ -77,6 +123,11 @@ export const DispatchView: React.FC<DispatchViewProps> = ({ storeId }) => {
 
 		setBulkAction('prepare');
 		try {
+			if (!canSeeProfit) {
+				await updateRedactedDispatch(storeId, ownerUid, 'prepare', waitingOrders.map((o) => o.id));
+				await loadRedactedOrders();
+				return;
+			}
 			await Promise.all(
 				waitingOrders.map((order) =>
 					updateDoc(doc(db, 'users', ownerUid, 'stores', storeId, 'sales', order.id), {
@@ -97,6 +148,11 @@ export const DispatchView: React.FC<DispatchViewProps> = ({ storeId }) => {
 
 		setBulkAction('serve');
 		try {
+			if (!canSeeProfit) {
+				await updateRedactedDispatch(storeId, ownerUid, 'serve', queuedOrders.map((o) => o.id));
+				await loadRedactedOrders();
+				return;
+			}
 			await Promise.all(
 				queuedOrders.map((order) =>
 					updateDoc(doc(db, 'users', ownerUid, 'stores', storeId, 'sales', order.id), {

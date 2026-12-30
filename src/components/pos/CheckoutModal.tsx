@@ -1,6 +1,6 @@
 'use client';
 
-import { useStoreOwnerUid } from '@/contexts/StoreContext';
+import { useStoreOwnerUid, useStorePermission } from '@/contexts/StoreContext';
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, CreditCard, DollarSign, Euro, Calculator, QrCode } from 'lucide-react';
@@ -25,6 +25,7 @@ import { applySaleVat, type VatRate } from '@/lib/vat';
 import { formatBalance } from '@/lib/loyalty/units';
 import { settleSale } from '@/components/loyalty/pos/api';
 import { filterCatalogCartItems, formatPosCzk, roundCzk } from './quickSale';
+import { createRedactedLegacySale, notifyStoreSalesChanged } from '@/lib/employees/storeDataClient';
 
 interface CheckoutModalProps {
   onClose: () => void;
@@ -42,6 +43,8 @@ interface CheckoutModalProps {
   testProductIds?: string[];
   /** Sazby DPH produktů z katalogu (doplní chybějící sazbu položky, když je prodejna plátce DPH). */
   productVatRates?: Map<string, VatRate | undefined>;
+  /** Nákupní ceny produktů (jen v paměti pro majitele/oprávněné pro zafixování na dokladu). */
+  productCosts?: Map<string, number>;
   /** EET 2.0 (jen při zapnutém EET): výsledek uložení přes /api/sales/finalize (POS ukáže okno výsledku). */
   onEetResult?: (result: EetSaveResult, sale: { saleId: string; amountLabel: string; isTest: boolean }) => void;
 }
@@ -59,13 +62,23 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   loyalty,
   testProductIds,
   productVatRates,
+  productCosts,
   onEetResult
 }) => {
   const { user } = useAuth();
   const storeOwnerUid = useStoreOwnerUid() ?? '';
+  const canSeeProfit = useStorePermission('reportsProfit');
   const storeDoc = useStore();
   // Položky dokladu podle plátcovství DPH v okamžiku placení (neplátce: beze změny jako dřív).
   const saleCart = applySaleVat(cart, storeDoc, productVatRates);
+  /** Pro přímý zápis majitele/oprávněného doplníme zafixované `cost` až při uložení dokladu. */
+  const saleCartWithCost = canSeeProfit && productCosts
+    ? saleCart.map((item) => {
+        if (typeof item.cost === 'number') return item;
+        const c = productCosts.get(item.productId);
+        return c !== undefined ? { ...item, cost: c } : item;
+      })
+    : saleCart;
   const [paymentMethod, setPaymentMethod] = useState<'cash' | 'card' | 'qr'>('cash');
   const [loading, setLoading] = useState(false);
   const [showEurConversion, setShowEurConversion] = useState(false);
@@ -288,7 +301,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   };
 
   const commonSaleParams = (userId: string) => ({
-    cart: saleCart,
+    cart: saleCartWithCost,
     actualTotalAmount,
     totalAmount,
     storeId,
@@ -302,10 +315,48 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     ...(loyalty ? { loyalty } : {}),
   });
 
-  // Bez zapnutého EET (decideSaleSavePath → 'legacy') přesně jako dřív: addDoc + soldCount z klienta.
+  // Bez zapnutého EET (decideSaleSavePath → 'legacy'):
+  //  - vlastník a zaměstnanec s `reportsProfit`: přímo addDoc + soldCount jako dřív,
+  //  - zaměstnanec bez `reportsProfit`: serverové API (doplní zafixované `cost` a zvýší `soldCount`),
+  //    při výpadku sítě záložní přímý `create` do `sales`.
   // Se zapnutým EET: /api/sales/finalize (číslo dokladu a EET na serveru), offline záloha z klienta.
   const saveSale = async (userId: string, draft: SaleDraftObject) => {
     const legacySave = async () => {
+      if (!canSeeProfit) {
+        const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+        if (isOnline) {
+          try {
+            const { saleId } = await createRedactedLegacySale({
+              storeId,
+              ownerUid: userId,
+              documentId: draft.documentId,
+              isTest: isTestSale || undefined,
+              sale: draft,
+            });
+            autoPrintReceipt({ ...draft, id: saleId, createdAt: new Date() } as unknown as Sale, storeDoc);
+            return;
+          } catch (err) {
+            console.warn('⚠️ Serverové uložení prodeje selhalo, zkouším offline zálohu:', err);
+          }
+        }
+        const salesRef = collection(db, 'users', userId, 'stores', storeId, 'sales');
+        const saleData = withTestFlag({ ...draft, createdByUid: user!.uid, createdAt: serverTimestamp() }, isTestSale);
+        let saleRef;
+        if (draft.loyalty && !isTestSale) {
+          saleRef = doc(salesRef);
+          const batch = writeBatch(db);
+          batch.set(saleRef, saleData);
+          batch.set(doc(db, 'users', userId, 'stores', storeId, 'state', 'loyalty', 'loyaltyOutbox', saleRef.id), { op: 'settle', saleId: saleRef.id, at: serverTimestamp() });
+          await batch.commit();
+          void settleSale(storeId, saleRef.id, userId);
+        } else {
+          saleRef = await addDoc(salesRef, saleData);
+        }
+        autoPrintReceipt({ ...draft, id: saleRef.id, createdAt: new Date() } as unknown as Sale, storeDoc);
+        notifyStoreSalesChanged(storeId);
+        return;
+      }
+
       const salesRef = collection(db, 'users', userId, 'stores', storeId, 'sales');
       const saleData = withTestFlag({ ...draft, createdByUid: user!.uid, createdAt: serverTimestamp() }, isTestSale);
       let saleRef;
@@ -348,6 +399,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     });
     if (result.kind !== 'legacy') {
       autoPrintReceipt({ ...draft, id: draft.documentId, createdAt: new Date() } as unknown as Sale, storeDoc);
+      notifyStoreSalesChanged(storeId);
     }
     const amountLabel = draft.currency === 'EUR' ? `${draft.totalAmount.toFixed(2)} €` : `${draft.totalAmount.toFixed(2)} Kč`;
     onEetResult?.(result, { saleId: draft.documentId, amountLabel, isTest: isTestSale });

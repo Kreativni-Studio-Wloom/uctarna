@@ -57,6 +57,15 @@ import {
   type VatRate,
 } from '@/lib/vat';
 import { TableSkeleton } from '@/components/ui/Skeleton';
+import {
+  createRedactedProduct,
+  deleteRedactedProduct,
+  fetchRedactedProducts,
+  fetchRedactedSalesRange,
+  onStoreProductsChanged,
+  onStoreSalesChanged,
+  updateRedactedProduct,
+} from '@/lib/employees/storeDataClient';
 
 interface CatalogViewProps {
   storeId: string;
@@ -553,8 +562,34 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
 
   // Kompletní katalog (produkty i extras v jedné kolekci, extras mají isExtra: true)
   useEffect(() => {
-    if (!user || !storeId) return;
+    if (!user || !storeOwnerUid || !storeId) return;
     setProductsLoading(true);
+    if (!canSeeProfit) {
+      let active = true;
+      const load = async () => {
+        try {
+          const data = await fetchRedactedProducts(storeId, storeOwnerUid);
+          if (!active) return;
+          setAllProducts(data);
+          setProductsLoading(false);
+        } catch (e) {
+          console.error('Nepodařilo se načíst katalog', e);
+          if (active) setProductsLoading(false);
+        }
+      };
+      void load();
+      const unsubEvent = onStoreProductsChanged(storeId, () => void load());
+      const onVisible = () => {
+        if (document.visibilityState === 'visible') void load();
+      };
+      document.addEventListener('visibilitychange', onVisible);
+      return () => {
+        active = false;
+        unsubEvent();
+        document.removeEventListener('visibilitychange', onVisible);
+      };
+    }
+
     const productsQuery = query(
       collection(db, 'users', storeOwnerUid, 'stores', storeId, 'products')
     );
@@ -581,7 +616,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
       setProductsLoading(false);
     });
     return unsubscribe;
-  }, [user, storeId]);
+  }, [user, storeOwnerUid, storeId, canSeeProfit]);
 
   // Prodeje pro žebříčky – posledních 30 dní (pokrývá i 7denní okno)
   useEffect(() => {
@@ -589,6 +624,35 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
     setSalesLoading(true);
     const now = new Date();
     const since = startOfLastNDays(now, 30);
+
+    if (!canSeeProfit) {
+      let active = true;
+      const load = async () => {
+        try {
+          const list = await fetchRedactedSalesRange(storeId, storeOwnerUid, { fromMs: since.getTime() });
+          if (!active) return;
+          setSales(
+            list.map((s) => ({
+              items: s.items || [],
+              createdAt: s.createdAt instanceof Date ? s.createdAt : new Date(s.createdAt),
+              isRefund: s.isRefund === true,
+              isTest: s.isTest === true,
+            }))
+          );
+          setSalesLoading(false);
+        } catch (e) {
+          console.error('Nepodařilo se načíst žebříčky prodejů', e);
+          if (active) setSalesLoading(false);
+        }
+      };
+      void load();
+      const unsubEvent = onStoreSalesChanged(storeId, () => void load());
+      return () => {
+        active = false;
+        unsubEvent();
+      };
+    }
+
     const salesQuery = query(
       collection(db, 'users', storeOwnerUid, 'stores', storeId, 'sales'),
       where('createdAt', '>=', Timestamp.fromDate(since))
@@ -607,7 +671,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
       setSalesLoading(false);
     });
     return unsubscribe;
-  }, [user, storeId, showStats, activeTab]);
+  }, [user, storeOwnerUid, storeId, showStats, activeTab, canReadSales, canSeeProfit]);
 
   const mainProducts = useMemo(() => allProducts.filter((p) => !p.isExtra), [allProducts]);
   const extras = useMemo(() => allProducts.filter((p) => p.isExtra), [allProducts]);
@@ -679,8 +743,28 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
       return;
     }
     const previousEan = allProducts.find((p) => p.id === editing.id)?.ean ?? '';
+    const existingProduct = allProducts.find((p) => p.id === editing.id);
     setSaving(true);
     try {
+      if (!canSeeProfit) {
+        const updated = await updateRedactedProduct(storeId, storeOwnerUid, editing.id, {
+          name: editing.name.trim(),
+          price: Number(editing.price) || 0,
+          ...(editing.isTestProduct !== (existingProduct?.isTestProduct === true)
+            ? { isTestProduct: editing.isTestProduct }
+            : {}),
+          ...(vatPayer && editing.vatRate !== productVatRate(existingProduct, storeDoc)
+            ? { vatRate: editing.vatRate }
+            : {}),
+          ...(eanCheck.value !== previousEan ? { ean: eanCheck.value || null } : {}),
+        });
+        setAllProducts((prev) =>
+          prev.map((p) => (p.id === updated.id ? updated : p)).sort((a, b) => a.name.localeCompare(b.name, 'cs'))
+        );
+        setEditing(null);
+        return;
+      }
+
       const parsedCost = editing.cost.trim() === '' ? null : Number(editing.cost);
       await updateDoc(
         doc(db, 'users', storeOwnerUid, 'stores', storeId, 'products', editing.id),
@@ -689,11 +773,11 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
           price: Number(editing.price) || 0,
           cost: parsedCost !== null && Number.isFinite(parsedCost) ? parsedCost : null,
           // Příznak se zapisuje jen při změně, jinak zůstává uložení produktu stejné jako dřív.
-          ...(editing.isTestProduct !== (allProducts.find((p) => p.id === editing.id)?.isTestProduct === true)
+          ...(editing.isTestProduct !== (existingProduct?.isTestProduct === true)
             ? { isTestProduct: editing.isTestProduct }
             : {}),
           // Sazba DPH jen u plátce a jen při změně (produkt bez sazby dál používá výchozí sazbu prodejny).
-          ...(vatPayer && editing.vatRate !== productVatRate(allProducts.find((p) => p.id === editing.id), storeDoc)
+          ...(vatPayer && editing.vatRate !== productVatRate(existingProduct, storeDoc)
             ? { vatRate: editing.vatRate }
             : {}),
           ...(eanCheck.value !== previousEan ? { ean: eanCheck.value || deleteField() } : {}),
@@ -712,6 +796,12 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
     if (!user || !storeId || !deleteTarget) return;
     setDeleting(true);
     try {
+      if (!canSeeProfit) {
+        await deleteRedactedProduct(storeId, storeOwnerUid, deleteTarget.id);
+        setAllProducts((prev) => prev.filter((p) => p.id !== deleteTarget.id));
+        setDeleteTarget(null);
+        return;
+      }
       await deleteDoc(doc(db, 'users', storeOwnerUid, 'stores', storeId, 'products', deleteTarget.id));
       setDeleteTarget(null);
     } catch (e) {
@@ -724,6 +814,18 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
   const handleAdd = async (name: string, price: number, cost?: number, vatRate?: VatRate, ean?: string) => {
     if (!user || !storeId || !addModal) return;
     try {
+      if (!canSeeProfit) {
+        const created = await createRedactedProduct(storeId, storeOwnerUid, {
+          name,
+          price,
+          ...(ean ? { ean } : {}),
+          ...(addModal === 'extra' ? { isExtra: true } : {}),
+          ...(vatPayer && isValidVatRate(vatRate) ? { vatRate } : {}),
+        });
+        setAllProducts((prev) => [...prev, created].sort((a, b) => a.name.localeCompare(b.name, 'cs')));
+        setAddModal(null);
+        return;
+      }
       await addDoc(collection(db, 'users', storeOwnerUid, 'stores', storeId, 'products'), {
         name,
         price,
@@ -895,7 +997,9 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
                         }
                   />
                   <p className="text-xs text-gray-500 dark:text-gray-400 mt-2">
-                    {vatPayer && ' Ceny jsou včetně DPH, marže ze základu bez DPH. * = výchozí sazba prodejny (Nastavení).'}
+                    {vatPayer && (canSeeProfit
+                      ? ' Ceny jsou včetně DPH, marže ze základu bez DPH. * = výchozí sazba prodejny (Nastavení).'
+                      : ' Ceny jsou včetně DPH. * = výchozí sazba prodejny (Nastavení).')}
                   </p>
                 </>
               )}
@@ -950,7 +1054,9 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
                   />
                   <p className="text-xs text-gray-500 dark:text-gray-400 mt-2">
                     {filteredExtras.length} z {extras.length} extras
-                    {vatPayer && ' Ceny jsou včetně DPH, marže ze základu bez DPH. * = výchozí sazba prodejny (Nastavení).'}
+                    {vatPayer && (canSeeProfit
+                      ? ' Ceny jsou včetně DPH, marže ze základu bez DPH. * = výchozí sazba prodejny (Nastavení).'
+                      : ' Ceny jsou včetně DPH. * = výchozí sazba prodejny (Nastavení).')}
                   </p>
                 </>
               )}
@@ -962,7 +1068,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
       <AnimatePresence>
         {importOpen && user && (
           <BulkImportModal key={storeOwnerUid + storeId} uid={storeOwnerUid} storeId={storeId}
-            existing={allProducts} vat={vatPayer} onClose={() => setImportOpen(false)}
+            existing={allProducts} vat={vatPayer} showCost={canSeeProfit} onClose={() => setImportOpen(false)}
             onSaved={() => { setImportOpen(false); setProductSearch(''); setCategoryFilter(''); }} />
         )}
         {addModal && (
@@ -971,7 +1077,8 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
             onAdd={handleAdd}
             title={addModal === 'extra' ? 'Nové extra' : 'Nový produkt'}
             submitLabel={addModal === 'extra' ? 'Vytvořit extra' : 'Vytvořit produkt'}
-            costRequired={addModal === 'product'}
+            costRequired={canSeeProfit && addModal === 'product'}
+            showCost={canSeeProfit}
             defaultVatRate={vatPayer ? storeDefaultVatRate(storeDoc) : null}
             showEan={addModal === 'product'}
             eanOwner={(ean) => eanOwner(ean)}

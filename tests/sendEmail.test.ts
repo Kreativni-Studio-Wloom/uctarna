@@ -2,11 +2,18 @@ vi.mock('@/lib/server/plan', () => ({ requirePlan: vi.fn() }));
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
-const h = vi.hoisted(() => ({ sent: [] as { to: string; subject: string; html: string; text: string }[], limited: false }));
+const h = vi.hoisted(() => ({
+  sent: [] as { to: string; subject: string; html: string; text: string }[],
+  limited: false,
+  access: null as null | { isOwner: boolean; permissions: Record<string, boolean> },
+}));
 vi.mock('@/lib/eet/http', () => ({ authenticate: async (r: Request) => (r.headers.has('authorization') ? 'u1' : null), assertEmailVerified: () => undefined }));
 vi.mock('@/lib/firebase-admin', () => ({ adminDb: {}, adminAuth: { getUser: async () => ({ email: 'majitel@example.com' }) } }));
 vi.mock('@/lib/mailer', () => ({ sendServiceEmail: async (m: (typeof h.sent)[number]) => void h.sent.push(m) }));
 vi.mock('@/lib/loyalty/server/core', async () => { const { HttpError } = await import('@/lib/eet/db'); return { HttpError, rateLimit: async () => { if (h.limited) throw new HttpError(429, 'rate_limited', 'x'); } }; });
+vi.mock('@/lib/employees/server', () => ({
+  resolveStoreAccess: async () => h.access ?? { isOwner: true, permissions: { reportsView: true, reportsClose: true, reportsProfit: true } },
+}));
 
 const { POST } = await import('@/app/api/send-email/route');
 const { buildEmailReportData } = await import('@/lib/email');
@@ -18,7 +25,7 @@ const report = buildEmailReportData(
 const post = (body: unknown, signed = true) => POST(new NextRequest('https://uctarna.eu/api/send-email', { method: 'POST', body: JSON.stringify(body), headers: signed ? { authorization: 'Bearer x' } : {} }));
 
 describe('/api/send-email', () => {
-  beforeEach(() => { h.sent.length = 0; h.limited = false; });
+  beforeEach(() => { h.sent.length = 0; h.limited = false; h.access = null; });
 
   it('uzávěrku složí server a pošle ji jen na e-mail účtu', async () => {
     expect((await post({ report, actionName: 'Směna\r\nBcc: x', to: 'cizi@example.com' })).status).toBe(200);
@@ -27,6 +34,15 @@ describe('/api/send-email', () => {
     expect(h.sent[0].subject).not.toMatch(/[\r\n]/);
     expect(h.sent[0].html).toContain('Kavárna &lt;b&gt;U&lt;/b&gt;');
     expect(h.sent[0].html).not.toContain('<img src=x');
+    expect(h.sent[0].text).toContain('120 Kč');
+  });
+  it('zaměstnanci bez reportsProfit vynechá zisk a náklady z e-mailové uzávěrky', async () => {
+    h.access = { isOwner: false, permissions: { reportsView: true, reportsClose: true, reportsProfit: false } };
+    expect((await post({ report, storeId: 's1', ownerUid: 'owner1' })).status).toBe(200);
+    expect(h.sent).toHaveLength(1);
+    expect(h.sent[0].html).not.toContain('Zisk');
+    expect(h.sent[0].text).not.toContain('Zisk');
+    expect(h.sent[0].text).not.toContain('(zisk:');
     expect(h.sent[0].text).toContain('120 Kč');
   });
   it('cizí obsah, nepřihlášený a vyčerpaný limit neprojdou', async () => {

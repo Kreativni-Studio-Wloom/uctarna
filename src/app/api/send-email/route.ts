@@ -77,7 +77,11 @@ export async function POST(request: NextRequest) {
             productSummary: rawReport.productSummary.map((p) => ({ ...p, totalProfit: 0 })),
           };
       const actionName = parsed.data.actionName?.trim() || undefined;
-      await sendServiceEmail({ to, subject: reportSubject(report, actionName), ...generateEmailContent(report, actionName) });
+      await sendServiceEmail({
+        to,
+        subject: reportSubject(report, actionName),
+        ...generateEmailContent(report, actionName, { hideProfit: !canSeeProfit }),
+      });
     }
     return NextResponse.json({ success: true, message: 'E-mail byl odeslán' });
   } catch (error) {

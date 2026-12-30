@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { HttpError, ID_RE, allocateReceiptNo, compact, paths, ts, type Db } from './db';
 import { isEetEnabled, resolveEetSettings } from './flags';
 import { registerSale, type RegisterOptions, type RegisterOutcome } from './register';
+import { hydrateSaleItemCosts } from '@/lib/employees/saleCosts';
 import { saleLoyaltySchema } from '@/lib/loyalty/config';
 import { loyaltyOutboxPath, outboxEntry } from '@/lib/loyalty/server/sale';
 import type { CartItem, SaleEet, Store } from '@/types';
@@ -162,6 +163,9 @@ export async function finalizeSale(db: Db, uid: string, input: FinalizeInput, op
   const { storeId, documentId } = input;
   const storeRef = db.doc(paths.store(uid, storeId));
   const saleRef = db.doc(paths.sale(uid, storeId, documentId));
+  // Doplníme případně chybějící `cost` z katalogu na serveru (zaměstnanci bez `reportsProfit`
+  // ani sdílený košík nákupní ceny nedrží); do odpovědi klientovi se náklady nikdy nevrací.
+  const hydratedItems = await hydrateSaleItemCosts(db, uid, storeId, input.sale.items);
 
   const written = await db.runTransaction(async (tx) => {
     const storeSnap = await tx.get(storeRef);
@@ -182,6 +186,7 @@ export async function finalizeSale(db: Db, uid: string, input: FinalizeInput, op
     });
     const doc = compact({
       ...input.sale,
+      items: hydratedItems,
       documentId,
       createdAt: ts(now),
       storeId,

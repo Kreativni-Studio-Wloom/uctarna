@@ -2,9 +2,14 @@
 
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
-import { useStoreOwnerUid } from '@/contexts/StoreContext';
+import { useStoreOwnerUid, useStorePermission } from '@/contexts/StoreContext';
 import { collection, query, onSnapshot, updateDoc, deleteDoc, doc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
+import {
+  deleteRedactedProduct,
+  fetchRedactedProducts,
+  updateRedactedProduct,
+} from '@/lib/employees/storeDataClient';
 import { Product } from '@/types';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Edit, Trash2, Save, X, Package, Search } from 'lucide-react';
@@ -18,6 +23,7 @@ interface ProductEditorProps {
 export const ProductEditor: React.FC<ProductEditorProps> = ({ storeId, onClose }) => {
   const { user } = useAuth();
   const ownerUid = useStoreOwnerUid();
+  const canSeeProfit = useStorePermission('reportsProfit');
   const [products, setProducts] = useState<Product[]>([]);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [editName, setEditName] = useState('');
@@ -37,6 +43,24 @@ export const ProductEditor: React.FC<ProductEditorProps> = ({ storeId, onClose }
   // Načtení produktů
   useEffect(() => {
     if (!user || !ownerUid || !storeId) return;
+
+    if (!canSeeProfit) {
+      let active = true;
+      fetchRedactedProducts(storeId, ownerUid)
+        .then((data) => {
+          if (active) {
+            setProducts(data);
+            setLoading(false);
+          }
+        })
+        .catch((error) => {
+          console.error('❌ Error loading products:', error);
+          if (active) setLoading(false);
+        });
+      return () => {
+        active = false;
+      };
+    }
 
     const productsQuery = query(
       collection(db, 'users', ownerUid, 'stores', storeId, 'products')
@@ -72,7 +96,7 @@ export const ProductEditor: React.FC<ProductEditorProps> = ({ storeId, onClose }
     });
 
     return unsubscribe;
-  }, [user, ownerUid, storeId]);
+  }, [user, ownerUid, storeId, canSeeProfit]);
 
   // Zahájení editace produktu
   const startEditing = (product: Product) => {
@@ -100,6 +124,18 @@ export const ProductEditor: React.FC<ProductEditorProps> = ({ storeId, onClose }
 
     setSaving(true);
     try {
+      if (!canSeeProfit) {
+        const updated = await updateRedactedProduct(storeId, ownerUid, editingProduct.id, {
+          name: editName.trim(),
+          price: editPrice,
+        });
+        setProducts((prev) =>
+          prev.map((p) => (p.id === updated.id ? updated : p)).sort((a, b) => a.name.localeCompare(b.name, 'cs'))
+        );
+        cancelEditing();
+        return;
+      }
+
       const productRef = doc(db, 'users', ownerUid, 'stores', storeId, 'products', editingProduct.id);
       
       await updateDoc(productRef, {
@@ -129,6 +165,11 @@ export const ProductEditor: React.FC<ProductEditorProps> = ({ storeId, onClose }
 
     setDeleting(productId);
     try {
+      if (!canSeeProfit) {
+        await deleteRedactedProduct(storeId, ownerUid, productId);
+        setProducts((prev) => prev.filter((p) => p.id !== productId));
+        return;
+      }
       const productRef = doc(db, 'users', ownerUid, 'stores', storeId, 'products', productId);
       await deleteDoc(productRef);
 
@@ -247,20 +288,22 @@ export const ProductEditor: React.FC<ProductEditorProps> = ({ storeId, onClose }
                               step="0.01"
                             />
                           </div>
-                          <div>
-                            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                              Náklady (Kč) <span className="text-gray-500 text-xs">(nepovinné)</span>
-                            </label>
-                            <input
-                              type="number"
-                              value={editCost || ''}
-                              onChange={(e) => setEditCost(e.target.value ? Number(e.target.value) : undefined)}
-                              className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:border-transparent"
-                              placeholder="0"
-                              min="0"
-                              step="0.01"
-                            />
-                          </div>
+                          {canSeeProfit && (
+                            <div>
+                              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                                Náklady (Kč) <span className="text-gray-500 text-xs">(nepovinné)</span>
+                              </label>
+                              <input
+                                type="number"
+                                value={editCost || ''}
+                                onChange={(e) => setEditCost(e.target.value ? Number(e.target.value) : undefined)}
+                                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-brand-500 focus:border-transparent"
+                                placeholder="0"
+                                min="0"
+                                step="0.01"
+                              />
+                            </div>
+                          )}
                           <div className="flex space-x-2">
                             <button
                               onClick={saveProduct}
@@ -293,7 +336,7 @@ export const ProductEditor: React.FC<ProductEditorProps> = ({ storeId, onClose }
                             <p className="text-2xl font-bold text-brand-600 dark:text-brand-400">
                               {product.price} Kč
                             </p>
-                            {product.cost !== undefined && (
+                            {canSeeProfit && product.cost !== undefined && (
                               <p className="text-sm text-gray-600 dark:text-gray-400">
                                 Náklady: {product.cost} Kč
                               </p>

@@ -6,6 +6,7 @@ import { collection, doc, serverTimestamp, writeBatch } from 'firebase/firestore
 import { auth, db } from '@/lib/firebase';
 import { type Draft, emptyRow, limit, review } from '@/lib/productImport';
 import { readProducts } from '@/lib/productFiles';
+import { bulkCreateRedactedProducts } from '@/lib/employees/storeDataClient';
 import type { Product } from '@/types';
 
 interface Props {
@@ -13,6 +14,8 @@ interface Props {
   uid: string;
   storeId: string;
   vat: boolean;
+  /** Skryje nákupní ceny a uloží produkty přes redigovaný serverový endpoint (zaměstnanec bez `reportsProfit`). */
+  showCost?: boolean;
   onClose: () => void;
   onSaved: () => void;
 }
@@ -40,7 +43,7 @@ const button =
   'inline-flex items-center justify-center gap-2 rounded-lg border dark:border-gray-600 px-3 py-2 text-sm font-medium cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-700';
 const labels = { name: 'Název', price: 'Cena (Kč)', cost: 'Náklady (Kč)', category: 'Kategorie', ean: 'EAN' };
 
-export function BulkImportModal({ existing, uid, storeId, vat, onClose, onSaved }: Props) {
+export function BulkImportModal({ existing, uid, storeId, vat, showCost = true, onClose, onSaved }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const element = dialog.current!;
@@ -50,6 +53,7 @@ export function BulkImportModal({ existing, uid, storeId, vat, onClose, onSaved 
   const [rows, setRows] = useState<(Draft & { skipped?: boolean })[]>([]);
   const [busy, setBusy] = useState('');
   const [errors, setErrors] = useState<string[]>([]);
+  const visibleKeys = (Object.keys(labels) as (keyof typeof labels)[]).filter((k) => showCost || k !== 'cost');
   const checked = review(rows.filter((r) => !r.skipped), existing, vat);
   let selectedIndex = 0;
   const results = rows.map((row) => row.skipped ? undefined : checked[selectedIndex++]);
@@ -67,7 +71,7 @@ export function BulkImportModal({ existing, uid, storeId, vat, onClose, onSaved 
         if (!products.length) throw Error('Žádné produkty k načtení.');
         if (rows.length + added.length + products.length > limit)
           throw Error('Najednou lze přidat až 500 produktů. Rozdělte import.');
-        added.push(...products);
+        added.push(...(showCost ? products : products.map((p) => ({ ...p, cost: '' }))));
       } catch (e) {
         issues.push(file.name + ' – ' + (e instanceof Error ? e.message : 'Soubor nelze otevřít.'));
       }
@@ -81,6 +85,21 @@ export function BulkImportModal({ existing, uid, storeId, vat, onClose, onSaved 
     if (busy || invalid || !checked.length) return;
     setBusy('Ukládám…');
     try {
+      if (!showCost) {
+        await bulkCreateRedactedProducts(
+          storeId,
+          uid,
+          checked.map(({ product }) => ({
+            name: product.name,
+            price: product.price,
+            ...(product.category ? { category: product.category } : {}),
+            ...(product.ean ? { ean: product.ean } : {}),
+            ...(product.vatRate !== undefined ? { vatRate: product.vatRate } : {}),
+          }))
+        );
+        onSaved();
+        return;
+      }
       const batch = writeBatch(db);
       const products = collection(db, 'users', uid, 'stores', storeId, 'products');
       for (const { product } of checked) {
@@ -151,7 +170,7 @@ export function BulkImportModal({ existing, uid, storeId, vat, onClose, onSaved 
             <>
               <h3 className="font-semibold">Náhled ({rows.length})</h3>
               <p className="text-sm">
-                Odškrtnuté řádky se nepřidají. Zkontrolujte přepis a ceny{vat && ' včetně DPH'}. Prázdné náklady se uloží jako 0 Kč.
+                Odškrtnuté řádky se nepřidají. Zkontrolujte přepis a ceny{vat && ' včetně DPH'}.{showCost ? ' Prázdné náklady se uloží jako 0 Kč.' : ''}
               </p>
               {rows.map((row, i) => {
                 const edit = (key: keyof typeof labels | 'vatRate', value: string) =>
@@ -166,7 +185,7 @@ export function BulkImportModal({ existing, uid, storeId, vat, onClose, onSaved 
                       Přidat řádek {i + 1}
                     </label>
                     <div className="grid grid-cols-2 sm:flex items-end gap-2">
-                      {(Object.keys(labels) as (keyof typeof labels)[]).map((key) => (
+                      {visibleKeys.map((key) => (
                         <label
                           key={key}
                           className={'text-xs min-w-0 ' + (key === 'name' ? 'col-span-2 flex-[2]' : 'flex-1')}

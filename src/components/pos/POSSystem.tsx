@@ -42,6 +42,8 @@ import { loadBarcodeScanner, prefetchBarcodeScanner } from './scanner/lazy';
 import { scanFeedback, unlockScanAudio } from './scanner/feedback';
 import type { ScanOutcome, ScannerCartLine } from './scanner/BarcodeScanner';
 import { usePosLoyalty } from '@/components/loyalty/pos/usePosLoyalty';
+import { stripCostFromCartItems } from '@/lib/employees/cartSanitize';
+import { fetchRedactedProducts, notifyStoreSalesChanged, onStoreProductsChanged } from '@/lib/employees/storeDataClient';
 
 const CheckoutModal = dynamic(
   () => import('./CheckoutModal').then((m) => ({ default: m.CheckoutModal })),
@@ -111,9 +113,12 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
   const allowReturns = useStorePermission('posRefund');
   const allowDiscounts = useStorePermission('posDiscount');
   const allowPinning = useStorePermission('catalogManage');
+  const canSeeProfit = useStorePermission('reportsProfit');
   const canReadSales = useStorePermission('receiptsView') || useStorePermission('reportsView') || useStorePermission('dispatchManage');
   const storeDoc = useStore();
   const [products, setProducts] = useState<Product[]>([]);
+  /** Nákupní ceny jen v paměti pro majitele/oprávněné (nikdy se neukládají do sdíleného košíku). */
+  const productCostsRef = useRef<Map<string, number>>(new Map());
   const [cart, setCart] = useState<CartItem[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [showCheckout, setShowCheckout] = useState(false);
@@ -228,13 +233,13 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
       await setDoc(
         cartDocRef,
         {
-          items,
+          items: stripCostFromCartItems(items),
           updatedAt: serverTimestamp(),
         },
         { merge: true }
       );
     },
-    [user, storeId]
+    [storeOwnerUid, storeId]
   );
 
   const clearCartState = useCallback(async () => {
@@ -269,7 +274,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
 
       const data = snapshot.data();
       const items: CartItem[] =
-        snapshot.exists() && data && Array.isArray(data.items) ? data.items : [];
+        snapshot.exists() && data && Array.isArray(data.items) ? stripCostFromCartItems(data.items) : [];
 
       if (!hasLoadedCartRef.current) {
         suppressNextSaveRef.current = true;
@@ -384,6 +389,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
 
       if (response.ok) {
         console.log('✅ Prodej uložen z původního okna (SumUp návrat)');
+        notifyStoreSalesChanged(storeId);
         printReceiptNow();
         return;
       }
@@ -687,7 +693,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
 
     try {
       const pendingPurchase: Omit<PendingPurchase, 'id'> = {
-        items: cart,
+        items: stripCostFromCartItems(cart),
         totalAmount,
         discount,
         finalAmount,
@@ -849,15 +855,56 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
   useEffect(() => {
     if (!user || !storeOwnerUid || !storeId) return;
 
+    if (!canSeeProfit) {
+      productCostsRef.current = new Map();
+      let active = true;
+      const load = async () => {
+        try {
+          const data = await fetchRedactedProducts(storeId, storeOwnerUid);
+          if (!active) return;
+          setProducts(data);
+          setLoading(false);
+          setError(null);
+        } catch (err) {
+          if (!active) return;
+          console.error('❌ Error loading redacted products:', err);
+          setError('Chyba při načítání produktů: ' + (err instanceof Error ? err.message : 'Neznámá chyba'));
+          setLoading(false);
+        }
+      };
+      void load();
+      const unsubEvent = onStoreProductsChanged(storeId, () => void load());
+      const onVisible = () => {
+        if (document.visibilityState === 'visible') void load();
+      };
+      const onOnline = () => void load();
+      const timer = window.setInterval(() => {
+        if (document.visibilityState === 'visible') void load();
+      }, 60_000);
+      document.addEventListener('visibilitychange', onVisible);
+      window.addEventListener('online', onOnline);
+      return () => {
+        active = false;
+        unsubEvent();
+        window.clearInterval(timer);
+        document.removeEventListener('visibilitychange', onVisible);
+        window.removeEventListener('online', onOnline);
+      };
+    }
+
     const productsQuery = query(
       collection(db, 'users', storeOwnerUid, 'stores', storeId, 'products')
     );
 
     const unsubscribe = onSnapshot(productsQuery, (snapshot) => {
       const productsData: Product[] = [];
+      const costMap = new Map<string, number>();
 
       snapshot.forEach((doc) => {
         const data = doc.data();
+        if (typeof data.cost === 'number' && Number.isFinite(data.cost)) {
+          costMap.set(doc.id, data.cost);
+        }
 
         const product: Product = {
           id: doc.id,
@@ -876,6 +923,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
         productsData.push(product);
       });
 
+      productCostsRef.current = costMap;
       setProducts(productsData);
       setLoading(false);
       setError(null);
@@ -886,7 +934,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
     });
 
     return unsubscribe;
-  }, [user, storeId]);
+  }, [user, storeOwnerUid, storeId, canSeeProfit]);
 
   // Načítání odložených nákupů
   useEffect(() => {
@@ -905,7 +953,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
         const data = doc.data();
         pendingData.push({
           id: doc.id,
-          items: data.items || [],
+          items: Array.isArray(data.items) ? stripCostFromCartItems(data.items) : [],
           totalAmount: data.totalAmount || 0,
           discount: data.discount || null,
           finalAmount: data.finalAmount || 0,
@@ -1041,7 +1089,6 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
               productId: product.id,
               productName: product.name,
               price: product.price,
-              cost: typeof product.cost === 'number' ? product.cost : null,
               ...cartItemVatFields(product, storeDoc),
               quantity: -1,
               parentItemId: null,
@@ -1074,7 +1121,6 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
             productId: product.id,
             productName: product.name,
             price: product.price,
-            cost: typeof product.cost === 'number' ? product.cost : null,
             ...cartItemVatFields(product, storeDoc),
             quantity: 1,
             parentItemId: null,
@@ -1221,7 +1267,6 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
             productId: p.id,
             productName: p.name,
             price: p.price,
-            cost: typeof p.cost === 'number' ? p.cost : null,
             ...cartItemVatFields(p, storeDoc),
             quantity: 1,
             parentItemId: extrasParentItemId,
@@ -2053,6 +2098,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
             loyalty={loyalty.sale}
             testProductIds={testProductIds}
             productVatRates={productVatRates}
+            productCosts={canSeeProfit ? productCostsRef.current : undefined}
             onEetResult={(result, sale) => {
               if (result.kind === 'legacy' || !storeOwnerUid) return;
               setEetResultSource({ kind: 'checkout', saleId: sale.saleId, save: result, amountLabel: sale.amountLabel, isTest: sale.isTest });

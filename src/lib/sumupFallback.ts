@@ -8,7 +8,7 @@ import { withOfflineEet } from '@/lib/checkoutSale';
 /** Objekt prodeje z payment dat v localStorage (stejný tvar jako před EET). */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function buildFallbackSale(paymentData: any, foreignTxId: string, txCode: string | null) {
-  const { storeId, userId, cartItems, totalAmount, documentId, discount, discountAmount, finalAmount, customerName, tipAmount: rawTip, loyalty } = paymentData;
+  const { storeId, userId, createdByUid, cartItems, totalAmount, documentId, discount, discountAmount, finalAmount, customerName, tipAmount: rawTip, loyalty } = paymentData;
   const tipAmountFallback = typeof rawTip === 'number' && rawTip > 0 ? rawTip : null;
   return {
     items: cartItems,
@@ -18,6 +18,7 @@ export function buildFallbackSale(paymentData: any, foreignTxId: string, txCode:
     createdAt: serverTimestamp(),
     storeId,
     userId,
+    ...(typeof createdByUid === 'string' && createdByUid ? { createdByUid } : {}),
     customerName: customerName || null,
     isRefund: false,
     refundAmount: null,
@@ -50,11 +51,30 @@ export async function saveEetFallbackSale(paymentData: any, foreignTxId: string,
   if (!storeId || !userId || !Array.isArray(paymentData.cartItems)) return 'skipped';
   const saleRef = doc(db, 'users', userId, 'stores', storeId, 'sales', documentId || foreignTxId);
   const data = withOfflineEet(buildFallbackSale(paymentData, foreignTxId, txCode), new Date());
-  return runTransaction(db, async (tx) => {
-    const existing = await tx.get(saleRef);
-    if (existing.exists()) return 'exists' as const;
-    tx.set(saleRef, data);
-    if (paymentData.loyalty) tx.set(doc(db, 'users', userId, 'stores', storeId, 'state', 'loyalty', 'loyaltyOutbox', saleRef.id), { op: 'settle', saleId: saleRef.id, at: serverTimestamp() });
-    return 'created' as const;
-  });
+  try {
+    return await runTransaction(db, async (tx) => {
+      const existing = await tx.get(saleRef);
+      if (existing.exists()) return 'exists' as const;
+      tx.set(saleRef, data);
+      if (paymentData.loyalty) tx.set(doc(db, 'users', userId, 'stores', storeId, 'state', 'loyalty', 'loyaltyOutbox', saleRef.id), { op: 'settle', saleId: saleRef.id, at: serverTimestamp() });
+      return 'created' as const;
+    });
+  } catch (e) {
+    // Zaměstnanec bez `reportsProfit` nesmí číst `sales` přímo (tx.get selže s permission-denied),
+    // ale `create` má povolený; pokud už doklad uložil server, `update` pravidla odmítnou.
+    const code = (e as { code?: string })?.code;
+    if (code === 'permission-denied') {
+      try {
+        const { setDoc } = await import('firebase/firestore');
+        await setDoc(saleRef, data);
+        if (paymentData.loyalty) {
+          await setDoc(doc(db, 'users', userId, 'stores', storeId, 'state', 'loyalty', 'loyaltyOutbox', saleRef.id), { op: 'settle', saleId: saleRef.id, at: serverTimestamp() });
+        }
+        return 'created';
+      } catch {
+        return 'exists';
+      }
+    }
+    throw e;
+  }
 }

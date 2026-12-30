@@ -6,6 +6,7 @@ import { fetchSumUpPaymentState, fetchSumUpTerminalTip } from '@/lib/sumup-serve
 import { serializeEet } from '@/lib/eet/db';
 import { registerSale, type RegisterOutcome } from '@/lib/eet/register';
 import { saveSumUpSale } from '@/lib/eet/sumupSale';
+import { hydrateSaleItemCosts } from '@/lib/employees/saleCosts';
 import { parseSaleLoyalty, settleLater } from '@/lib/loyalty/server/sale';
 
 // ----------------------------------------------------------------------------
@@ -42,6 +43,8 @@ export interface RecordSumUpInput {
   loyalty?: unknown;
   /** uid z ověřeného ID tokenu; u cronu = userId z rozpracované platby (zapsat ji smí jen vlastník). */
   authUid: string | null;
+  /** Skutečný uživatel (majitel nebo zaměstnanec), který platbu provedl. */
+  createdByUid?: string | null;
 }
 
 /** Uloží prodej z úspěšné SumUp platby (spropitné, počty kusů, EET) a smaže rozpracovanou platbu. */
@@ -63,15 +66,22 @@ export async function recordSumUpPayment(input: RecordSumUpInput) {
   const saleFinalAmount = baseFinal + terminalTip;
 
   const loyalty = input.loyalty ? parseSaleLoyalty(input.loyalty) : undefined;
+  const hydratedItems = await hydrateSaleItemCosts(
+    adminDb,
+    userId,
+    storeId,
+    cartItems as Array<{ productId?: string; cost?: number | null }>
+  );
 
   const sale = {
-    items: cartItems,
+    items: hydratedItems,
     totalAmount: saleTotalAmount,
     paymentMethod: 'card',
     documentId,
     createdAt: FieldValue.serverTimestamp(),
     storeId,
     userId,
+    createdByUid: input.createdByUid ?? userId,
     customerName: input.customerName || null,
     isRefund: false,
     refundAmount: null,
@@ -181,6 +191,7 @@ function fromPending(userId: string, storeId: string, documentId: string, p: Rec
     appTipAmount: Number.isFinite(tipRaw) && tipRaw > 0 ? tipRaw : 0,
     loyalty: p.loyalty,
     authUid,
+    createdByUid: typeof p.createdByUid === 'string' ? p.createdByUid : userId,
   };
 }
 

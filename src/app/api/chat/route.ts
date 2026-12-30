@@ -1,4 +1,5 @@
 import { requirePlan } from '@/lib/server/plan';
+import { createRedactedProducts } from '@/lib/employees/redactedData';
 import { resolveStoreAccess, type ResolvedStoreAccess } from '@/lib/employees/server';
 import { createAnthropic } from '@ai-sdk/anthropic';
 import {
@@ -48,7 +49,7 @@ const TEST_SALES_PROMPT =
 
 const STORE_TIMEZONE = 'Europe/Prague';
 
-function buildSystemPrompt(now = new Date()): string {
+function buildSystemPrompt(now = new Date(), canSeeProfit = true): string {
   const currentDateTime = new Intl.DateTimeFormat('cs-CZ', {
     weekday: 'long',
     year: 'numeric',
@@ -68,7 +69,32 @@ function buildSystemPrompt(now = new Date()): string {
     timeZone: STORE_TIMEZONE,
   }).format(now);
 
-  return `${SYSTEM_PROMPT} ${TEST_SALES_PROMPT}\n\nCurrent date and time in store timezone (${STORE_TIMEZONE}): ${currentDateTime} (calendar date ${calendarDate}). Treat this as authoritative "now" when the user asks about today, yesterday, this week, or the current time.`;
+  const profitGuard = canSeeProfit
+    ? ''
+    : '\n\nAccess restriction: This user does NOT have permission to view or edit purchase costs (nákupní ceny), margins, or profit. Do not disclose or estimate purchase costs, margins, or profit, and inform the user politely if they ask for them.';
+
+  return `${SYSTEM_PROMPT} ${TEST_SALES_PROMPT}${profitGuard}\n\nCurrent date and time in store timezone (${STORE_TIMEZONE}): ${currentDateTime} (calendar date ${calendarDate}). Treat this as authoritative "now" when the user asks about today, yesterday, this week, or the current time.`;
+}
+
+function stripProfitFields<T>(value: T): T {
+  if (!value || typeof value !== 'object') return value;
+  const clone = JSON.parse(JSON.stringify(value)) as unknown;
+  const strip = (obj: unknown) => {
+    if (!obj || typeof obj !== 'object') return;
+    if (Array.isArray(obj)) {
+      obj.forEach(strip);
+      return;
+    }
+    const rec = obj as Record<string, unknown>;
+    for (const key of ['totalCosts', 'totalProfit', 'profit', 'cost', 'purchasePrice', 'margin']) {
+      if (key in rec) delete rec[key];
+    }
+    for (const val of Object.values(rec)) {
+      strip(val);
+    }
+  };
+  strip(clone);
+  return clone as T;
 }
 
 export const maxDuration = 300;
@@ -122,7 +148,7 @@ export async function POST(req: Request) {
 
     const result = streamText({
       model: anthropic('claude-haiku-4-5-20251001'),
-      system: buildSystemPrompt(),
+      system: buildSystemPrompt(new Date(), can('reportsProfit')),
       messages: await convertToModelMessages(messages),
       maxOutputTokens: 8000,
       tools: {
@@ -320,22 +346,7 @@ export async function POST(req: Request) {
 
             try {
               const res = await fetchClosure(context.userId, context.storeId, date, includeTest);
-              if (!can('reportsProfit') && res && typeof res === 'object') {
-                const clone = JSON.parse(JSON.stringify(res)) as Record<string, unknown>;
-                const strip = (obj: unknown) => {
-                  if (!obj || typeof obj !== 'object') return;
-                  for (const key of ['totalCosts', 'totalProfit', 'profit', 'cost', 'margin']) {
-                    if (key in (obj as Record<string, unknown>)) delete (obj as Record<string, unknown>)[key];
-                  }
-                  for (const val of Object.values(obj as Record<string, unknown>)) {
-                    if (Array.isArray(val)) val.forEach(strip);
-                    else if (val && typeof val === 'object') strip(val);
-                  }
-                };
-                strip(clone);
-                return clone;
-              }
-              return res;
+              return can('reportsProfit') ? res : stripProfitFields(res);
             } catch (error) {
               console.error('❌ getClosures tool error:', error);
               return { error: 'Failed to load closure report from Firebase.', closure: null };
@@ -388,7 +399,7 @@ export async function POST(req: Request) {
             }
 
             try {
-              return await executeSendClosure(context.userId, context.storeId, {
+              const res = await executeSendClosure(context.userId, context.storeId, {
                 type,
                 date,
                 startDate,
@@ -399,6 +410,7 @@ export async function POST(req: Request) {
                 confirmed,
                 includeTest,
               });
+              return can('reportsProfit') ? res : stripProfitFields(res);
             } catch (error) {
               console.error('❌ sendClosure tool error:', error);
               return {
@@ -438,11 +450,12 @@ export async function POST(req: Request) {
             }
 
             try {
-              return await executeUpdateProduct(context.userId, context.storeId, {
+              const res = await executeUpdateProduct(context.userId, context.storeId, {
                 productId,
                 updates,
                 confirmed,
               });
+              return can('reportsProfit') ? res : stripProfitFields(res);
             } catch (error) {
               console.error('❌ updateProduct tool error:', error);
               return {
@@ -459,7 +472,7 @@ export async function POST(req: Request) {
           inputSchema: z.object({
             name: z.string().describe('Product name'),
             price: z.number().nonnegative().describe('Selling price in CZK'),
-            cost: z.number().nonnegative().describe('Purchase cost (nákupka) in CZK'),
+            cost: z.number().nonnegative().optional().describe('Purchase cost (nákupka) in CZK (only when permitted)'),
             category: z.string().optional().describe('Optional product category'),
             confirmed: z
               .boolean()
@@ -473,12 +486,47 @@ export async function POST(req: Request) {
             if (!can('catalogManage')) {
               return { ...denied, created: false };
             }
+            if (!can('reportsProfit')) {
+              if (cost !== undefined) {
+                return { error: 'Nemáte oprávnění nastavovat nákupní ceny.', created: false };
+              }
+              const trimmedName = name.trim();
+              if (!trimmedName) {
+                return { created: false, requiresConfirmation: false, error: 'Product name is required.', message: 'Product name is required.' };
+              }
+              const cleanCategory = category?.trim() || undefined;
+              const preview = { name: trimmedName, price, ...(cleanCategory ? { category: cleanCategory } : {}) };
+              if (!confirmed) {
+                const categorySuffix = cleanCategory ? `, Category: ${cleanCategory}` : '';
+                return {
+                  created: false,
+                  requiresConfirmation: true,
+                  product: preview,
+                  message: `I am ready to add a new product: ${trimmedName}, Price: ${price}${categorySuffix}. Do you confirm?`,
+                };
+              }
+              try {
+                const [created] = await createRedactedProducts(userId, context.storeId, context.userId, [
+                  { name: trimmedName, price, ...(cleanCategory ? { category: cleanCategory } : {}) },
+                ]);
+                return {
+                  created: true,
+                  requiresConfirmation: false,
+                  productId: created.id,
+                  product: preview,
+                  message: `Product "${trimmedName}" was created successfully.`,
+                };
+              } catch (error) {
+                console.error('❌ createProduct tool error:', error);
+                return { created: false, error: 'Failed to create product.', message: 'Failed to create product.' };
+              }
+            }
 
             try {
               return await executeCreateProduct(context.userId, context.storeId, {
                 name,
                 price,
-                cost,
+                cost: cost ?? 0,
                 category,
                 confirmed,
               });

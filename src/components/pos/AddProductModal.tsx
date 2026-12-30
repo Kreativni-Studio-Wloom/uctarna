@@ -17,6 +17,8 @@ interface AddProductModalProps {
   title?: string;
   submitLabel?: string;
   costRequired?: boolean;
+  /** Zobrazí pole nákupních cen (skryto pro zaměstnance bez `reportsProfit`). */
+  showCost?: boolean;
   /** Prodejna je plátce DPH: zobrazí výběr sazby (předvyplněná výchozí sazba prodejny). */
   defaultVatRate?: VatRate | null;
   /** Zobrazí volitelné pole EAN (s načtením kamerou). */
@@ -31,11 +33,13 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
   title = 'Nový produkt',
   submitLabel = 'Vytvořit produkt',
   costRequired = false,
+  showCost = true,
   defaultVatRate = null,
   showEan = false,
   eanOwner,
 }) => {
   const showVat = defaultVatRate !== null;
+  const effectiveCostRequired = showCost && costRequired;
   const [vatRate, setVatRate] = useState<VatRate>(defaultVatRate ?? 21);
   const [name, setName] = useState('');
   const [price, setPrice] = useState('');
@@ -52,10 +56,10 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
     const priceNumber = parseFloat(price);
     if (isNaN(priceNumber) || priceNumber <= 0) return;
 
-    if (costRequired && !cost.trim()) return;
+    if (effectiveCostRequired && !cost.trim()) return;
 
-    const costNumber = cost.trim() ? parseFloat(cost) : 0;
-    if (isNaN(costNumber) || costNumber < 0) return;
+    const costNumber = showCost ? (cost.trim() ? parseFloat(cost) : 0) : undefined;
+    if (showCost && (costNumber === undefined || isNaN(costNumber) || costNumber < 0)) return;
 
     let eanValue = '';
     if (showEan) {
@@ -182,22 +186,24 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
                 </div>
               )}
 
-              <div>
-                <label htmlFor="productCost" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                  {showVat ? 'Náklady bez DPH (Kč)' : 'Náklady (Kč)'}{!costRequired && <span className="text-gray-500 text-sm"> (nepovinné)</span>}
-                </label>
-                <input
-                  id="productCost"
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  value={cost}
-                  onChange={(e) => setCost(e.target.value)}
-                  required={costRequired}
-                  className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-transparent bg-white dark:bg-gray-700 text-gray-900 dark:text-white transition-all duration-200"
-                  placeholder="0.00"
-                />
-              </div>
+              {showCost && (
+                <div>
+                  <label htmlFor="productCost" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                    {showVat ? 'Náklady bez DPH (Kč)' : 'Náklady (Kč)'}{!effectiveCostRequired && <span className="text-gray-500 text-sm"> (nepovinné)</span>}
+                  </label>
+                  <input
+                    id="productCost"
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={cost}
+                    onChange={(e) => setCost(e.target.value)}
+                    required={effectiveCostRequired}
+                    className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-transparent bg-white dark:bg-gray-700 text-gray-900 dark:text-white transition-all duration-200"
+                    placeholder="0.00"
+                  />
+                </div>
+              )}
 
               {showEan && (
                 <div>
@@ -251,7 +257,7 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
                   whileHover={{ scale: 1.02 }}
                   whileTap={{ scale: 0.98 }}
                   type="submit"
-                  disabled={loading || !name.trim() || !price.trim() || (costRequired && !cost.trim())}
+                  disabled={loading || !name.trim() || !price.trim() || (effectiveCostRequired && !cost.trim())}
                   className="flex-1 bg-gradient-to-r from-brand-500 to-brand-700 text-white px-4 py-3 rounded-lg font-medium hover:from-brand-600 hover:to-brand-800 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200"
                 >
                   {loading ? (

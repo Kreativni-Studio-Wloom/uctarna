@@ -95,6 +95,7 @@ export async function POST(request: NextRequest) {
       appTipAmount: typeof tipAmountRaw === 'number' && tipAmountRaw > 0 ? tipAmountRaw : 0,
       loyalty: body.loyalty,
       authUid: effectiveAuthUid,
+      createdByUid: authUid,
     });
     return NextResponse.json(result);
   } catch (error) {

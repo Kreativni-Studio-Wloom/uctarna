@@ -28,6 +28,13 @@ import { SaleLoyaltyDetail } from '@/components/loyalty/pos/SaleLoyaltyDetail';
 import { reverseSale } from '@/components/loyalty/pos/api';
 import { saleDiscountRows } from '@/lib/saleDiscounts';
 import { filterCatalogCartItems } from './quickSale';
+import {
+  deleteRedactedSales,
+  fetchRedactedSalesPage,
+  fetchRedactedSalesRange,
+  notifyStoreSalesChanged,
+  onStoreSalesChanged,
+} from '@/lib/employees/storeDataClient';
 
 interface ReceiptsViewProps {
   storeId: string;
@@ -193,6 +200,7 @@ export const ReceiptsView: React.FC<ReceiptsViewProps> = ({ storeId }) => {
   const { user } = useAuth();
   const storeOwnerUid = useStoreOwnerUid() ?? '';
   const canRefund = useStorePermission('posRefund');
+  const canSeeProfit = useStorePermission('reportsProfit');
   const storeDoc = useStore();
   const [pageSales, setPageSales] = useState<Sale[]>([]);
   const [allSales, setAllSales] = useState<Sale[]>([]);
@@ -213,6 +221,8 @@ export const ReceiptsView: React.FC<ReceiptsViewProps> = ({ storeId }) => {
   const [testFilter, setTestFilter] = useState<TestFilter>('all');
   const [includeTestInDayPdf, setIncludeTestInDayPdf] = useState(false);
   const pageCursorsRef = useRef<(QueryDocumentSnapshot<DocumentData> | null)[]>([]);
+  const redactedCursorsRef = useRef<(string | null)[]>([]);
+  const [redactedRefreshTick, setRedactedRefreshTick] = useState(0);
   // EET 2.0 (jen při zapnutém EET): fronta neodeslaných dokladů, filtr chyb, storno místo mazání.
   const eetEnabled = isEetEnabled(storeDoc);
   const eetQueue = useEetQueue<Sale>(storeOwnerUid, storeId, eetEnabled);
@@ -264,11 +274,56 @@ export const ReceiptsView: React.FC<ReceiptsViewProps> = ({ storeId }) => {
     };
   }, [showMenu]);
 
+  // Reakce na změnu dokladů v redigovaném režimu (nový prodej, storno, smazání, obnovení viditelnosti)
+  useEffect(() => {
+    if (canSeeProfit || !storeId) return;
+    const bump = () => setRedactedRefreshTick((v) => v + 1);
+    const unsub = onStoreSalesChanged(storeId, bump);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') bump();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      unsub();
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [canSeeProfit, storeId]);
+
   // Běžný režim: načítat vždy jen jednu stránku (12 dokladů).
   useEffect(() => {
-    if (!user || !storeId || isSearchMode || isDayMode) return;
+    if (!user || !storeOwnerUid || !storeId || isSearchMode || isDayMode) return;
 
     setPageLoading(true);
+
+    if (!canSeeProfit) {
+      let cancelled = false;
+      const prevCursor = currentPage > 1 ? redactedCursorsRef.current[currentPage - 2] : null;
+      if (currentPage > 1 && !prevCursor) {
+        setPageLoading(false);
+        return;
+      }
+      fetchRedactedSalesPage(storeId, storeOwnerUid, { limit: ITEMS_PER_PAGE, cursor: prevCursor })
+        .then((res) => {
+          if (cancelled) return;
+          setPageSales(res.sales);
+          setHasNextPage(res.hasMore);
+          if (res.nextCursor) {
+            redactedCursorsRef.current[currentPage - 1] = res.nextCursor;
+          }
+          setPageLoading(false);
+        })
+        .catch((error) => {
+          console.error('❌ Chyba při načítání dokladů:', error);
+          if (!cancelled) {
+            setPageSales([]);
+            setPageLoading(false);
+          }
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+
     const salesRef = collection(db, 'users', storeOwnerUid, 'stores', storeId, 'sales');
 
     const prevCursor = currentPage > 1 ? pageCursorsRef.current[currentPage - 2] : null;
@@ -308,17 +363,41 @@ export const ReceiptsView: React.FC<ReceiptsViewProps> = ({ storeId }) => {
     });
 
     return unsubscribe;
-  }, [user, storeId, currentPage, isSearchMode, isDayMode]);
+  }, [user, storeOwnerUid, storeId, currentPage, isSearchMode, isDayMode, canSeeProfit, redactedRefreshTick]);
 
-  // Režim výběru dne: načíst všechny doklady za vybraný den (realtime).
+  // Režim výběru dne: načíst všechny doklady za vybraný den.
   useEffect(() => {
-    if (!user || !storeId || !filterDate || isSearchMode) {
+    if (!user || !storeOwnerUid || !storeId || !filterDate || isSearchMode) {
       setDaySales([]);
       setDayLoading(false);
       return;
     }
 
     setDayLoading(true);
+    if (!canSeeProfit) {
+      let cancelled = false;
+      fetchRedactedSalesRange(storeId, storeOwnerUid, {
+        fromMs: startOfDay(filterDate).getTime(),
+        toMs: endOfDay(filterDate).getTime(),
+      })
+        .then((list) => {
+          if (!cancelled) {
+            setDaySales(list);
+            setDayLoading(false);
+          }
+        })
+        .catch((error) => {
+          console.error('❌ Chyba při načítání dokladů za den:', error);
+          if (!cancelled) {
+            setDaySales([]);
+            setDayLoading(false);
+          }
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+
     const salesRef = collection(db, 'users', storeOwnerUid, 'stores', storeId, 'sales');
     const q = query(
       salesRef,
@@ -346,11 +425,11 @@ export const ReceiptsView: React.FC<ReceiptsViewProps> = ({ storeId }) => {
     );
 
     return unsubscribe;
-  }, [user, storeId, filterDate, isSearchMode]);
+  }, [user, storeOwnerUid, storeId, filterDate, isSearchMode, canSeeProfit, redactedRefreshTick]);
 
-  // Režim vyhledávání: jednorázově načíst historii (getDocs), ne realtime listener na celou kolekci.
+  // Režim vyhledávání: jednorázově načíst historii, ne realtime listener na celou kolekci.
   useEffect(() => {
-    if (!user || !storeId || !isSearchMode) {
+    if (!user || !storeOwnerUid || !storeId || !isSearchMode) {
       setAllSales([]);
       setSearchLoading(false);
       return;
@@ -358,6 +437,23 @@ export const ReceiptsView: React.FC<ReceiptsViewProps> = ({ storeId }) => {
 
     let cancelled = false;
     setSearchLoading(true);
+    if (!canSeeProfit) {
+      fetchRedactedSalesRange(storeId, storeOwnerUid)
+        .then((list) => {
+          if (!cancelled) setAllSales(list);
+        })
+        .catch((error) => {
+          console.error('❌ Chyba při načítání dokladů pro vyhledávání:', error);
+          if (!cancelled) setAllSales([]);
+        })
+        .finally(() => {
+          if (!cancelled) setSearchLoading(false);
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+
     const salesRef = collection(db, 'users', storeOwnerUid, 'stores', storeId, 'sales');
     const q = query(salesRef, orderBy('createdAt', 'desc'));
 
@@ -382,7 +478,7 @@ export const ReceiptsView: React.FC<ReceiptsViewProps> = ({ storeId }) => {
     return () => {
       cancelled = true;
     };
-  }, [user, storeId, isSearchMode, debouncedSearch]);
+  }, [user, storeOwnerUid, storeId, isSearchMode, debouncedSearch, canSeeProfit, redactedRefreshTick]);
 
   const formatDate = formatSaleDate;
 
@@ -470,6 +566,7 @@ export const ReceiptsView: React.FC<ReceiptsViewProps> = ({ storeId }) => {
       setDebouncedSearch('');
       setCurrentPage(1);
       pageCursorsRef.current = [];
+      redactedCursorsRef.current = [];
     }
   };
 
@@ -499,6 +596,15 @@ export const ReceiptsView: React.FC<ReceiptsViewProps> = ({ storeId }) => {
     }
 
     try {
+      if (!canSeeProfit) {
+        await deleteRedactedSales(storeId, storeOwnerUid, [sale.id], {
+          reason: 'Doklad smazán',
+          adjustSoldCount: true,
+        });
+        console.log('✅ Doklad úspěšně smazán:', sale.id);
+        return;
+      }
+
       const saleRef = doc(db, 'users', storeOwnerUid, 'stores', storeId, 'sales', sale.id);
       if (sale.loyalty) {
         // Smazání a pokyn k vrácení bodů v jednom zápisu; vrácení pak doběhne na serveru.
@@ -531,10 +637,12 @@ export const ReceiptsView: React.FC<ReceiptsViewProps> = ({ storeId }) => {
     setSelectedSale((current) =>
       current && current.id === saleId ? { ...current, receiptNo: r.receiptNo ?? current.receiptNo, eet: (r.eet as Sale['eet']) ?? current.eet } : current
     );
+    notifyStoreSalesChanged(storeId);
   };
 
   const handleStornoSale = async (sale: Sale) => {
     await stornoSaleRequest(storeId, sale.id, storeOwnerUid);
+    notifyStoreSalesChanged(storeId);
   };
 
   const handleOpenReceiptPdf = async (sale: Sale) => {

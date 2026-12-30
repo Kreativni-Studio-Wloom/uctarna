@@ -4,11 +4,12 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, ListPlus } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
-import { useStoreOwnerUid } from '@/contexts/StoreContext';
+import { useStoreOwnerUid, useStorePermission } from '@/contexts/StoreContext';
 import { Product } from '@/types';
 import { isValidVatRate } from '@/lib/vat';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
+import { fetchRedactedProducts } from '@/lib/employees/storeDataClient';
 
 interface SelectExtrasModalProps {
   storeId: string;
@@ -19,12 +20,25 @@ interface SelectExtrasModalProps {
 export const SelectExtrasModal: React.FC<SelectExtrasModalProps> = ({ storeId, onClose, onSelect }) => {
   const { user } = useAuth();
   const ownerUid = useStoreOwnerUid();
+  const canSeeProfit = useStorePermission('reportsProfit');
   const [extras, setExtras] = useState<Product[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [search, setSearch] = useState('');
 
   useEffect(() => {
     if (!user || !ownerUid || !storeId) return;
+    if (!canSeeProfit) {
+      let active = true;
+      fetchRedactedProducts(storeId, ownerUid, { isExtra: true })
+        .then((data) => {
+          if (active) setExtras(data);
+        })
+        .catch((e) => console.error('❌ Error loading redacted extras:', e));
+      return () => {
+        active = false;
+      };
+    }
+
     const productsRef = collection(db, 'users', ownerUid, 'stores', storeId, 'products');
     const q = query(productsRef, where('isExtra', '==', true));
     const unsubscribe = onSnapshot(q, (snapshot) => {
@@ -34,7 +48,6 @@ export const SelectExtrasModal: React.FC<SelectExtrasModalProps> = ({ storeId, o
           id: d.id,
           name: v.name || 'Extra',
           price: v.price || 0,
-          cost: v.cost,
           category: v.category,
           isPopular: v.isPopular || false,
           soldCount: v.soldCount || 0,
@@ -47,7 +60,7 @@ export const SelectExtrasModal: React.FC<SelectExtrasModalProps> = ({ storeId, o
       setExtras(data);
     });
     return unsubscribe;
-  }, [user, ownerUid, storeId]);
+  }, [user, ownerUid, storeId, canSeeProfit]);
 
   const filtered = useMemo(() => {
     const n = search.trim().toLowerCase();

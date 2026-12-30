@@ -51,3 +51,86 @@ it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)(
   },
   30000,
 );
+
+it.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)(
+  'redigované čtení stránek dokladů a výdeje ve Firestore emulátoru nikdy nevrátí cost',
+  async () => {
+    const { adminDb: db } = await import('@/lib/firebase-admin');
+    const { PRESET_PERMISSIONS } = await import('@/lib/employees/permissions');
+    const { listRedactedProducts, queryRedactedSales, updateDispatchStatus } = await import('@/lib/employees/redactedData');
+    const ownerUid = 'ownerRed' + Date.now();
+    const staffUid = 'staffRed' + Date.now();
+    const storeId = 'bistro1';
+
+    await db.doc(`billing/${ownerUid}`).set({ status: 'active', until: Timestamp.fromMillis(Date.now() + 3600000) });
+    await db.doc(`users/${ownerUid}/stores/${storeId}`).set({ name: 'Bistro', type: 'bistro', isActive: true });
+    await db.doc(`users/${ownerUid}/stores/${storeId}/members/${staffUid}`).set({
+      uid: staffUid,
+      ownerUid,
+      storeId,
+      email: 'staff@example.com',
+      status: 'active',
+      preset: 'employee',
+      permissions: PRESET_PERMISSIONS.employee,
+    });
+    await db.doc(`users/${ownerUid}/stores/${storeId}/products/p1`).set({
+      name: 'Burger',
+      price: 180,
+      cost: 65,
+      isPopular: false,
+      soldCount: 2,
+      createdAt: Timestamp.fromMillis(Date.now() - 5000),
+      updatedAt: Timestamp.fromMillis(Date.now() - 5000),
+    });
+    await db.doc(`users/${ownerUid}/stores/${storeId}/sales/s1`).set({
+      documentId: 'DOC0000001',
+      items: [{ productId: 'p1', productName: 'Burger', price: 180, quantity: 1, cost: 65 }],
+      totalAmount: 180,
+      paymentMethod: 'cash',
+      currency: 'CZK',
+      storeId,
+      userId: ownerUid,
+      served: false,
+      createdAt: Timestamp.fromMillis(Date.now() - 2000),
+    });
+    await db.doc(`users/${ownerUid}/stores/${storeId}/sales/s2`).set({
+      documentId: 'DOC0000002',
+      items: [{ productId: 'p1', productName: 'Burger', price: 180, quantity: 2, cost: 65 }],
+      totalAmount: 360,
+      paymentMethod: 'card',
+      currency: 'CZK',
+      storeId,
+      userId: ownerUid,
+      served: true,
+      createdAt: Timestamp.fromMillis(Date.now() - 1000),
+    });
+
+    const products = await listRedactedProducts(staffUid, storeId, ownerUid);
+    expect(products).toHaveLength(1);
+    expect(JSON.stringify(products)).not.toContain('cost');
+    expect(products[0]).not.toHaveProperty('purchasePrice');
+
+    const page1 = await queryRedactedSales(staffUid, storeId, ownerUid, { mode: 'page', limit: 1 });
+    expect(page1.sales?.map((s) => s.id)).toEqual(['s2']);
+    expect(page1.hasMore).toBe(true);
+    expect(JSON.stringify(page1)).not.toContain('cost');
+
+    const page2 = await queryRedactedSales(staffUid, storeId, ownerUid, {
+      mode: 'page',
+      limit: 1,
+      cursor: page1.nextCursor,
+    });
+    expect(page2.sales?.map((s) => s.id)).toEqual(['s1']);
+    expect(page2.hasMore).toBe(false);
+    expect(JSON.stringify(page2)).not.toContain('cost');
+
+    const dispatch = await queryRedactedSales(staffUid, storeId, ownerUid, { mode: 'dispatch' });
+    expect(dispatch.sales?.map((s) => s.id)).toEqual(['s1']);
+    expect(JSON.stringify(dispatch)).not.toContain('cost');
+
+    await updateDispatchStatus(staffUid, storeId, ownerUid, 'serve', ['s1']);
+    const afterServe = await queryRedactedSales(staffUid, storeId, ownerUid, { mode: 'dispatch' });
+    expect(afterServe.sales).toHaveLength(0);
+  },
+  30000,
+);

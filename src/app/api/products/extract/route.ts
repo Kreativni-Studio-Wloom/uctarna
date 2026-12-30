@@ -31,8 +31,10 @@ export async function POST(request: Request) {
     const uid = await requireUser(request);
     const storeId = request.headers.get('x-store-id')?.trim();
     const requestedOwnerUid = request.headers.get('x-store-owner')?.trim() || undefined;
+    let canSeeProfit = true;
     if (storeId) {
-      await resolveStoreAccess(uid, storeId, requestedOwnerUid, { requireAll: ['catalogManage'] });
+      const access = await resolveStoreAccess(uid, storeId, requestedOwnerUid, { requireAll: ['catalogManage'] });
+      canSeeProfit = access.isOwner || access.permissions.reportsProfit;
     } else {
       await requirePlan(uid);
     }
@@ -88,7 +90,8 @@ Nejasné řádky označ uncertain. Pokud nelze zachytit vše, nastav incomplete.
     });
     if (object.incomplete)
       return reply({ error: 'Přepis není úplný. Rozdělte dokument nebo pořiďte ostřejší fotku.' }, 422);
-    return reply(object);
+    const products = canSeeProfit ? object.products : object.products.map((p) => ({ ...p, cost: '' }));
+    return reply({ ...object, products });
   } catch (e) {
     if (e instanceof HttpError) return reply({ error: e.message }, e.status);
     return reply({ error: 'Přepis se nezdařil. Zkuste menší dokument nebo čitelnější fotku.' }, 502);

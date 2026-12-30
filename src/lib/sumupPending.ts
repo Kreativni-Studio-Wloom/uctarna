@@ -1,8 +1,9 @@
 'use client';
 
 import { collection, doc, getDocs, serverTimestamp, setDoc, Timestamp } from 'firebase/firestore';
-import { db } from '@/lib/firebase';
+import { auth, db } from '@/lib/firebase';
 import { eetAuthHeaders } from '@/lib/eetClient';
+import { stripCostFromCartItems } from '@/lib/employees/cartSanitize';
 
 // Klientská část jistoty zápisu kartové platby (viz src/lib/sumupRecord.ts).
 
@@ -12,16 +13,21 @@ const pendingCollection = (uid: string, storeId: string) =>
 /**
  * Zapíše rozpracovanou platbu (data z uctarna_payment_data) do Firestore.
  * Čeká max. 3 s – offline Firestore zápis dokončí sám, až bude síť.
+ * Nákupní ceny (`cost`) se z `cartItems` vždy odstraňují, protože kolekce je sdílená
+ * s pokladníky bez oprávnění `reportsProfit`; server je při uložení dokladu doplní z katalogu.
  */
 export async function recordPendingSumUpPayment(uid: string, storeId: string, documentId: string): Promise<void> {
   try {
     const raw = localStorage.getItem('uctarna_payment_data');
     const data = raw ? JSON.parse(raw) : {};
+    const sanitizedCartItems = Array.isArray(data.cartItems) ? stripCostFromCartItems(data.cartItems) : data.cartItems;
     const write = setDoc(doc(pendingCollection(uid, storeId), documentId), {
       ...data,
+      ...(sanitizedCartItems !== undefined ? { cartItems: sanitizedCartItems } : {}),
       documentId,
       storeId,
       userId: uid,
+      createdByUid: auth.currentUser?.uid ?? uid,
       createdAt: serverTimestamp(),
     });
     await Promise.race([write, new Promise((r) => setTimeout(r, 3000))]);

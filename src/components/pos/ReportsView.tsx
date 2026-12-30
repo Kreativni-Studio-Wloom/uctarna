@@ -22,6 +22,12 @@ import { isEetEnabled } from '@/lib/eet/flags';
 import { pluralDoklad, pluralPolozka, summarizeEetReport } from '@/lib/eetUi';
 import { ReportsBodySkeleton } from '@/components/ui/Skeleton';
 import { isQuickSaleItem } from './quickSale';
+import {
+  fetchRedactedProducts,
+  fetchRedactedSalesRange,
+  onStoreProductsChanged,
+  onStoreSalesChanged,
+} from '@/lib/employees/storeDataClient';
 
 // Rozšířený User interface s prodejnami
 interface ExtendedUser {
@@ -183,6 +189,26 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ storeId }) => {
     // U vlastního období se data i čas mění po krocích; odběr spustíme až po krátké pauze,
     // aby každé kliknutí v kalendáři nezakládalo nový dotaz na server.
     const timer = setTimeout(() => {
+      if (!canSeeProfit) {
+        const load = async () => {
+          try {
+            const list = await fetchRedactedSalesRange(
+              storeId,
+              uid,
+              range ? { fromMs: range[0].getTime(), toMs: range[1].getTime() } : {}
+            );
+            if (!active) return;
+            setSales(list);
+            setSalesStatus({ key: rangeKey, ready: true, error: false, shown: true });
+          } catch {
+            if (active) setSalesStatus({ key: rangeKey, ready: false, error: true, shown: false });
+          }
+        };
+        void load();
+        unsubscribe = onStoreSalesChanged(storeId, () => void load());
+        return;
+      }
+
       const salesRef = collection(db, 'users', uid, 'stores', storeId, 'sales');
       const salesQuery = range
         ? query(salesRef,
@@ -209,13 +235,32 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ storeId }) => {
       });
     }, selectedPeriod === 'custom' ? 350 : 0);
     return () => { active = false; clearTimeout(timer); unsubscribe(); };
-  }, [uid, storeId, range, rangeKey, invalidRange, selectedPeriod]);
+  }, [uid, storeId, range, rangeKey, invalidRange, selectedPeriod, canSeeProfit]);
 
   // Produkty nezávisí na období; při změně období není třeba obnovovat jejich odběr.
   useEffect(() => {
     if (!uid || !storeId) return;
     let active = true;
     setProductsStatus({ key: storeKey, ready: false, error: false, shown: false });
+    if (!canSeeProfit) {
+      const load = async () => {
+        try {
+          const list = await fetchRedactedProducts(storeId, uid);
+          if (!active) return;
+          setProducts(list);
+          setProductsStatus({ key: storeKey, ready: true, error: false, shown: true });
+        } catch {
+          if (active) setProductsStatus({ key: storeKey, ready: false, error: true, shown: false });
+        }
+      };
+      void load();
+      const unsub = onStoreProductsChanged(storeId, () => void load());
+      return () => {
+        active = false;
+        unsub();
+      };
+    }
+
     const unsubscribe = onSnapshot(
       collection(db, 'users', uid, 'stores', storeId, 'products'),
       { includeMetadataChanges: true },
@@ -237,7 +282,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ storeId }) => {
       }
     );
     return () => { active = false; unsubscribe(); };
-  }, [uid, storeId, storeKey]);
+  }, [uid, storeId, storeKey, canSeeProfit]);
 
   const handlePeriodChange = (period: 'day' | 'month' | 'total' | 'custom') => {
     setSelectedPeriod(period);
@@ -556,7 +601,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ storeId }) => {
       
       // Fallback: otevři email klienta s předvyplněnými daty
       const emailSubject = reportSubject(reportData, customActionName);
-      const emailContent = generateEmailContent(reportData, customActionName);
+      const emailContent = generateEmailContent(reportData, customActionName, { hideProfit: !canSeeProfit });
       const mailtoLink = `mailto:${userEmail}?subject=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(emailContent.text)}`;
       
       console.log('📧 Fallback: opening email client');
@@ -1059,7 +1104,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ storeId }) => {
         <div className="bg-white dark:bg-gray-800 rounded-xl shadow-lg border border-gray-200 dark:border-gray-700 p-6">
           <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-1">Rekapitulace DPH</h3>
           <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
-            Z daňových dokladů v období, v Kč. Spropitné není předmětem DPH. Zisk je počítaný bez DPH.
+            Z daňových dokladů v období, v Kč. Spropitné není předmětem DPH.{canSeeProfit ? ' Zisk je počítaný bez DPH.' : ''}
           </p>
           <div className="overflow-x-auto">
             <table className="min-w-full text-sm tabular-nums">

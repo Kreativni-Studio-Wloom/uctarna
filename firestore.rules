@@ -147,31 +147,43 @@ service cloud.firestore {
 
         // Produkty prodejny (výjimka pro nepřihlášené úpravy soldCount odstraněna:
         // SumUp callback zapisuje přes Admin SDK).
+        // Zaměstnanci bez oprávnění `reportsProfit` nesmí číst ani upravovat produkty přímo
+        // ve Firestore (dokumenty obsahují `cost`; i přímý `update` s `diff().affectedKeys()`
+        // by umožnil hádání `cost`). Používají serverové API /api/employees/store-data/products.
         match /products/{productId} {
           allow read: if isOwnerWithPlan(userId)
-            || hasPerm(userId, storeId, 'catalogView')
-            || hasPerm(userId, storeId, 'catalogManage')
-            || hasPerm(userId, storeId, 'posSell')
-            || hasPerm(userId, storeId, 'reportsView');
+            || (hasPerm(userId, storeId, 'reportsProfit')
+                && (hasPerm(userId, storeId, 'catalogView')
+                    || hasPerm(userId, storeId, 'catalogManage')
+                    || hasPerm(userId, storeId, 'posSell')
+                    || hasPerm(userId, storeId, 'reportsView')));
           allow delete: if isOwnerWithPlan(userId)
-            || (hasPerm(userId, storeId, 'catalogManage') && hasPerm(userId, storeId, 'catalogDelete'));
+            || (hasPerm(userId, storeId, 'reportsProfit')
+                && hasPerm(userId, storeId, 'catalogManage')
+                && hasPerm(userId, storeId, 'catalogDelete'));
           allow create: if isOwnerWithPlan(userId)
-            || hasPerm(userId, storeId, 'catalogManage');
+            || (hasPerm(userId, storeId, 'reportsProfit')
+                && hasPerm(userId, storeId, 'catalogManage'));
           allow update: if isOwnerWithPlan(userId)
-            || hasPerm(userId, storeId, 'catalogManage')
-            || ((hasPerm(userId, storeId, 'posSell') || hasPerm(userId, storeId, 'posRefund'))
-                && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['soldCount', 'updatedAt']));
+            || (hasPerm(userId, storeId, 'reportsProfit')
+                && (hasPerm(userId, storeId, 'catalogManage')
+                    || ((hasPerm(userId, storeId, 'posSell') || hasPerm(userId, storeId, 'posRefund'))
+                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['soldCount', 'updatedAt']))));
         }
 
         // Prodeje prodejny (výjimka pro nepřihlášený zápis kartového prodeje odstraněna:
         // SumUp callback zapisuje přes Admin SDK, záloha v payment/success běží přihlášená).
+        // Zaměstnanci bez `reportsProfit` nečtou doklady ani je neupravují přímo ve Firestore
+        // (položky obsahují zafixované `items[*].cost`); čtou a odbavují je přes /api/employees/store-data/sales.
+        // `create` zůstává povolen pro offline zálohu pokladny (nemá přístup k existujícím datům).
         match /sales/{saleId} {
           allow read: if isOwnerWithPlan(userId)
-            || hasPerm(userId, storeId, 'receiptsView')
-            || hasPerm(userId, storeId, 'reportsView')
-            || hasPerm(userId, storeId, 'dispatchManage')
-            || (hasPerm(userId, storeId, 'posSell')
-                && resource.data.get('createdByUid', '') == request.auth.uid);
+            || (hasPerm(userId, storeId, 'reportsProfit')
+                && (hasPerm(userId, storeId, 'receiptsView')
+                    || hasPerm(userId, storeId, 'reportsView')
+                    || hasPerm(userId, storeId, 'dispatchManage')
+                    || (hasPerm(userId, storeId, 'posSell')
+                        && resource.data.get('createdByUid', '') == request.auth.uid)));
 
           allow create: if (hasNoEetFields(request.resource.data) || isOfflineSale(request.resource.data))
             && (
@@ -200,12 +212,13 @@ service cloud.firestore {
                 && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['storno', 'stornoOf', 'isTest']))
             )
           ) || (
-            // Výdej objednávek: zaměstnanec s dispatchManage mění jen stav přípravy/výdeje
-            hasPerm(userId, storeId, 'dispatchManage')
+            // Výdej objednávek přímo ve Firestore jen s `reportsProfit`; bez něj přes server API
+            hasPerm(userId, storeId, 'reportsProfit')
+            && hasPerm(userId, storeId, 'dispatchManage')
             && request.resource.data.diff(resource.data).affectedKeys()
                 .hasOnly(['prepared', 'preparedAt', 'served', 'servedAt'])
           ) || (
-            // Opakovaná offline EET záloha zaměstnancem s posSell přes dosud jen offline zálohu
+            // Opakovaná offline EET záloha zaměstnancem s posSell přes vlastní dosud jen offline zálohu
             hasPerm(userId, storeId, 'posSell')
             && isOfflineSale(resource.data) && isOfflineSale(request.resource.data)
             && resource.data.get('createdByUid', '') == request.auth.uid
@@ -213,15 +226,20 @@ service cloud.firestore {
           );
 
           // Doklad bez čísla a EET se maže jako dřív; s nimi jen testovací (jinak storno přes server).
+          // Zaměstnanec bez `reportsProfit` maže přes server API (současně upraví soldCount).
           allow delete: if (!hasEetIdentity(resource.data) || resource.data.get('isTest', false) == true)
-            && (isOwnerWithPlan(userId) || hasPerm(userId, storeId, 'posRefund'));
+            && (isOwnerWithPlan(userId)
+                || (hasPerm(userId, storeId, 'reportsProfit') && hasPerm(userId, storeId, 'posRefund')));
         }
 
-        // Reporty prodejny
+        // Reporty prodejny (obsahují totalCosts / totalProfit – jen s `reportsProfit`)
         match /reports/{reportId} {
-          allow read: if isOwnerWithPlan(userId) || hasPerm(userId, storeId, 'reportsView');
+          allow read: if isOwnerWithPlan(userId)
+            || (hasPerm(userId, storeId, 'reportsView') && hasPerm(userId, storeId, 'reportsProfit'));
           allow write: if isOwnerWithPlan(userId)
-            || (hasPerm(userId, storeId, 'reportsView') && hasPerm(userId, storeId, 'reportsClose'));
+            || (hasPerm(userId, storeId, 'reportsView')
+                && hasPerm(userId, storeId, 'reportsClose')
+                && hasPerm(userId, storeId, 'reportsProfit'));
         }
 
         // Stav košíku a odložené nákupy

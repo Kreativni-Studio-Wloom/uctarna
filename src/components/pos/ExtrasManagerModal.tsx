@@ -4,11 +4,17 @@ import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Package, Plus, Trash2, Pencil } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
-import { useStoreOwnerUid } from '@/contexts/StoreContext';
+import { useStoreOwnerUid, useStorePermission } from '@/contexts/StoreContext';
 import { Product } from '@/types';
 import { collection, query, where, onSnapshot, addDoc, doc, updateDoc, deleteDoc, serverTimestamp } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { LinesSkeleton } from '@/components/ui/Skeleton';
+import {
+  createRedactedProduct,
+  deleteRedactedProduct,
+  fetchRedactedProducts,
+  updateRedactedProduct,
+} from '@/lib/employees/storeDataClient';
 
 interface ExtrasManagerModalProps {
   storeId: string;
@@ -18,6 +24,7 @@ interface ExtrasManagerModalProps {
 export const ExtrasManagerModal: React.FC<ExtrasManagerModalProps> = ({ storeId, onClose }) => {
   const { user } = useAuth();
   const ownerUid = useStoreOwnerUid();
+  const canSeeProfit = useStorePermission('reportsProfit');
   const [extras, setExtras] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [name, setName] = useState('');
@@ -30,6 +37,23 @@ export const ExtrasManagerModal: React.FC<ExtrasManagerModalProps> = ({ storeId,
 
   useEffect(() => {
     if (!user || !ownerUid || !storeId) return;
+    if (!canSeeProfit) {
+      let active = true;
+      fetchRedactedProducts(storeId, ownerUid, { isExtra: true })
+        .then((data) => {
+          if (active) {
+            setExtras(data);
+            setLoading(false);
+          }
+        })
+        .catch(() => {
+          if (active) setLoading(false);
+        });
+      return () => {
+        active = false;
+      };
+    }
+
     const productsRef = collection(db, 'users', ownerUid, 'stores', storeId, 'products');
     const q = query(productsRef, where('isExtra', '==', true));
     const unsubscribe = onSnapshot(q, (snapshot) => {
@@ -52,12 +76,24 @@ export const ExtrasManagerModal: React.FC<ExtrasManagerModalProps> = ({ storeId,
       setLoading(false);
     });
     return unsubscribe;
-  }, [user, ownerUid, storeId]);
+  }, [user, ownerUid, storeId, canSeeProfit]);
 
   const handleAdd = async () => {
     if (!user || !ownerUid || !storeId) return;
     if (!name.trim()) return;
     try {
+      if (!canSeeProfit) {
+        const created = await createRedactedProduct(storeId, ownerUid, {
+          name: name.trim(),
+          price: Number(price) || 0,
+          isExtra: true,
+        });
+        setExtras((prev) => [...prev, created].sort((a, b) => a.name.localeCompare(b.name, 'cs')));
+        setName('');
+        setPrice(0);
+        setCost(undefined);
+        return;
+      }
       await addDoc(collection(db, 'users', ownerUid, 'stores', storeId, 'products'), {
         name: name.trim(),
         price: Number(price) || 0,
@@ -86,6 +122,17 @@ export const ExtrasManagerModal: React.FC<ExtrasManagerModalProps> = ({ storeId,
   const saveEdit = async () => {
     if (!user || !ownerUid || !storeId || !editingId) return;
     try {
+      if (!canSeeProfit) {
+        const updated = await updateRedactedProduct(storeId, ownerUid, editingId, {
+          name: editingName.trim(),
+          price: Number(editingPrice) || 0,
+        });
+        setExtras((prev) =>
+          prev.map((p) => (p.id === updated.id ? updated : p)).sort((a, b) => a.name.localeCompare(b.name, 'cs'))
+        );
+        setEditingId(null);
+        return;
+      }
       await updateDoc(doc(db, 'users', ownerUid, 'stores', storeId, 'products', editingId), {
         name: editingName.trim(),
         price: Number(editingPrice) || 0,
@@ -101,6 +148,11 @@ export const ExtrasManagerModal: React.FC<ExtrasManagerModalProps> = ({ storeId,
   const removeExtra = async (id: string) => {
     if (!user || !ownerUid || !storeId) return;
     try {
+      if (!canSeeProfit) {
+        await deleteRedactedProduct(storeId, ownerUid, id);
+        setExtras((prev) => prev.filter((p) => p.id !== id));
+        return;
+      }
       await deleteDoc(doc(db, 'users', ownerUid, 'stores', storeId, 'products', id));
     } catch (e) {
       console.error('Failed to delete extra', e);
@@ -150,13 +202,15 @@ export const ExtrasManagerModal: React.FC<ExtrasManagerModalProps> = ({ storeId,
                   placeholder="Prodejní cena"
                   className="px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
                 />
-                <input
-                  type="number"
-                  value={typeof cost === 'number' ? cost : ''}
-                  onChange={(e) => setCost(e.target.value === '' ? undefined : (parseFloat(e.target.value) || 0))}
-                  placeholder="Nákupní cena (volitelné)"
-                  className="px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
-                />
+                {canSeeProfit && (
+                  <input
+                    type="number"
+                    value={typeof cost === 'number' ? cost : ''}
+                    onChange={(e) => setCost(e.target.value === '' ? undefined : (parseFloat(e.target.value) || 0))}
+                    placeholder="Nákupní cena (volitelné)"
+                    className="px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+                  />
+                )}
               </div>
               <div className="mt-3 text-right">
                 <button onClick={handleAdd} className="inline-flex items-center px-4 py-2 bg-brand-600 text-white rounded-lg hover:bg-brand-700">
@@ -179,13 +233,17 @@ export const ExtrasManagerModal: React.FC<ExtrasManagerModalProps> = ({ storeId,
                         <div className="flex-1 grid grid-cols-1 md:grid-cols-4 gap-2 mr-3">
                           <input value={editingName} onChange={(e) => setEditingName(e.target.value)} className="md:col-span-2 px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white" />
                           <input type="number" value={editingPrice} onChange={(e) => setEditingPrice(parseFloat(e.target.value) || 0)} className="px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white" />
-                          <input type="number" value={typeof editingCost === 'number' ? editingCost : ''} onChange={(e) => setEditingCost(e.target.value === '' ? undefined : (parseFloat(e.target.value) || 0))} className="px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white" />
+                          {canSeeProfit && (
+                            <input type="number" value={typeof editingCost === 'number' ? editingCost : ''} onChange={(e) => setEditingCost(e.target.value === '' ? undefined : (parseFloat(e.target.value) || 0))} className="px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white" />
+                          )}
                         </div>
                       ) : (
                         <div className="flex-1 grid grid-cols-1 md:grid-cols-4 gap-2 mr-3">
                           <div className="md:col-span-2 font-medium text-gray-900 dark:text-white">{p.name}</div>
                           <div className="text-gray-700 dark:text-gray-300">{p.price} Kč</div>
-                          <div className="text-gray-500 dark:text-gray-400">{typeof p.cost === 'number' ? `${p.cost} Kč` : '-'}</div>
+                          {canSeeProfit && (
+                            <div className="text-gray-500 dark:text-gray-400">{typeof p.cost === 'number' ? `${p.cost} Kč` : '-'}</div>
+                          )}
                         </div>
                       )}
                       <div className="flex items-center space-x-2">

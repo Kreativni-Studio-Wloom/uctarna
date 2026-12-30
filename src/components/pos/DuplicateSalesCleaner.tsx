@@ -7,8 +7,9 @@ import { Copy, AlertTriangle, Check, Trash2, Search, ClipboardCopy } from 'lucid
 import { db } from '@/lib/firebase';
 import { collection, getDocs, doc, writeBatch, serverTimestamp } from 'firebase/firestore';
 import { reverseSale } from '@/components/loyalty/pos/api';
-import { useStore, useStoreOwnerUid } from '@/contexts/StoreContext';
+import { useStore, useStoreOwnerUid, useStorePermission } from '@/contexts/StoreContext';
 import { canDeleteSale } from '@/lib/eetUi';
+import { deleteRedactedSales, fetchRedactedSalesRange } from '@/lib/employees/storeDataClient';
 
 interface DuplicateSalesCleanerProps {
   storeId: string;
@@ -84,6 +85,7 @@ function pickKeeper(records: SaleRecord[]): SaleRecord {
 export const DuplicateSalesCleaner: React.FC<DuplicateSalesCleanerProps> = ({ storeId }) => {
   const { user } = useAuth();
   const ownerUid = useStoreOwnerUid();
+  const canSeeProfit = useStorePermission('reportsProfit');
   const storeDoc = useStore();
   const [scanning, setScanning] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -136,30 +138,50 @@ export const DuplicateSalesCleaner: React.FC<DuplicateSalesCleanerProps> = ({ st
     setGroups([]);
 
     try {
-      const snapshot = await getDocs(collection(db, 'users', ownerUid, 'stores', storeId, 'sales'));
+      let records: SaleRecord[];
+      if (!canSeeProfit) {
+        const list = await fetchRedactedSalesRange(storeId, ownerUid);
+        records = list.map((s) => ({
+          id: s.id,
+          documentId: s.documentId,
+          paymentMethod: s.paymentMethod,
+          totalAmount: s.totalAmount,
+          tipAmount: s.tipAmount ?? null,
+          createdAtMs: toMillis(s.createdAt),
+          sumUpTxCode: s.sumUpData?.sumUpTxCode,
+          isTest: s.isTest === true,
+          receiptNo: s.receiptNo,
+          eet: s.eet ? { status: s.eet.status } : null,
+          stornoOf: s.stornoOf,
+          storno: s.storno ? { saleId: s.storno.saleId } : null,
+          loyalty: !!s.loyalty,
+        }));
+      } else {
+        const snapshot = await getDocs(collection(db, 'users', ownerUid, 'stores', storeId, 'sales'));
 
-      const records: SaleRecord[] = snapshot.docs.map((d) => {
-        const data = d.data() as Record<string, unknown>;
-        const sumUpData = (data.sumUpData as Record<string, unknown> | undefined) ?? undefined;
-        return {
-          id: d.id,
-          documentId: typeof data.documentId === 'string' ? data.documentId : undefined,
-          paymentMethod: typeof data.paymentMethod === 'string' ? data.paymentMethod : undefined,
-          totalAmount: typeof data.totalAmount === 'number' ? data.totalAmount : undefined,
-          tipAmount: typeof data.tipAmount === 'number' ? data.tipAmount : null,
-          createdAtMs: toMillis(data.createdAt),
-          sumUpTxCode:
-            sumUpData && typeof sumUpData.sumUpTxCode === 'string'
-              ? sumUpData.sumUpTxCode
-              : undefined,
-          isTest: data.isTest === true,
-          receiptNo: typeof data.receiptNo === 'string' ? data.receiptNo : undefined,
-          eet: data.eet && typeof data.eet === 'object' ? { status: (data.eet as { status?: string }).status } : null,
-          stornoOf: typeof data.stornoOf === 'string' ? data.stornoOf : undefined,
-          storno: (data.storno as SaleRecord['storno']) ?? null,
-          loyalty: !!data.loyalty,
-        };
-      });
+        records = snapshot.docs.map((d) => {
+          const data = d.data() as Record<string, unknown>;
+          const sumUpData = (data.sumUpData as Record<string, unknown> | undefined) ?? undefined;
+          return {
+            id: d.id,
+            documentId: typeof data.documentId === 'string' ? data.documentId : undefined,
+            paymentMethod: typeof data.paymentMethod === 'string' ? data.paymentMethod : undefined,
+            totalAmount: typeof data.totalAmount === 'number' ? data.totalAmount : undefined,
+            tipAmount: typeof data.tipAmount === 'number' ? data.tipAmount : null,
+            createdAtMs: toMillis(data.createdAt),
+            sumUpTxCode:
+              sumUpData && typeof sumUpData.sumUpTxCode === 'string'
+                ? sumUpData.sumUpTxCode
+                : undefined,
+            isTest: data.isTest === true,
+            receiptNo: typeof data.receiptNo === 'string' ? data.receiptNo : undefined,
+            eet: data.eet && typeof data.eet === 'object' ? { status: (data.eet as { status?: string }).status } : null,
+            stornoOf: typeof data.stornoOf === 'string' ? data.stornoOf : undefined,
+            storno: (data.storno as SaleRecord['storno']) ?? null,
+            loyalty: !!data.loyalty,
+          };
+        });
+      }
 
       // Union-find: spojíme doklady, které sdílejí kterýkoli klíč (documentId nebo
       // SumUp kód). Tím zachytíme i případy, kdy se shoduje jen jeden z nich.
@@ -262,15 +284,27 @@ export const DuplicateSalesCleaner: React.FC<DuplicateSalesCleanerProps> = ({ st
     setError(null);
     try {
       let removed = 0;
-      for (const group of groups) {
-        for (const rec of group.remove) {
-          if (!canDeleteSale(storeDoc, rec)) continue;
-          const batch = writeBatch(db);
-          batch.delete(doc(db, 'users', ownerUid, 'stores', storeId, 'sales', rec.id));
-          if (rec.loyalty) batch.set(doc(db, 'users', ownerUid, 'stores', storeId, 'state', 'loyalty', 'loyaltyOutbox', rec.id), { op: 'reverse', saleId: rec.id, reason: 'Duplicitní doklad smazán', at: serverTimestamp() });
-          await batch.commit();
-          if (rec.loyalty) void reverseSale(storeId, rec.id, 'Duplicitní doklad smazán', ownerUid);
-          removed += 1;
+      if (!canSeeProfit) {
+        const idsToDelete = groups.flatMap((g) => g.remove.filter((r) => canDeleteSale(storeDoc, r)).map((r) => r.id));
+        for (let i = 0; i < idsToDelete.length; i += 100) {
+          const chunk = idsToDelete.slice(i, i + 100);
+          const deleted = await deleteRedactedSales(storeId, ownerUid, chunk, {
+            reason: 'Duplicitní doklad smazán',
+            adjustSoldCount: false,
+          });
+          removed += deleted.length;
+        }
+      } else {
+        for (const group of groups) {
+          for (const rec of group.remove) {
+            if (!canDeleteSale(storeDoc, rec)) continue;
+            const batch = writeBatch(db);
+            batch.delete(doc(db, 'users', ownerUid, 'stores', storeId, 'sales', rec.id));
+            if (rec.loyalty) batch.set(doc(db, 'users', ownerUid, 'stores', storeId, 'state', 'loyalty', 'loyaltyOutbox', rec.id), { op: 'reverse', saleId: rec.id, reason: 'Duplicitní doklad smazán', at: serverTimestamp() });
+            await batch.commit();
+            if (rec.loyalty) void reverseSale(storeId, rec.id, 'Duplicitní doklad smazán', ownerUid);
+            removed += 1;
+          }
         }
       }
       setDoneMessage(`Smazáno ${removed} duplicitních dokladů. Tržba i sklad teď sedí.`);
