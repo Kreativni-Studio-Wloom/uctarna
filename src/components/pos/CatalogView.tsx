@@ -34,6 +34,7 @@ import {
   CalendarDays,
   CalendarRange,
   ScanBarcode,
+  Upload,
 } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { AddProductModal } from './AddProductModal';
@@ -41,6 +42,7 @@ import { barcodeKey, cleanBarcode, validateProductBarcode } from '@/lib/ean';
 import { loadBarcodeScanner } from './scanner/lazy';
 import { unlockScanAudio } from './scanner/feedback';
 
+const BulkImportModal = dynamic(() => import('./BulkImportModal').then(m => m.BulkImportModal), { ssr: false });
 const BarcodeScanner = dynamic(loadBarcodeScanner, { ssr: false });
 import { useStore } from '@/contexts/StoreContext';
 import { testSalesUiEnabled } from '@/lib/testSales';
@@ -523,6 +525,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
 
   const [editing, setEditing] = useState<EditState | null>(null);
   const [saving, setSaving] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [addModal, setAddModal] = useState<'product' | 'extra' | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Product | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -788,6 +791,13 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
                   ))}
                 </select>
                 <button
+                  onClick={() => setImportOpen(true)}
+                  disabled={productsLoading}
+                  className="col-span-2 order-last flex items-center justify-center gap-2 min-h-11 rounded-lg border dark:border-gray-600 px-3 text-sm font-medium text-brand-700 dark:text-brand-300"
+                >
+                  <Upload size={16}/> Importovat
+                </button>
+                <button
                   data-tour="novy-produkt"
                   onClick={() => setAddModal('product')}
                   className="flex items-center justify-center gap-2 px-2 sm:px-4 min-h-11 py-2.5 bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium rounded-lg transition-colors whitespace-nowrap"
@@ -925,6 +935,11 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
       </AnimatePresence>
 
       <AnimatePresence>
+        {importOpen && user && (
+          <BulkImportModal key={user.uid + storeId} uid={user.uid} storeId={storeId}
+            existing={allProducts} vat={vatPayer} onClose={() => setImportOpen(false)}
+            onSaved={() => { setImportOpen(false); setProductSearch(''); setCategoryFilter(''); }} />
+        )}
         {addModal && (
           <AddProductModal
             onClose={() => setAddModal(null)}
