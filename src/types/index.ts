@@ -206,6 +206,8 @@ export interface PendingPurchase {
 }
 
 export interface Sale {
+  returnedUnits?: number[];
+  returnOf?: string;
   id: string;
   documentId?: string; // Unikátní 10místné ID dokladu
   variableSymbol?: string; // Variabilní symbol (numeric) pro SPAYD/QR

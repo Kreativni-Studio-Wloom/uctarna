@@ -13,7 +13,7 @@ import { addKey, authMessage, keyApi, useSecondFactor } from '../auth/security';
 type Key = { id: string; name: string; created: number; active: boolean; lastUsed: number | null };
 type Action = 'email' | 'enable' | 'disable' | 'add' | 'remove';
 const field = 'w-full rounded-lg border border-gray-300 bg-transparent p-2.5 dark:border-gray-600';
-const link = 'font-medium text-brand-700 dark:text-brand-300 hover:underline disabled:opacity-50';
+const link = 'shrink-0 font-medium text-brand-700 dark:text-brand-300 hover:underline disabled:opacity-50';
 const labels = {
   email: 'Poslat potvrzovací odkaz',
   enable: 'Nastavit ověřovací aplikaci',
@@ -235,7 +235,7 @@ export function AccountSecurity() {
       </div>
       <RecoverySettings key={factor?.uid} />
       <div className="space-y-2">
-        <div className="flex justify-between">
+        <div className="flex items-center justify-between gap-3">
           <strong>Přístupové klíče (passkey)</strong>
           <button className={link} disabled={busy || !emailVerified} onClick={() => open('add')}>
             Přidat

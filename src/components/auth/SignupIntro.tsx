@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, BadgePercent, BarChart3, HelpCircle, ScanBarcode, ShieldCheck, Sparkles, Store, X } from 'lucide-react';
 import { reminderConsent } from '@/lib/trialReminder';
-import { BILLING_PLANS, TRIAL_DAYS } from '@/lib/billingPlan';
+import { BILLING_PLANS, billingPending, TRIAL_DAYS } from '@/lib/billingPlan';
 
 const items = [
   [ScanBarcode, 'Pokladna v telefonu', 'Načtete kód, přijmete hotovost, QR platbu nebo kartu přes SumUp.'],
@@ -75,14 +75,14 @@ export function SignupIntro({ email, onEmail, onContinue, onLogin }: Props) {
               value={email} onChange={event => onEmail(event.target.value)} />
             <button type="submit" className="uc-primary">Zkusit {TRIAL_DAYS} dní zdarma <ArrowRight size={18} aria-hidden /></button>
           </div>
-          <label className="uc-reminder">
+          {!billingPending && <label className="uc-reminder">
             <input type="checkbox" checked={marketing} onChange={event => setMarketing(event.target.checked)} />
             <span>{reminderConsent} Souhlas potvrdím a můžu odvolat odkazem v e-mailu.{' '}
               <a href="/ochrana-osobnich-udaju" target="_blank" rel="noopener noreferrer">Ochrana údajů</a>
             </span>
-          </label>
+          </label>}
         </form>
-        <p>K registraci potřebujete IČO. Po ověření e-mailu vyberete období a zadáte kartu. Po {TRIAL_DAYS} dnech se předplatné automaticky obnoví. Když ho zrušíte dřív, nic neplatíte.</p>
+        <p>K registraci potřebujete IČO. {billingPending ? <>Platby zatím nejsou spuštěné. Kartu nepotřebujete a bez objednávky nic nezaplatíte.</> : <>Po ověření e-mailu vyberete období a zadáte kartu. Po {TRIAL_DAYS} dnech se předplatné automaticky obnoví. Když ho zrušíte dřív, nic neplatíte.</>}</p>
         <div className="uc-help" ref={help}>
           <button type="button" onClick={onLogin}>Už mám účet</button>
           <button

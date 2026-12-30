@@ -28,6 +28,8 @@ export function toDateLoose(v: unknown): Date | null {
 
 /** Doklad, jak ho UI zná (Firestore dokument nebo odpověď API). */
 export interface EetSaleLike {
+  returnedUnits?: number[];
+  returnOf?: string;
   isTest?: unknown;
   receiptNo?: string;
   pendingNumber?: boolean;
@@ -71,6 +73,7 @@ export const DELETE_BLOCKED_REASON = 'Doklad evidovaný v EET (s číslem z řad
  * - ostatní (doklady bez EET): bez EET jako dřív smazat; se zapnutým EET stornovat.
  */
 export function saleRemovalPolicy(store: StoreLike, sale: EetSaleLike): SaleRemovalPolicy {
+  if (sale.returnedUnits || sale.returnOf) return { action: 'none', reason: 'Doklad je propojen s položkovou vratkou.' };
   if (isTestSale(sale)) return { action: 'delete' };
   if (!hasEetIdentity(sale) && !isEetEnabled(store)) return { action: 'delete' };
   if (sale.stornoOf) return { action: 'none', reason: 'Storno dokladu nejde smazat ani znovu stornovat.' };

@@ -456,7 +456,7 @@
   font-size: clamp(13px, 3vw, 16px);
   color: var(--uc-plum);
   border-radius: 11px;
-  flex: 1;
+  flex: 1 0 auto;
   padding-inline: 5px;
 }
 .uc-pages button:hover {
@@ -467,6 +467,7 @@
   background: var(--uc-gold);
 }
 .uc-contents {
+  overflow-wrap: anywhere;
   overscroll-behavior: contain;
 }
 .uc-contents input:not([type='checkbox']) {
@@ -501,9 +502,6 @@
   cursor: default;
 }
 @media (max-width: 390px) {
-  .uc-pages button {
-    flex-basis: 45%;
-  }
   .uc-heading {
     padding: 14px 18px;
   }

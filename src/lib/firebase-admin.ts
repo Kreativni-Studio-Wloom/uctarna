@@ -10,8 +10,8 @@ function initAdminApp() {
 
   const serviceAccountKey = process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
   if (process.env.VERCEL === '1' && (!serviceAccountKey ||
-      JSON.parse(serviceAccountKey).project_id !== 'uctarna-sandbox-7f29')) {
-    throw Error('Sandbox Firebase configuration required');
+      JSON.parse(serviceAccountKey).project_id !== process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID)) {
+    throw Error('Firebase project mismatch');
   }
   if (serviceAccountKey) {
     return initializeApp({

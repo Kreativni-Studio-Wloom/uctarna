@@ -67,7 +67,7 @@ self.addEventListener('fetch', (event) => {
   }
 
   const request = event.request;
-  if (request.method !== 'GET') return;
+  if (request.method !== 'GET' || url.pathname.startsWith('/uctenka/')) return;
 
   if (url.pathname.startsWith('/_next/static/')) {
     event.respondWith(cacheFirst(request, CACHE_STATIC));

@@ -1,5 +1,7 @@
 'use client';
 
+import { ReceiptShare } from './ReceiptActions';
+import { receiptEan } from '@/lib/receiptCode';
 import { useStoreOwnerUid, useStorePermission } from '@/contexts/StoreContext';
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -59,6 +61,7 @@ const matchesSaleSearch = (sale: Sale, queryText: string): boolean => {
   const sumUpTxCode = (sale.sumUpData?.sumUpTxCode || '').toString().toLowerCase();
   const sumUpForeignId = (sale.sumUpData?.foreignTxId || '').toString().toLowerCase();
   return (
+    receiptEan(sale.documentId) === q ||
     docId.includes(q) ||
     receiptNo.includes(q) ||
     vs.includes(q) ||
@@ -930,7 +933,7 @@ export const ReceiptsView: React.FC<ReceiptsViewProps> = ({ storeId }) => {
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: index * 0.1 }}
-                className="bg-white dark:bg-gray-800 rounded-xl shadow-lg border border-gray-200 dark:border-gray-700 p-6 hover:shadow-xl transition-all duration-200 select-text"
+                className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-200 dark:border-gray-700 p-5 hover:shadow-md transition-all duration-200 select-text"
               >
                 <div className="flex items-center justify-between mb-4">
                   <div className="flex items-center">
@@ -1002,7 +1005,7 @@ export const ReceiptsView: React.FC<ReceiptsViewProps> = ({ storeId }) => {
                         Generuji…
                       </>
                     ) : (
-                      <>Doklad</>
+                      <>PDF</>
                     )}
                   </button>
                   <button
@@ -1010,7 +1013,7 @@ export const ReceiptsView: React.FC<ReceiptsViewProps> = ({ storeId }) => {
                     className="flex-1 bg-brand-50 dark:bg-brand-900/20 text-brand-600 dark:text-brand-400 py-2 px-4 rounded-lg font-medium hover:bg-brand-100 dark:hover:bg-brand-900/40 transition-colors flex items-center justify-center"
                   >
                     <Eye className="h-4 w-4 mr-2" />
-                    Detail
+                    {isTestSale(sale) ? 'Detail' : 'Detail a sdílení'}
                   </button>
                   {canRefund && (() => {
                     const removal = saleRemovalPolicy(storeDoc, sale);
@@ -1090,17 +1093,17 @@ export const ReceiptsView: React.FC<ReceiptsViewProps> = ({ storeId }) => {
               className="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto select-text"
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="bg-gradient-to-r from-brand-500 to-brand-700 px-6 py-4">
+              <div className="border-b border-gray-100 dark:border-gray-700 px-5 py-4">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-xl font-semibold text-white">
-                    Detail dokladu
+                  <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
+                    Doklad {selectedSale.documentId}
                     {isTestSale(selectedSale) && <TestBadge className="ml-2 align-middle" />}
                   </h3>
                   <button
                     onClick={() => setSelectedSale(null)}
-                    className="text-white hover:text-gray-200 transition-colors"
+                    aria-label="Zavřít doklad" className="p-2 text-gray-500 hover:text-gray-700 dark:text-gray-300"
                   >
-                    ✕
+                    <X size={20} />
                   </button>
                 </div>
               </div>
@@ -1201,6 +1204,9 @@ export const ReceiptsView: React.FC<ReceiptsViewProps> = ({ storeId }) => {
                       </span>
                     </div>
                   </div>
+                  {liveSelectedSale?.returnedUnits && <p className="text-sm text-amber-700 dark:text-amber-300">Vráceno {liveSelectedSale.returnedUnits.reduce((sum, n) => sum + n, 0)} ks z tohoto dokladu</p>}
+                  {receiptEan(selectedSale.documentId) && <div className="flex justify-between text-sm text-gray-500 dark:text-gray-400"><span>EAN dokladu</span><span className="font-mono">{receiptEan(selectedSale.documentId)}</span></div>}
+                  {!isTestSale(selectedSale) && <ReceiptShare key={selectedSale.id} saleId={selectedSale.id} storeId={storeId} ownerUid={storeOwnerUid} />}
                   <SaleLoyaltyDetail storeId={storeId} link={storeDoc?.loyalty} sale={liveSelectedSale ?? selectedSale} />
                   {isVatSale(selectedSale) && <VatSummaryTable sale={selectedSale} />}
                   {eetEnabled && liveSelectedSale && (
@@ -1219,7 +1225,7 @@ export const ReceiptsView: React.FC<ReceiptsViewProps> = ({ storeId }) => {
                             Generuji…
                           </>
                         ) : (
-                          <>Doklad</>
+                          <>Otevřít PDF</>
                         )}
                       </button>
                     </div>

@@ -4,16 +4,26 @@ import { Timestamp } from 'firebase-admin/firestore';
 import { adminDb } from '@/lib/firebase-admin';
 import { billing } from './plan';
 
-export const prices = { month: 'price_1UsN5k1mJZt5aFUGFrXONuFu', year: 'price_1UsN5m1mJZt5aFUGXE8f04ka' };
+import { productionBilling, billingPending } from '../billingPlan';
+
+export const prices = productionBilling ? {
+  month: 'price_1UsPwU0Ihf5n1nwAxJSdywUW', year: 'price_1UsPwg0Ihf5n1nwAh2Njm3za',
+} : { month: 'price_1UsN5k1mJZt5aFUGFrXONuFu', year: 'price_1UsN5m1mJZt5aFUGXE8f04ka' };
 export function sandboxConfigured() {
   return Boolean(process.env.FIRESTORE_EMULATOR_HOST) ||
     (process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID === 'uctarna-sandbox-7f29' &&
       JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_KEY || '{}').project_id === 'uctarna-sandbox-7f29' &&
       process.env.STRIPE_APP_URL === 'https://uctarna-sandbox-7f29.vercel.app');
 }
+export function billingConfigured() {
+  if (!productionBilling) return sandboxConfigured();
+  return !billingPending && process.env.NEXT_PUBLIC_BILLING_MODE === 'live' &&
+    process.env.VERCEL_ENV === 'production' && process.env.STRIPE_APP_URL === 'https://app.uctarna.eu' &&
+    !!process.env.STRIPE_WEBHOOK_SECRET && !!process.env.STRIPE_SECRET_KEY?.startsWith('sk_live_');
+}
 export function stripe() {
   const key = process.env.STRIPE_SECRET_KEY;
-  if (!key?.startsWith('sk_test_')) throw Error('Stripe sandbox unavailable');
+  if (!key?.startsWith(productionBilling ? 'sk_live_' : 'sk_test_') || (productionBilling && !billingConfigured())) throw Error('Stripe unavailable');
   return new Stripe(key, { timeout: 8000, maxNetworkRetries: 1 });
 }
 
@@ -27,7 +37,7 @@ export async function sync(uid: string) {
     const subs = await stripe().subscriptions.list({ customer, status: 'all', limit: 100 });
     const valid = subs.data.filter(
       (s) =>
-        !s.livemode &&
+        s.livemode === productionBilling &&
         s.metadata.uid === uid &&
         s.items.data.length === 1 &&
         Object.values(prices).includes(s.items.data[0].price.id),

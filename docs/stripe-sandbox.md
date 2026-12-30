@@ -1,8 +1,14 @@
 # Účtárna v sandboxu
 
-Web běží na https://uctarna-sandbox-7f29.vercel.app. Ochrana v next.config.ts a vercel.json brání publikování této revize do produkčního projektu. Cloud Storage je pro klienty uzavřený.
+Sandbox běží na https://uctarna-sandbox-7f29.vercel.app. Používá vlastní Firebase, testovací klíč Stripe, ceny i portál. Automatické publikování do produkce zůstává vypnuté. Produkční nasazení probíhá samostatně přes Vercel CLI.
 
-Tato verze přijímá jen testovací klíč. Ceny i portál patří účtu Účtárna sandbox. Nepoužívat produkční Firebase ani nenasazovat pravidla samostatně. Bez záznamu předplatného přestanou majitelům fungovat prodejny. Před spuštěním je potřeba dohodnout přechod stávajících účtů a informovat je o nových podmínkách. Bez výslovné objednávky jim nic neúčtovat.
+## Produkce
+
+Projekt uctarna musí mít NEXT_PUBLIC_FIREBASE_PROJECT_ID=prodejni-system-uctarna a odpovídající servisní účet. Během přípravy plateb je NEXT_PUBLIC_BILLING_MODE=pending a serverový dokument Firestore releaseFlags/billing má pending=true. V tomto režimu jsou pokladny dostupné bez karty, objednávky jsou vypnuté. Klient nemůže příznak změnit. Nasazení pravidel do produkce bez příznaku uzavře prodejny bez předplatného.
+
+Pro aktivaci ověřte v ostrém Stripe Účtárna povolení plateb a výplat, oba tarify, zákaznický portál a webhook https://app.uctarna.eu/api/billing/webhook. Ve Vercelu musí být STRIPE_APP_URL=https://app.uctarna.eu, živý STRIPE_SECRET_KEY a odpovídající STRIPE_WEBHOOK_SECRET. Před přechodem do režimu live dohodněte přístup stávajících účtů a informujte je o změně podmínek. Bez výslovné objednávky jim nic neúčtujte. Přechod vyžaduje nové sestavení s NEXT_PUBLIC_BILLING_MODE=live a koordinované vypnutí pending ve Firestore. Samotná změna ve Stripe platby v aplikaci nezapne.
+
+## Testování
 
 1. Spusťte `npm run dev:sandbox` s Firebase CLI a Javou. Použije localhost:3000 a oddělené emulátory Auth (9099) a Firestore (8099) s dočasnými daty. Na webu API ověřuje vyhrazený Firebase projekt uctarna-sandbox-7f29 a sandboxovou doménu. Lokálně vyžaduje emulátor Firestore. Testovací e-maily směrujte do zachytávací schránky. E-mail, AI, SumUp a EET nemají vlastní emulátor, používejte jen testovací údaje.
 2. Nastavte STRIPE_SECRET_KEY, STRIPE_APP_URL a STRIPE_WEBHOOK_SECRET na serveru. V sandboxu připojte HTTPS adresu /api/billing/webhook pro checkout.session.completed, customer.subscription.created, customer.subscription.updated, customer.subscription.deleted, invoice.paid a invoice.payment_failed. Lokálně lze použít Stripe CLI s přeposláním na localhost a podpisovým tajemstvím pro daný běh.

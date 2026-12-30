@@ -129,6 +129,29 @@ describe.skipIf(!live)('věrnostní karty na serveru', { timeout: 30_000 }, asyn
     expect((await db.collection('loyaltyPrograms').doc(id).collection('audit').get()).docs.filter((d) => d.data().alert && /Odměna uplatněna/.test(d.data().detail))).toHaveLength(0);
   });
 
+  it('položková vratka vrátí odměnu po částech, poslední kus vyrovná i pořadí nákupu', async () => {
+    const c = await newCard();
+    await sell(c.id, 200);
+    const items = [{ productId: 'kava', productName: 'Káva', price: 50, quantity: 2 }];
+    const { saleId } = await sell(c.id, 100, { rewardIds: ['w1'], extra: { items } });
+    const ref = saleDoc(uid, 's1', saleId);
+    const { returnLines } = await import('@/lib/receiptReturn');
+    const refund = (id: string) => db.runTransaction(async t => {
+      const sale = (await t.get(ref)).data() as import('@/types').Sale;
+      const lines = returnLines(sale);
+      const r = await C.refundPurchase(t, uid, 's1', saleId, id, sale.loyalty!, lines, [1], 40, admin);
+      t.update(ref, { returnedUnits: [lines[0].used + 1] });
+      return r.loyalty;
+    });
+    expect(await refund('partial1')).toMatchObject({ earned: -4, spent: -8, balanceAfter: 17 });
+    expect(await state(c.id)).toMatchObject({ balance: 17, lifetime: 24, purchases: 2 });
+    expect(await refund('partial2')).toMatchObject({ earned: -4, spent: -7, balanceAfter: 20 });
+    await C.reverseSale(uid, 's1', saleId, 'opakované storno');
+    await C.reverseSale(uid, 's1', 'partial2', 'opakované storno');
+    expect(await state(c.id)).toMatchObject({ balance: 20, lifetime: 20, purchases: 1, counters: { r3: 1 } });
+    expect(await C.getCard(pid, c.id)).toMatchObject({ spentTotal: 200, savedTotal: 0 });
+  });
+
   it('odměna odečte body až po zaplacení a smazání dokladu ji vrátí', async () => {
     const c = await newCard();
     await sell(c.id, 200);

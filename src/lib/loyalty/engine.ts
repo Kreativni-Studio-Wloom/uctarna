@@ -425,6 +425,19 @@ export function evaluate(input: EvaluateInput): EvaluateResult {
 }
 
 /** Body z částky po slevách; ruční sleva se rozpočítá poměrně i na vyloučené položky. */
+/** Uložená pravidla pro přepočet při pozdější položkové vratce. */
+export function returnTerms(config: ProgramConfig, lines: EngineLine[], lifetime: number) {
+  const stamps = config.mode === 'stamps';
+  return {
+    eligible: lines.filter(l => l.price > 0 && !isExcluded(l, config) && (!stamps || matches(l, config.stamps))).map(l => l.index),
+    minimum: hal(stamps ? config.stamps.minPurchase : config.points.minPurchase),
+    perCzk: config.points.perCzk,
+    multiplier: tierFor(config, lifetime)?.multiplier ?? 1,
+    perReceipt: config.stamps.per === 'receipt',
+    gross: lines.map(l => hal(l.price * l.quantity)),
+  };
+}
+
 function earnedFor(config: ProgramConfig, lines: EngineLine[], rem: Remaining, manual: number, tier: Tier | null): number {
   const totalRem = [...rem.values()].reduce((s, v) => s + Math.max(0, v), 0);
   const factor = totalRem > 0 ? Math.max(0, totalRem - manual) / totalRem : 0;

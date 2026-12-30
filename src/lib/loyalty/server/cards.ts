@@ -1,4 +1,7 @@
 import 'server-only';
+import { loyaltyReturn, type ReturnBasis } from '../returns';
+import type { ReturnLine } from '@/lib/receiptReturn';
+import { returnTerms } from '../engine';
 import { randomBytes } from 'node:crypto';
 import { emptyCardState, formatBalance, type CardState, type ProgramConfig, type SaleLoyalty } from '../config';
 import { dynamicQr, dynamicSlot, generateCardNumber, generateToken, isCardNumber, parseLoyaltyCode, signToLetters, staticQr } from '../codes';
@@ -230,7 +233,7 @@ function freshState(t: Transaction, p: ProgramDoc, card: CardDoc, config: Progra
   return { ...card, state };
 }
 
-type SaleData = { items?: { productId?: string; productName?: string; price?: number; quantity?: number }[]; discountAmount?: number; tipAmount?: number | null; currency?: string; eurRate?: number | null; isTest?: boolean; isRefund?: boolean; stornoOf?: string; storno?: unknown; loyalty?: SaleLoyalty & { settledAt?: string }; receiptNo?: string; documentId?: string; createdAt?: { toDate(): Date } };
+type SaleData = { returnedUnits?: number[]; returnOf?: string; items?: { productId?: string; productName?: string; price?: number; quantity?: number }[]; discountAmount?: number; tipAmount?: number | null; currency?: string; eurRate?: number | null; isTest?: boolean; isRefund?: boolean; stornoOf?: string; storno?: unknown; loyalty?: SaleLoyalty & { settledAt?: string }; receiptNo?: string; documentId?: string; createdAt?: { toDate(): Date } };
 
 /** Kategorie se na doklad neukládají; dohledají se u produktů, jen když je nastavení používá. */
 async function saleLines(uid: string, storeId: string, items: NonNullable<SaleData['items']>, config: ProgramConfig): Promise<EngineLine[]> {
@@ -271,7 +274,7 @@ export async function settleSale(uid: string, storeId: string, saleId: string, a
   const sale0 = pre.data() as SaleData;
   if (!sale0.loyalty?.programId) return skip('no_loyalty');
   if (sale0.isTest) return skip('test_sale');
-  if (sale0.stornoOf || sale0.storno) return skip('storno');
+  if (sale0.returnOf || sale0.stornoOf || sale0.storno) return skip('storno');
   const p = await getProgram(sale0.loyalty.programId, true);
   if (!p || p.ownerUid !== uid || !p.storeIds.includes(storeId)) return skip('program_missing');
   if (!p.published || p.status === 'archived') return skip('program_off');
@@ -382,6 +385,7 @@ export async function settleSale(uid: string, storeId: string, saleId: string, a
     const saved = saveCard(t, card, before, config, { reason: gross < 0 ? 'refund' : 'purchase', earned: ev.earned, spent: ev.spent, saleId });
     eventIds.push(saved.eventId);
     writeTx(t, p.id, txDoc(saved.card, {
+      returnTerms: returnTerms(config, lines, start.state.lifetime),
       id: saleId, at, type: gross < 0 ? 'refund' : 'purchase', delta: state.balance - start.state.balance, storeId, storeName, saleId, receiptNo: sale.receiptNo ?? sale.documentId ?? null, amount: paid,
       earned: ev.earned, spent: ev.spent, discounts: ev.discounts, counts: ev.counts, grantedDelta, pendingDelta, purchase: ev.purchase, exp, used, welcomeAmount: welcomeAmount + (referralTx?.amount ?? 0), referral: referralTx, late: sale.loyalty.late === true, actor,
     }));
@@ -404,6 +408,96 @@ export async function settleSale(uid: string, storeId: string, saleId: string, a
   return { ...result, programId: p.id };
 }
 
+async function undoCardChange(t: Transaction, p: ProgramDoc, x: TxDoc, saleId: string, eventIds: string[], item?: { saved: number }) {
+  const pid = p.id;
+  let ref = cardsCol(pid).doc(x.cardId);
+  let before = (await t.get(ref)).data() as CardDoc | undefined;
+  if (before?.status === 'merged' && before.mergedInto) { ref = cardsCol(pid).doc(before.mergedInto); before = (await t.get(ref)).data() as CardDoc | undefined; }
+  const refSnap = x.referral ? await t.get(cardsCol(pid).doc(x.referral.cardId)) : null;
+  if (!before || before.status === 'deleted') return null;
+  const config = configForCard(p, before.createdAt);
+  if (item && config.mode !== x.unit) throw new HttpError(409, 'changed_unit', 'Program změnil jednotku. Vratku musí vyřešit vedoucí.');
+  const start = freshState(t, p, before, config);
+  // Doklad z doby před změnou režimu se přepočte stejně jako zůstatek karty.
+  const conv = (n: number) => (x.unit === config.mode ? n : config.mode === 'stamps' ? Math.floor(n / config.stampValue) : Math.round(n * config.stampValue));
+  const today = pragueParts(new Date()).day;
+  let state = start.state;
+  state = x.earned >= 0 ? debitFrom(state, conv(x.earned) + conv(x.welcomeAmount), x.exp) : credit(state, conv(-x.earned), x.exp && x.exp < today ? today : x.exp);
+  state = refundLots(state, conv(x.spent), x.used, expiryDay({ expiryMonths: 1 }, new Date()));
+  const counters = { ...state.counters };
+  const granted = { ...state.granted };
+  for (const [k, n] of Object.entries(x.counts)) counters[k] = Math.max(0, (counters[k] ?? 0) - n);
+  for (const [k, n] of Object.entries(x.grantedDelta ?? {})) granted[k] = Math.max(0, (granted[k] ?? 0) - n);
+  state = { ...state, counters, granted, pending: Math.max(0, (state.pending ?? 0) - (x.pendingDelta ?? 0)), purchases: Math.max(0, state.purchases - x.purchase) };
+  const ownWelcome = x.welcomeAmount - (x.referral?.amount ?? 0);
+  const card: CardDoc = {
+    ...start, state, welcome: ownWelcome > 0 ? 'pending' : before.welcome, referral: x.referral ? 'pending' : before.referral,
+    spentTotal: Math.max(0, Math.round((before.spentTotal - x.amount) * 100) / 100), savedTotal: Math.max(0, Math.round((before.savedTotal - (item?.saved ?? x.discounts.reduce((s, d) => s + d.amount, 0))) * 100) / 100),
+  };
+  const saved = saveCard(t, card, before, config, { reason: item ? 'refund' : 'reversal', saleId });
+  eventIds.push(saved.eventId);
+  if (x.referral && !x.referral.capped && refSnap?.exists) {
+    const rb = refSnap.data() as CardDoc;
+    const rs: CardDoc = { ...rb, ...(rb.referrals && rb.referrals.month === pragueParts(new Date(x.at)).day.slice(0, 7) ? { referrals: { ...rb.referrals, n: Math.max(0, rb.referrals.n - 1) } } : {}), state: debitFrom(convertUnit(rb.state, config), x.referral.amount, x.exp) };
+    const rSaved = saveCard(t, rs, rb, config, { reason: 'reversal' });
+    eventIds.push(rSaved.eventId);
+    writeTx(t, pid, txDoc(rSaved.card, { type: 'adjust', delta: -x.referral.amount, note: 'Vrácený bonus za doporučení (zrušený nákup)', actor: { uid: null, source: 'system' } }));
+  }
+  return { state, card: saved.card, start };
+}
+
+async function originalPurchase(uid: string, storeId: string, saleId: string, loyalty: SaleLoyalty, t?: Transaction) {
+  const pid = loyalty.programId;
+  if (!/^[a-zA-Z0-9_-]+$/.test(pid)) throw new HttpError(409, 'invalid_program', 'Neplatný program dokladu.');
+  const ref = txCol(pid).doc(saleId);
+  const [program, purchase] = await Promise.all(t ? [t.get(programRef(pid)), t.get(ref)] : [programRef(pid).get(), ref.get()]);
+  const x = purchase.data() as TxDoc | undefined;
+  if (!program.exists || program.get('ownerUid') !== uid || !x || x.type !== 'purchase' || x.reversedAt ||
+      x.storeId !== storeId || x.cardId !== loyalty.cardId || x.saleId !== saleId)
+    throw new HttpError(409, 'unsettled', 'Původní nákup na kartě není zaúčtovaný. Zkontrolujte stav karty a načtěte doklad znovu.');
+  const basis: ReturnBasis = {
+    unit: x.unit, earned: x.earned, spent: x.spent, welcomeAmount: x.welcomeAmount, terms: x.returnTerms,
+    discounts: x.discounts.map(({ kind, cost, lines }) => ({ kind, cost, lines })),
+  };
+  return { basis, x, ref, p: hydrate(program.data() as ProgramDoc) };
+}
+
+export async function previewReturn(uid: string, storeId: string, saleId: string, loyalty: SaleLoyalty) {
+  return (await originalPurchase(uid, storeId, saleId, loyalty)).basis;
+}
+
+/** Běží ve stejné transakci jako vratka. Veškerá čtení pokladny musí být hotová. */
+export async function refundPurchase(t: Transaction, uid: string, storeId: string, saleId: string, refundId: string,
+  loyalty: SaleLoyalty, lines: ReturnLine[], counts: number[], amount: number, actor: Actor) {
+  const { basis, x, ref, p } = await originalPurchase(uid, storeId, saleId, loyalty, t);
+  const change = loyaltyReturn(basis, lines, counts);
+  const eventIds: string[] = [];
+  let skip = change.offset;
+  const used = x.used.map(lot => {
+    const n = Math.min(skip, lot.left);
+    skip -= n;
+    return { ...lot, left: lot.left - n };
+  });
+  const part: TxDoc = {
+    ...x, amount, earned: change.earned, spent: change.spent, used, welcomeAmount: change.bonus,
+    ...(change.full ? {} : { referral: null, counts: {}, grantedDelta: {}, pendingDelta: 0, purchase: 0 }),
+  };
+  const result = await undoCardChange(t, p, part, refundId, eventIds, change);
+  if (!result) throw new HttpError(409, 'card_missing', 'Původní věrnostní karta už není dostupná.');
+  const { card, start, state } = result;
+  const at = nowIso();
+  const delta = state.balance - start.state.balance;
+  const earned = -(change.earned + change.bonus);
+  const spent = -change.spent;
+  t.update(ref, { itemReturn: true });
+  writeTx(t, p.id, txDoc(card, { id: refundId, at, type: 'refund', itemReturn: true, delta, earned, spent,
+    storeId, storeName: x.storeName, saleId: refundId, receiptNo: refundId, amount: -amount, actor,
+    note: 'Vratka k dokladu ' + (x.receiptNo ?? saleId) }));
+  audit(t, p.id, actor, 'sale.refund', 'Vratka k dokladu ' + (x.receiptNo ?? saleId), { cardId: card.id, saleId: refundId, amount: delta });
+  return { eventIds, loyalty: { programId: p.id, cardId: card.id, label: card.name, number: card.number,
+    unit: state.unit, discounts: [], discountTotal: 0, earned, spent, balanceAfter: state.balance, settledAt: at } };
+}
+
 /** Vrátí všechno, co doklad udělal: body, razítka, pořadí nákupu, odměnu i bonusy. Idempotentní. */
 export async function reverseSale(uid: string, storeId: string, saleId: string, reason: string, actor: Actor = { uid, source: 'pos' }, programId?: string): Promise<SettleResult> {
   const outRef = db.doc(outboxPath(uid, storeId, saleId));
@@ -420,43 +514,14 @@ export async function reverseSale(uid: string, storeId: string, saleId: string, 
       eventIds.length = 0;
       const txRef = txCol(pid).doc(saleId);
       const x = (await t.get(txRef)).data() as TxDoc;
-      if (x.reversedAt || x.storeId !== storeId) { t.delete(outRef); return { outcome: 'duplicate', cardId: x.cardId, eventIds }; }
-      let ref = cardsCol(pid).doc(x.cardId);
-      let before = (await t.get(ref)).data() as CardDoc | undefined;
-      if (before?.status === 'merged' && before.mergedInto) { ref = cardsCol(pid).doc(before.mergedInto); before = (await t.get(ref)).data() as CardDoc | undefined; }
-      const refSnap = x.referral ? await t.get(cardsCol(pid).doc(x.referral.cardId)) : null;
+      if (x.itemReturn || x.reversedAt || x.storeId !== storeId) { t.delete(outRef); return { outcome: 'duplicate', cardId: x.cardId, eventIds }; }
       const at = nowIso();
-      if (!before || before.status === 'deleted') { t.update(txRef, { reversedAt: at, reverseReason: reason }); t.delete(outRef); return { outcome: 'settled', eventIds }; }
-      const config = configForCard(p, before.createdAt);
-      const start = freshState(t, p, before, config);
-      // Doklad z doby před změnou režimu se přepočte stejně jako zůstatek karty.
-      const conv = (n: number) => (x.unit === config.mode ? n : config.mode === 'stamps' ? Math.floor(n / config.stampValue) : Math.round(n * config.stampValue));
-      const today = pragueParts(new Date()).day;
-      let state = start.state;
-      state = x.earned >= 0 ? debitFrom(state, conv(x.earned) + conv(x.welcomeAmount), x.exp) : credit(state, conv(-x.earned), x.exp && x.exp < today ? today : x.exp);
-      state = refundLots(state, conv(x.spent), x.used, expiryDay({ expiryMonths: 1 }, new Date()));
-      const counters = { ...state.counters };
-      const granted = { ...state.granted };
-      for (const [k, n] of Object.entries(x.counts)) counters[k] = Math.max(0, (counters[k] ?? 0) - n);
-      for (const [k, n] of Object.entries(x.grantedDelta ?? {})) granted[k] = Math.max(0, (granted[k] ?? 0) - n);
-      state = { ...state, counters, granted, pending: Math.max(0, (state.pending ?? 0) - (x.pendingDelta ?? 0)), purchases: Math.max(0, state.purchases - x.purchase) };
-      const ownWelcome = x.welcomeAmount - (x.referral?.amount ?? 0);
-      const card: CardDoc = {
-        ...start, state, welcome: ownWelcome > 0 ? 'pending' : before.welcome, referral: x.referral ? 'pending' : before.referral,
-        spentTotal: Math.max(0, Math.round((before.spentTotal - x.amount) * 100) / 100), savedTotal: Math.max(0, Math.round((before.savedTotal - x.discounts.reduce((s, d) => s + d.amount, 0)) * 100) / 100),
-      };
-      const saved = saveCard(t, card, before, config, { reason: 'reversal', saleId });
-      eventIds.push(saved.eventId);
-      if (x.referral && !x.referral.capped && refSnap?.exists) {
-        const rb = refSnap.data() as CardDoc;
-        const rs: CardDoc = { ...rb, ...(rb.referrals && rb.referrals.month === pragueParts(new Date(x.at)).day.slice(0, 7) ? { referrals: { ...rb.referrals, n: Math.max(0, rb.referrals.n - 1) } } : {}), state: debitFrom(convertUnit(rb.state, config), x.referral.amount, x.exp) };
-        const rSaved = saveCard(t, rs, rb, config, { reason: 'reversal' });
-        eventIds.push(rSaved.eventId);
-        writeTx(t, pid, txDoc(rSaved.card, { type: 'adjust', delta: -x.referral.amount, note: 'Vrácený bonus za doporučení (zrušený nákup)', actor: { uid: null, source: 'system' } }));
-      }
+      const result = await undoCardChange(t, p, x, saleId, eventIds);
+      t.delete(outRef);
+      if (!result) { t.update(txRef, { reversedAt: at, reverseReason: reason }); return { outcome: 'settled', eventIds }; }
+      const { state, card, start } = result;
       t.update(txRef, { reversedAt: at, reverseReason: reason, reversalBalance: state.balance });
       audit(t, pid, actor, 'sale.reverse', `Doklad ${x.receiptNo ?? saleId} zrušen (${reason}): vráceno ${formatBalance(-(x.earned + x.welcomeAmount) + x.spent, x.unit)}`, { cardId: card.id, saleId, amount: state.balance - start.state.balance });
-      t.delete(outRef);
       return { outcome: 'settled', cardId: card.id, balance: state.balance, eventIds };
     });
     return { ...res, programId: pid };
@@ -614,7 +679,7 @@ export async function attachLate(p: ProgramDoc, storeId: string, saleId: string,
     if (!s) throw new HttpError(404, 'sale_not_found', 'Doklad nenalezen');
     if (s.loyalty) throw new HttpError(409, 'already_attached', 'Doklad už zákazníka má.');
     if (s.isTest) throw new HttpError(400, 'test_sale', 'Testovací doklad se do věrnostního programu nepočítá.');
-    if (s.stornoOf || s.storno || s.isRefund) throw new HttpError(400, 'refund', 'Ke stornu ani vratce kartu přiřadit nejde.');
+    if (s.returnedUnits || s.stornoOf || s.storno || s.isRefund) throw new HttpError(400, 'refund', 'Ke stornu ani vratce kartu přiřadit nejde.');
     const age = Date.now() - (s.createdAt?.toDate().getTime() ?? 0);
     if (age > config.lateAttachHours * 3_600_000) throw new HttpError(400, 'too_late', `Kartu jde přiřadit nejpozději do ${config.lateAttachHours} hodin od zaplacení.`);
     const loyalty: SaleLoyalty = { programId: p.id, cardId, label: card.name, number: card.number, unit: config.mode, discounts: [], discountTotal: 0, earned: 0, spent: 0, balanceAfter: null, late: true };

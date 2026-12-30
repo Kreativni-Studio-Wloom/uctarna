@@ -5,6 +5,9 @@
  */
 
 export const BILLING_PLAN_STORAGE_KEY = 'billingPlan';
+export const productionBilling = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID === 'prodejni-system-uctarna' &&
+  process.env.NEXT_PUBLIC_FIREBASE_EMULATORS !== '1';
+export const billingPending = productionBilling && process.env.NEXT_PUBLIC_BILLING_MODE === 'pending';
 export const TRIAL_DAYS = 14;
 
 export type BillingPlan = 'month' | 'year';

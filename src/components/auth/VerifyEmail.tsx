@@ -8,7 +8,7 @@ import { auth } from '@/lib/firebase';
 import { MailCheck } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { authHeaders } from '@/lib/authHeaders';
-import { TRIAL_DAYS } from '@/lib/billingPlan';
+import { billingPending, TRIAL_DAYS } from '@/lib/billingPlan';
 
 async function post(body: object): Promise<{ verified: boolean; sent?: boolean; link?: boolean }> {
   let res: Response;
@@ -112,7 +112,7 @@ export function VerifyEmail({
           {nextStepText ??
             (flow === 'invite'
               ? 'Po potvrzení e-mailu dokončíte přijetí pozvánky do prodejny.'
-              : `Po potvrzení e-mailu vyberete měsíční nebo roční platbu a aktivujete ${TRIAL_DAYS}denní zkušební období zdarma a otevřete svou první prodejnu.`)}
+              : billingPending ? 'Po potvrzení e-mailu otevřete svou první prodejnu bez platební karty.' : `Po potvrzení e-mailu vyberete měsíční nebo roční platbu a aktivujete ${TRIAL_DAYS}denní zkušební období zdarma a otevřete svou první prodejnu.`)}
         </p>
       )}
       {!linkSent && <div>

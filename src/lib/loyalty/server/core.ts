@@ -138,6 +138,8 @@ export interface CardDoc {
 
 export type TxType = 'purchase' | 'refund' | 'adjust' | 'welcome' | 'referral' | 'birthday' | 'expire' | 'import' | 'merge';
 export interface TxDoc {
+  returnTerms?: import('../returns').ReturnBasis['terms'];
+  itemReturn?: boolean;
   id: string;
   cardId: string;
   /** `${cardId}_${at}` – historie karty bez složeného indexu */

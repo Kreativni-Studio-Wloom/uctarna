@@ -17,7 +17,7 @@ import { Eye, EyeOff, Store, ArrowRight, Fingerprint, Cookie, Coffee, Check } fr
 import Link from 'next/link';
 import { isValidIco, LEGAL_LINKS } from '@/lib/legal';
 import { submitConsent } from '@/lib/consentClient';
-import { TRIAL_DAYS } from '@/lib/billingPlan';
+import { billingPending, TRIAL_DAYS } from '@/lib/billingPlan';
 import { SignupIntro } from './SignupIntro';
 
 function focusTitle(node: HTMLHeadingElement | null) {
@@ -193,8 +193,8 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess, switchEmail }) 
                 <li>
                   <span>3</span>
                   <div>
-                    <strong>Vyberete si předplatné</strong>
-                    <small>Zadáte platební kartu (dnes 0 Kč) a otevřete první prodejnu.</small>
+                    <strong>{billingPending ? 'Otevřete prodejnu' : 'Vyberete si předplatné'}</strong>
+                    <small>{billingPending ? 'Zatím bez karty a bez účtování.' : 'Zadáte platební kartu (dnes 0 Kč) a otevřete první prodejnu.'}</small>
                   </div>
                 </li>
               </ol>
@@ -235,7 +235,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess, switchEmail }) 
           <h1 tabIndex={isSignup ? -1 : undefined} ref={isSignup ? focusTitle : undefined}>{title}</h1>
           {reset && <p>Na e-mail k vašemu účtu vám pošleme odkaz pro nastavení nového hesla.</p>}
           {isSignup && (
-            <p>Po ověření e-mailu vyberete měsíční nebo roční platbu a zadáte kartu. Dnes platíte 0 Kč.</p>
+            <p>{billingPending ? 'Po ověření e-mailu můžete začít bez karty.' : 'Po ověření e-mailu vyberete měsíční nebo roční platbu a zadáte kartu. Dnes platíte 0 Kč.'}</p>
           )}
           <form onSubmit={handleSubmit} className="uc-fields">
             <label>
@@ -330,7 +330,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess, switchEmail }) 
                         <Link href={LEGAL_LINKS.terms} target="_blank">
                           Podmínkami užívání
                         </Link>{' '}
-                        (včetně automatického obnovení předplatného po {TRIAL_DAYS}&nbsp;dnech) a{' '}
+                        {!billingPending && <>(včetně automatického obnovení předplatného po {TRIAL_DAYS}&nbsp;dnech) </>}a{' '}
                         <Link href={LEGAL_LINKS.dpa} target="_blank">
                           Zpracovatelskou smlouvou
                         </Link>

@@ -616,3 +616,20 @@ describe('zaměstnanci prodejny: předvolby, pozvánky, odebrání a izolace pro
     await assertFails(getDoc(doc(db, `${STORE_PATH}/reports/r1`)));
   });
 });
+
+it('do spuštění plateb zachová přístup pouze k vlastní prodejně', async () => {
+  const flag = 'releaseFlags/billing';
+  await seed(STORE_PATH, { isActive: true });
+  await env.withSecurityRulesDisabled(async ctx => {
+    await deleteDoc(doc(ctx.firestore(), 'billing/alice'));
+  });
+  const owner = alice();
+  await assertFails(getDoc(doc(owner, STORE_PATH)));
+  await assertFails(setDoc(doc(owner, flag), { pending: true }));
+  await seed(flag, { pending: true });
+  await assertSucceeds(getDoc(doc(owner, STORE_PATH)));
+  await assertFails(getDoc(doc(bob(), STORE_PATH)));
+  await assertFails(getDoc(doc(anon(), STORE_PATH)));
+  await seed(flag, { pending: false });
+  await assertFails(getDoc(doc(owner, STORE_PATH)));
+});

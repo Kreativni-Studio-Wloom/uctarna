@@ -4,7 +4,9 @@ service cloud.firestore {
 
     function hasPlan(userId) {
       let path = /databases/$(database)/documents/billing/$(userId);
-      return exists(path)
+      let rollout = /databases/$(database)/documents/releaseFlags/billing;
+      return (exists(rollout) && get(rollout).data.pending == true)
+        || exists(path)
         && get(path).data.status in ['active', 'trialing']
         && get(path).data.until > request.time;
     }
@@ -187,7 +189,8 @@ service cloud.firestore {
                     || (hasPerm(userId, storeId, 'posSell')
                         && resource.data.get('createdByUid', '') == request.auth.uid)));
 
-          allow create: if (hasNoEetFields(request.resource.data) || isOfflineSale(request.resource.data))
+          allow create: if !request.resource.data.keys().hasAny(['returnedUnits', 'returnOf'])
+            && (hasNoEetFields(request.resource.data) || isOfflineSale(request.resource.data))
             && (!('catalogSyncPending' in request.resource.data)
                 || (request.resource.data.catalogSyncPending == true
                     && hasNoEetFields(request.resource.data)
@@ -213,7 +216,9 @@ service cloud.firestore {
 
           allow update: if (
             // Majitel: běžná úprava nebo opakovaná offline záloha (EET pole chráněná)
-            isOwnerWithPlan(userId) && (
+            isOwnerWithPlan(userId)
+            && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['returnedUnits', 'returnOf'])
+            && (
               (!request.resource.data.diff(resource.data).affectedKeys()
                   .hasAny(['receiptNo', 'eet', 'pendingNumber', 'storno', 'stornoOf'])
                 && (!hasEetIdentity(resource.data)
@@ -237,7 +242,8 @@ service cloud.firestore {
 
           // Doklad bez čísla a EET se maže jako dřív; s nimi jen testovací (jinak storno přes server).
           // Zaměstnanec bez `reportsProfit` maže přes server API (současně upraví soldCount).
-          allow delete: if (!hasEetIdentity(resource.data) || resource.data.get('isTest', false) == true)
+          allow delete: if !resource.data.keys().hasAny(['returnedUnits', 'returnOf'])
+            && (!hasEetIdentity(resource.data) || resource.data.get('isTest', false) == true)
             && (isOwnerWithPlan(userId)
                 || (hasPerm(userId, storeId, 'reportsProfit') && hasPerm(userId, storeId, 'posRefund')));
         }

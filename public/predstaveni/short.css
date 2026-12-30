@@ -1,0 +1,123 @@
+.uc {
+  background: #f6f3fb;
+  height: 100%;
+  color: #291444;
+  padding: 0 19px;
+  font-size: 19px;
+}
+.uc header {
+  margin: 0 -19px 23px;
+  padding: 10px 25px 24px;
+  color: white;
+  background: #702ac5;
+  font-size: 32px;
+  letter-spacing: -1.3px;
+}
+.uc > .between b {
+  font-size: 30px;
+  letter-spacing: -1px;
+}
+.uc span {
+  font-size: 17px;
+  color: #674d80;
+}
+.items {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 18px 0;
+}
+.items section {
+  border-radius: 20px;
+  background: #eadcff;
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 15px 0;
+  font-size: 17px;
+}
+.items section:nth-child(2) {
+  background: #ffe5cb;
+}
+.items section:nth-child(3) {
+  background: #ffdfde;
+}
+.items section:nth-child(4) {
+  background: #ffedbe;
+}
+.items svg {
+  width: 90px;
+  height: 85px;
+  filter: drop-shadow(0 6px 4px #39150115);
+  margin-bottom: 5px;
+}
+.items b {
+  font-size: 20px;
+}
+.uc article {
+  background: white;
+  padding: 19px 21px;
+  border-radius: 22px;
+}
+.uc article > div {
+  margin-bottom: 13px;
+}
+.uc article > div:first-child {
+  font-size: 24px;
+}
+.uc .action {
+  background: #702ac5;
+  color: white;
+  margin-top: 19px;
+}
+.uc aside,
+.reward {
+  position: absolute;
+  inset: 108px 0 0;
+  background: #251434;
+  color: white;
+  text-align: center;
+  padding: 80px 20px;
+  font-size: 28px;
+  z-index: 2;
+}
+.uc aside svg {
+  width: 300px;
+  height: 300px;
+  display: block;
+  margin: 50px auto;
+}
+.uc aside i {
+  position: absolute;
+  left: 40px;
+  right: 40px;
+  height: 4px;
+  background: #9c4cff;
+  box-shadow: 0 0 16px #ab45ff;
+}
+.uc .reward {
+  inset: auto 18px 264px;
+  background: #5a189a;
+  border-radius: 21px;
+  font-size: 21px;
+  padding: 31px 20px;
+  text-align: left;
+  z-index: 1;
+  box-shadow: 0 0 0 10px #f6f3fb;
+}
+.reward p {
+  color: #ffc83d;
+}
+.items section {
+  padding: 12px 0;
+}
+.uc article > div:last-child {
+  margin-bottom: 0;
+}
+.uc .reward {
+  padding: 17px 20px;
+  bottom: 264px;
+}
+.reward p {
+  margin: 16px 0;
+}

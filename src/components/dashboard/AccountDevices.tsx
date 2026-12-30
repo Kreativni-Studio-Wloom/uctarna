@@ -73,7 +73,7 @@ export function AccountDevices() {
         </h4>
         <button
           type="button"
-          className="font-medium text-brand-700 hover:underline dark:text-brand-300"
+          className="shrink-0 font-medium text-brand-700 hover:underline dark:text-brand-300"
           onClick={() => refresh((v) => v + 1)}
         >
           Obnovit

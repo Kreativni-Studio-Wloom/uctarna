@@ -853,8 +853,8 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
   return (
     <div className="space-y-3">
       {/* Taby Produkty / Extras */}
-      <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 overflow-hidden">
-        <div className="flex">
+      <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 overflow-hidden sm:w-fit sm:p-1">
+        <div className="flex sm:grid sm:grid-cols-2 sm:gap-1">
           {(
             [
               { id: 'products' as TabType, label: 'Produkty', icon: <Package className="h-5 w-5" /> },
@@ -863,14 +863,15 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
           ).map((tab) => (
             <button
               key={tab.id}
+              aria-pressed={activeTab === tab.id}
               onClick={() => {
                 setActiveTab(tab.id);
                 setEditing(null);
               }}
-              className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-2 sm:px-6 py-3.5 text-sm font-medium border-b-2 transition-colors ${
+              className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-2 sm:px-4 py-3.5 sm:py-2 sm:rounded-lg sm:border-b-0 text-sm font-medium border-b-2 transition-colors ${
                 activeTab === tab.id
-                  ? 'border-brand-500 text-brand-600 dark:text-brand-400 bg-brand-50/50 dark:bg-brand-900/10'
-                  : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300'
+                  ? 'border-brand-500 text-brand-600 dark:text-brand-400 bg-brand-50/50 dark:bg-brand-900/10 sm:bg-brand-50 dark:sm:bg-brand-900/40'
+                  : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300 sm:hover:bg-gray-50 dark:sm:hover:bg-gray-700'
               }`}
             >
               {tab.icon}

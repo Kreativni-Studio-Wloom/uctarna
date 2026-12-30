@@ -1,16 +1,17 @@
 import { TERMS_VERSION } from '@/lib/legal';
+import { productionBilling } from '@/lib/billingPlan';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireUser, reply, errorReply, assertEmailVerified } from '@/lib/eet/http';
 import { billing } from '@/lib/server/plan';
-import { sandboxConfigured, stripe, sync, prices } from '@/lib/server/stripe';
+import { billingConfigured, stripe, sync, prices } from '@/lib/server/stripe';
 
 export async function POST(req: Request) {
   try {
     const uid = await requireUser(req);
     const { action } = await req.json();
     if (!['status', 'portal', 'year', 'month'].includes(action)) return reply({}, 400);
-    if (!sandboxConfigured()) {
-      return reply({ error: 'sandbox_required' }, 503);
+    if (!billingConfigured()) {
+      return reply({ error: 'billing_unavailable' }, 503);
     }
     const state = await sync(uid);
     if (action === 'status') return reply({ state });
@@ -24,7 +25,7 @@ export async function POST(req: Request) {
         customer,
         return_url: origin + '/',
         locale: 'cs',
-        configuration: 'bpc_1UsN6i1mJZt5aFUGdevfWqIU',
+        configuration: productionBilling ? 'bpc_1UsPws0Ihf5n1nwAFUAvrXRH' : 'bpc_1UsN6i1mJZt5aFUGdevfWqIU',
       });
       return reply({ url: session.url });
     }

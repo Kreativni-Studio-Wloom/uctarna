@@ -57,6 +57,7 @@ const SelectExtrasModal = dynamic(
   () => import('./SelectExtrasModal').then((m) => ({ default: m.SelectExtrasModal })),
   { ssr: false }
 );
+const ReceiptReturn = dynamic(() => import('./ReceiptActions').then(m => m.ReceiptReturn), { ssr: false });
 const BarcodeScanner = dynamic(loadBarcodeScanner, { ssr: false });
 
 const CART_SAVE_DEBOUNCE_MS = 400;
@@ -128,6 +129,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
   const [posInputMode, setPosInputMode] = useState<'products' | 'keypad'>('products');
   const [showMenu, setShowMenu] = useState(false);
   const [showDiscountModal, setShowDiscountModal] = useState(false);
+  const [returnDialog, setReturnDialog] = useState(false);
   const [isReturnMode, setIsReturnMode] = useState(false);
   const [discount, setDiscount] = useState<{ type: 'percentage' | 'amount'; value: number } | null>(null);
   const [pendingPurchases, setPendingPurchases] = useState<PendingPurchase[]>([]);
@@ -1197,7 +1199,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
         showScanToast(m.ok, m.detail ? `${m.title} · ${m.detail}` : m.title);
       });
     }
-  }, !showScanner && !showCheckout && posInputMode === 'products');
+  }, !returnDialog && !showScanner && !showCheckout && posInputMode === 'products');
 
   const openScanner = () => {
     unlockScanAudio();
@@ -1454,7 +1456,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
               <span className="truncate">Sleva</span>
             </button>}
             {allowReturns && <button
-              onClick={activateReturnMode}
+              onClick={() => { setShowMenu(false); setReturnDialog(true); }}
               className="w-full text-left px-3 md:px-4 py-2 md:py-3 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white transition-colors flex items-center text-sm"
             >
               <span className="w-8 flex items-center justify-center flex-shrink-0">
@@ -1734,7 +1736,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
                 !showDiscountModal &&
                 !showPinnedManager &&
                 !showSelectExtras &&
-                !showScanner &&
+                !returnDialog && !showScanner &&
                 !loyalty.sheet
               }
               onAdd={addQuickSale}
@@ -2097,6 +2099,9 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
         )}
       </AnimatePresence>
 
+      {allowReturns && returnDialog && <ReceiptReturn key={storeId} storeId={storeId} ownerUid={storeOwnerUid}
+        close={() => setReturnDialog(false)}
+        manual={() => { setReturnDialog(false); activateReturnMode(); }} />}
       <AnimatePresence>
         {showScanner && (
           <BarcodeScanner

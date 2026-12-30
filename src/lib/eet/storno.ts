@@ -99,6 +99,7 @@ export async function stornoSale(
       const d = prev.data() as Partial<Sale> | undefined;
       return { duplicate: true, saleId: original.storno.saleId, receiptNo: d?.receiptNo, eet: d?.eet };
     }
+    if (original.returnedUnits || original.returnOf) throw new HttpError(409, 'linked_return', 'Doklad je propojen s položkovou vratkou.');
     if (original.stornoOf) throw new HttpError(400, 'is_storno', 'Storno nejde znovu stornovat');
     if (original.isTest === true) throw new HttpError(400, 'is_test', 'Testovací doklad se nestornuje, smažte ho');
 

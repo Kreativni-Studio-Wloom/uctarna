@@ -1,5 +1,7 @@
 'use client';
 
+import { receiptEan } from './receiptCode';
+
 import { loyaltyReceiptLines, saleDiscountRows } from '@/lib/saleDiscounts';
 import { Sale } from '@/types';
 import {
@@ -415,7 +417,8 @@ export const buildReceiptEscPos = (sale: Sale, store: ReceiptStoreData, paperWid
   }
 
   b.align('left').line(divider);
-  b.line(labelValue('Cislo dokladu', sale.documentId || sale.id || ''));
+  b.line(labelValue(sale.isRefund ? 'Vratka' : 'Cislo dokladu', sale.receiptNo || sale.documentId || sale.id || ''));
+  if (sale.receiptNo && sale.documentId) b.line(labelValue('ID dokladu', sale.documentId));
   b.line(
     labelValue(
       'Datum',
@@ -469,11 +472,11 @@ export const buildReceiptEscPos = (sale: Sale, store: ReceiptStoreData, paperWid
   }
 
   const tip = sale.tipAmount ?? 0;
-  const totalWithoutTip = Math.max(0, sale.totalAmount - tip);
+  if (tip > 0) b.line(labelValue('Spropitne', formatAmount(tip, sale.currency)));
   // Dvojitá velikost = poloviční počet znaků na řádek.
   const half = Math.floor(width / 2);
   const totalLabel = 'CELKEM';
-  const totalValue = toAscii(formatAmount(totalWithoutTip, sale.currency));
+  const totalValue = toAscii(formatAmount(sale.totalAmount, sale.currency));
   const totalGap = Math.max(1, half - totalLabel.length - totalValue.length);
   b.raw(LF).bold(true).size(true);
   if (totalLabel.length + totalValue.length + 1 <= half) {
@@ -505,7 +508,13 @@ export const buildReceiptEscPos = (sale: Sale, store: ReceiptStoreData, paperWid
     b.align('left');
   }
 
-  b.raw(LF).align('center').bold(true).line('Dekujeme za vas nakup').bold(false);
+  const ean = receiptEan(sale.documentId);
+  b.raw(LF).align('center');
+  if (ean) {
+    b.raw(GS, 0x77, paperWidth === 80 ? 3 : 2, GS, 0x68, 96, GS, 0x48, 0);
+    b.raw(GS, 0x6b, 67, 12).text(ean.slice(0,12)).raw(LF).line(ean);
+  }
+  b.line('Dekujeme za vas nakup');
   b.feed(4).cut();
 
   return b.build();

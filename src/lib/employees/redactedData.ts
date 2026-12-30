@@ -72,6 +72,8 @@ export interface SerializedRedactedSale {
   receiptNo?: string;
   pendingNumber?: boolean;
   eet?: Record<string, unknown> | null;
+  returnedUnits?: number[];
+  returnOf?: string;
   stornoOf?: string;
   storno?: { by: string; at: string | null; saleId: string } | null;
   copiedFrom?: { storeId: string; saleId: string; receiptNo?: string };
@@ -185,6 +187,8 @@ export function redactSale(id: string, d: Record<string, unknown>): SerializedRe
   if (d.eet && typeof d.eet === 'object') {
     out.eet = (serializeEet(d.eet as SaleEet) as unknown as Record<string, unknown> | undefined) ?? null;
   }
+  if (Array.isArray(d.returnedUnits)) out.returnedUnits = d.returnedUnits;
+  if (typeof d.returnOf === 'string') out.returnOf = d.returnOf;
   if (typeof d.stornoOf === 'string') out.stornoOf = d.stornoOf;
   if (d.storno && typeof d.storno === 'object') {
     const s = d.storno as Record<string, unknown>;
@@ -678,7 +682,7 @@ export async function deleteStoreSales(
 
     if (data.loyalty) {
       const batch = db.batch();
-      batch.delete(ref);
+      batch.delete(ref, { lastUpdateTime: snap.updateTime! });
       batch.set(
         db.doc(loyaltyOutboxPath(access.ownerUid, storeId, saleId)),
         outboxEntry('reverse', saleId, reason)
@@ -686,7 +690,7 @@ export async function deleteStoreSales(
       await batch.commit();
       loyaltyReversedIds.push(saleId);
     } else {
-      await ref.delete();
+      await ref.delete({ lastUpdateTime: snap.updateTime! });
     }
 
     if (!data.catalogSyncPending && opts.adjustSoldCount !== false && Array.isArray(data.items)) {

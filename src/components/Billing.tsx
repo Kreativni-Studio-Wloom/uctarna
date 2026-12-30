@@ -5,7 +5,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { fetchMyMemberships } from '@/lib/employees/client';
 import dynamic from 'next/dynamic';
 import {
-  BILLING_PLANS,
+  BILLING_PLANS, billingPending, productionBilling,
   DEFAULT_BILLING_PLAN,
   TRIAL_DAYS,
   canChooseBillingPlan,
@@ -55,7 +55,7 @@ function billingErrorMessage(err: unknown): string {
     if (err.status === 403 && err.code === 'terms_required') {
       return 'Před spuštěním předplatného je potřeba odsouhlasit aktuální Podmínky užívání.';
     }
-    if (err.status === 503 && err.code === 'sandbox_required') {
+    if (err.status === 503 && err.code === 'billing_unavailable') {
       return 'Platební brána je v tomto prostředí dočasně nedostupná.';
     }
   }
@@ -72,6 +72,17 @@ const TONE_BADGE_CLASSES = {
 } as const;
 
 export function Billing({ children }: { children?: ReactNode }) {
+  if (billingPending) return children ? <>{children}</> : (
+    <section className="space-y-3">
+      <h2 className="font-bold">Předplatné Účtárny</h2>
+      <p>Pokladnu teď můžete používat bez karty. Nic vám neúčtujeme.</p>
+      <p>Po spuštění plateb si budete moci vybrat 249 Kč měsíčně nebo 2 490 Kč ročně. Předplatné začne až po vaší objednávce.</p>
+    </section>
+  );
+  return <Subscription>{children}</Subscription>;
+}
+
+function Subscription({ children }: { children?: ReactNode }) {
   const { signOutUser } = useAuth();
   const [state, setState] = useState<BillingState | null | undefined>(undefined);
   const [hasEmployeeAccess, setHasEmployeeAccess] = useState<boolean | null>(children ? null : false);
@@ -204,9 +215,9 @@ export function Billing({ children }: { children?: ReactNode }) {
                 Krok 3 z 3 · Výběr předplatného
               </span>
             )}
-            <p className="rounded-xl bg-amber-100 dark:bg-amber-900/30 p-3 text-sm text-amber-950 dark:text-amber-200">
+            {!productionBilling && <p className="rounded-xl bg-amber-100 dark:bg-amber-900/30 p-3 text-sm text-amber-950 dark:text-amber-200">
               Testovací prostředí · Použijte jen testovací kartu Stripe. Skutečné peníze se nestrhnou.
-            </p>
+            </p>}
             <h2 className="text-2xl font-bold tracking-tight text-gray-900 dark:text-white">
               {trial ? `${TRIAL_DAYS} dní zdarma s Účtárnou` : 'Předplatné Účtárny'}
             </h2>

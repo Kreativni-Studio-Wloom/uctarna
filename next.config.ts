@@ -6,11 +6,20 @@ const CARDS_HOST = 'vernostni.uctarna.eu'
 const POS_HOSTS = '((?:www|app)\\.)?uctarna\\.eu|uctarna\\.vercel\\.app'
 const LOYALTY_FONTS = ['./public/fonts/loyalty/*.woff']
 
-// Test Checkout must never be published into the live project from main.
-if (process.env.VERCEL === '1' && (
-  process.env.VERCEL_PROJECT_ID !== 'prj_gnoMy8KWH3Pqe0KRl6LENITUoh4a' ||
-  process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID !== 'uctarna-sandbox-7f29'
-)) throw new Error('This revision is for the isolated Uctarna sandbox only.');
+if (process.env.VERCEL === '1') {
+  const env = process.env
+  const sandbox = env.VERCEL_PROJECT_ID === 'prj_gnoMy8KWH3Pqe0KRl6LENITUoh4a'
+  const production = env.VERCEL_PROJECT_ID === 'prj_LC0Jwb2sTWOryzisrhEwvFoDRteq' && env.VERCEL_ENV === 'production'
+  const project = sandbox ? 'uctarna-sandbox-7f29' : 'prodejni-system-uctarna'
+  if ((!production && !sandbox) || env.NEXT_PUBLIC_FIREBASE_PROJECT_ID !== project ||
+      JSON.parse(env.FIREBASE_SERVICE_ACCOUNT_KEY || '{}').project_id !== project ||
+      env.FIRESTORE_EMULATOR_HOST || env.NEXT_PUBLIC_FIREBASE_EMULATORS === '1')
+    throw Error('Invalid Firebase deployment target')
+  if (production && !(env.NEXT_PUBLIC_BILLING_MODE === 'pending' ||
+      (env.NEXT_PUBLIC_BILLING_MODE === 'live' && env.STRIPE_SECRET_KEY?.startsWith('sk_live_') &&
+       env.STRIPE_WEBHOOK_SECRET && env.STRIPE_APP_URL === 'https://app.uctarna.eu')))
+    throw Error('Invalid production billing configuration')
+}
 
 const nextConfig: NextConfig = {
   // Volitelně vlastní výstupní složka – dva dev servery ve stejné složce si jinak přepisují .next.

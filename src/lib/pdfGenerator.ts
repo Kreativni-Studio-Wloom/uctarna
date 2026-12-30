@@ -1,3 +1,4 @@
+import { receiptEan, receiptBars } from './receiptCode';
 import { loyaltyReceiptLines, saleDiscountRows } from '@/lib/saleDiscounts';
 import { Sale, StoreEetSettings } from '@/types';
 import { filterSales, isTestSale, saleAmountCzk, TEST_RECEIPT_WATERMARK } from '@/lib/testSales';
@@ -21,9 +22,9 @@ const LINE_HEIGHT = 4.2;
 const SECTION_SPACING = 2;
 const DIVIDER_PADDING = 3;
 const MIN_RECEIPT_HEIGHT_MM = 70;
-const NAME_COL_GAP = 2;
-const QTY_COL_WIDTH = 10;
-const PRICE_COL_WIDTH = 22;
+const NAME_COL_GAP = 1;
+const QTY_COL_WIDTH = 7;
+const PRICE_COL_WIDTH = 19;
 
 type FirestoreLikeTimestamp = {
   toDate: () => Date;
@@ -92,7 +93,7 @@ const removeDiacritics = (text?: string | null): string => {
 };
 
 const drawDividerLine = (doc: any, y: number) => {
-  doc.setDrawColor(160);
+  doc.setDrawColor(200);
   doc.setLineWidth(0.2);
   doc.line(PADDING_MM, y, RECEIPT_WIDTH_MM - PADDING_MM, y);
 };
@@ -180,6 +181,7 @@ export const generateReceiptPdfBlob = async (
   addTextBlockHeight(companyAddress, 8.4);
   addTextBlockHeight(ico ? `IC: ${ico}` : '', 8.4);
   addTextBlockHeight(dicText ? `DIC: ${dicText}` : '', 8.4);
+  if (sale.documentId && sale.documentId !== eetInfo.receiptNo) estimatedHeight += LINE_HEIGHT;
   estimatedHeight += eetInfo.rows.length * LINE_HEIGHT;
   if (eetInfo.pok) estimatedHeight += LINE_HEIGHT * (eetInfo.pokNote ? 4 : 3);
   eetInfo.notes.forEach((note) => addTextBlockHeight(note, 7.5));
@@ -210,6 +212,8 @@ export const generateReceiptPdfBlob = async (
   estimatedHeight += LINE_HEIGHT + 1;
   estimatedHeight += LINE_HEIGHT + PADDING_MM;
 
+  const ean = receiptEan(sale.documentId);
+  estimatedHeight += (ean ? 21 : 0) + ((sale.tipAmount ?? 0) > 0 ? LINE_HEIGHT : 0);
   const calculatedHeight = Math.max(MIN_RECEIPT_HEIGHT_MM, Math.ceil(estimatedHeight));
 
   const doc = new jsPDF({
@@ -251,7 +255,11 @@ export const generateReceiptPdfBlob = async (
     drawCentered(removeDiacritics(TEST_RECEIPT_WATERMARK).replace('–', '-'), 8.5, true);
     y += LINE_HEIGHT * 0.5;
   }
-  if (companyName) drawCentered(companyName, 10, true);
+  if (companyName) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    doc.splitTextToSize(companyName, layout.contentWidth).forEach((line: string) => drawCentered(line, 10, true));
+  }
   if (companyAddress) {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8.4);
@@ -269,7 +277,8 @@ export const generateReceiptPdfBlob = async (
   drawDivider();
 
   const createdAt = toDate(sale.createdAt);
-  drawLabelValue('Cislo dokladu', eetInfo.receiptNo);
+  drawLabelValue(sale.isRefund ? 'Vratka' : 'Cislo dokladu', eetInfo.receiptNo);
+  if (sale.documentId && sale.documentId !== eetInfo.receiptNo) drawLabelValue('ID dokladu', sale.documentId);
   drawLabelValue(
     'Datum',
     new Intl.DateTimeFormat('cs-CZ', {
@@ -329,12 +338,12 @@ export const generateReceiptPdfBlob = async (
   }
 
   const tip = sale.tipAmount ?? 0;
-  const totalWithoutTip = Math.max(0, sale.totalAmount - tip);
+  if (tip > 0) drawLabelValue('Spropitne', formatAmount(tip, sale.currency));
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(12.5);
   doc.text('CELKEM', PADDING_MM, y + 1);
-  doc.text(removeDiacritics(formatAmount(totalWithoutTip, sale.currency)), pageWidth - PADDING_MM, y + 1, { align: 'right' });
+  doc.text(removeDiacritics(formatAmount(sale.totalAmount, sale.currency)), pageWidth - PADDING_MM, y + 1, { align: 'right' });
   y += LINE_HEIGHT + 1;
 
   if (vat) drawReceiptVatTable(doc, vat, y, (next) => (y = next), (sale.tipAmount ?? 0) > 0);
@@ -371,9 +380,18 @@ export const generateReceiptPdfBlob = async (
     });
   }
 
-  y += 2;
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9);
+  y += 3;
+  if (ean) {
+    const bars = receiptBars(ean);
+    doc.setFillColor(0, 0, 0);
+    [...bars].forEach((bit, i) => {
+      if (bit === '1') doc.rect(CENTER_X + (i - bars.length / 2) * 0.375, y, 0.375, 14, 'F');
+    });
+    y += 17;
+    drawCentered(ean, 8);
+  }
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
   doc.text('Dekujeme za vas nakup', CENTER_X, y, { align: 'center' });
 
   if (isTest) drawTestWatermark(doc, pageWidth, doc.internal.pageSize.getHeight());

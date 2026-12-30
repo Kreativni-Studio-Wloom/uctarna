@@ -29,7 +29,7 @@ export function SaleLoyaltyDetail({ storeId, link, sale }: { storeId: string; li
   }
   if (late) return <p role="status" className="border-t border-gray-200 pt-4 text-sm text-emerald-700 dark:border-gray-700 dark:text-emerald-400">Nákup je započítaný na kartu zákazníka.</p>;
   const at = toDateLoose(sale.createdAt)?.getTime() ?? NaN;
-  const canAttach = !!link?.enabled && link.lateAttachHours > 0 && !sale.isTest && !sale.isRefund && !sale.stornoOf && !sale.storno && sale.totalAmount >= 0 && Date.now() - at < link.lateAttachHours * 3_600_000;
+  const canAttach = !!link?.enabled && link.lateAttachHours > 0 && !sale.isTest && !sale.returnedUnits && !sale.isRefund && !sale.stornoOf && !sale.storno && sale.totalAmount >= 0 && Date.now() - at < link.lateAttachHours * 3_600_000;
   if (!canAttach) return null;
   return (
     <div className="border-t border-gray-200 pt-4 dark:border-gray-700">
