@@ -9,7 +9,7 @@ import { MailCheck } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { authHeaders } from '@/lib/authHeaders';
 
-async function post(body: object): Promise<{ verified: boolean; sent?: boolean }> {
+async function post(body: object): Promise<{ verified: boolean; sent?: boolean; link?: boolean }> {
   let res: Response;
   try {
     res = await fetch('/api/account/verify-email', {
@@ -20,7 +20,12 @@ async function post(body: object): Promise<{ verified: boolean; sent?: boolean }
   } catch {
     throw new Error('Nepodařilo se připojit. Zkontrolujte internet a zkuste to znovu.');
   }
-  const data = (await res.json().catch(() => ({}))) as { verified?: boolean; sent?: boolean; error?: string };
+  const data = (await res.json().catch(() => ({}))) as { verified?: boolean; sent?: boolean; error?: string; code?: string };
+  if (!res.ok && data.code === 'mail_failed' && auth.currentUser) {
+    auth.languageCode = 'cs';
+    await sendEmailVerification(auth.currentUser);
+    return { verified: false, link: true };
+  }
   if (!res.ok) throw new Error(data.error || 'Něco se nepovedlo. Zkuste to znovu.');
   return { verified: !!data.verified, sent: data.sent };
 }
@@ -51,6 +56,9 @@ export function VerifyEmail({ onVerified, onClose }: { onVerified?: () => void; 
         if (r.verified) {
           await refreshEmailVerified();
           done.current?.();
+        } else if (r.link) {
+          setLinkSent(true);
+          setNote('Otevřete odkaz v e-mailu a vraťte se sem.');
         } else setNote(message);
       } catch (e) {
         setError((e as Error).message);
@@ -81,15 +89,15 @@ export function VerifyEmail({ onVerified, onClose }: { onVerified?: () => void; 
       <MailCheck size={36} color="#5a189a" aria-hidden />
       <h1 id="verify-email-title">Potvrďte e-mail</h1>
       <p>
-        Zadejte šestimístný kód pro <strong>{firebaseUser?.email}</strong>. Platí 30 minut. Pokud zprávu nevidíte,
-        zkontrolujte i spam.
+        {linkSent ? <>Na adresu <strong>{firebaseUser?.email}</strong> jsme poslali ověřovací odkaz. Zkontrolujte i spam.</> : <>Zadejte šestimístný kód pro <strong>{firebaseUser?.email}</strong>. Platí 30 minut. Pokud zprávu nevidíte,
+        zkontrolujte i spam.</>}
       </p>
       {!onClose && (
         <p className="uc-verify-next">
           Po potvrzení e-mailu dokončíte aktivaci 14denního zkušebního období zdarma a otevřete svou první prodejnu.
         </p>
       )}
-      <div>
+      {!linkSent && <div>
         <label htmlFor="verify-email-code">Kód z e-mailu</label>
         <input
           id="verify-email-code"
@@ -100,7 +108,7 @@ export function VerifyEmail({ onVerified, onClose }: { onVerified?: () => void; 
           autoFocus
           maxLength={6}
         />
-      </div>
+      </div>}
       {error && (
         <p
           role="alert"
@@ -145,20 +153,21 @@ export function VerifyEmail({ onVerified, onClose }: { onVerified?: () => void; 
           {note}
         </p>
       )}
-      <button type="submit" disabled={busy || code.length < 6} className="uc-primary">
+      {!linkSent && <button type="submit" disabled={busy || code.length < 6} className="uc-primary">
         {busy ? 'Chvíli prosím…' : 'Potvrdit e-mail'}
-      </button>
+      </button>}
       <div className="flex flex-wrap justify-between gap-x-4 text-sm">
         <button
           type="button"
           disabled={busy}
           onClick={() => {
             setCode('');
+            setLinkSent(false);
             void run({ action: 'send', resend: true }, 'Poslali jsme nový kód.');
           }}
           className="uc-link"
         >
-          Poslat nový kód
+          {linkSent ? 'Poslat znovu' : 'Poslat nový kód'}
         </button>
         {onClose ? (
           <button type="button" onClick={onClose} className="uc-link">
