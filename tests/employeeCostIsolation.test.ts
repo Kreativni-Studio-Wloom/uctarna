@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Timestamp } from 'firebase-admin/firestore';
 import { MockFirestore, asDb } from './eet/firestoreMock';
-import { PRESET_PERMISSIONS } from '@/lib/employees/permissions';
+import { ALL_PERMISSIONS_FALSE, PRESET_PERMISSIONS } from '@/lib/employees/permissions';
 import { stripCostFromCartItems } from '@/lib/employees/cartSanitize';
 import { HttpError } from '@/lib/eet/db';
 import { buildEmailReportData, generateEmailContent } from '@/lib/email';
@@ -517,6 +517,91 @@ describe('store-scoped redigovaný přístup k produktům a prodejům', () => {
     const saved = db.read(`users/${OWNER}/stores/${STORE_A}/sales/EETSALE001`);
     expect((saved?.items as Array<{ cost?: number }>)[0].cost).toBe(14);
     expect(saved?.createdByUid).toBe(TEMP);
+  });
+
+  it('restaurační zaměstnanec bez reportsProfit čte menu a účtuje stůl bez úniku nákladů; v jiném typu provozovny restaurační práva nefungují', async () => {
+    const STORE_R = 'storeR';
+    const WAITER = 'waiter1';
+    db.seed(`users/${OWNER}/stores/${STORE_R}`, { name: 'Restaurace R', type: 'restaurant', isActive: true });
+    db.seed(`users/${OWNER}/stores/${STORE_R}/products/pr1`, {
+      name: 'Svíčková',
+      price: 245,
+      cost: 89,
+      isPopular: false,
+      soldCount: 2,
+      createdAt: Timestamp.fromDate(now),
+      updatedAt: Timestamp.fromDate(now),
+    });
+    db.seed(`users/${OWNER}/stores/${STORE_R}/members/${WAITER}`, {
+      uid: WAITER,
+      ownerUid: OWNER,
+      storeId: STORE_R,
+      status: 'active',
+      preset: 'custom',
+      permissions: {
+        ...ALL_PERMISSIONS_FALSE,
+        restaurantMap: true,
+        restaurantServe: true,
+        restaurantPay: true,
+        dispatchManage: true, // musí se u restaurace ořezat
+      },
+    });
+
+    const menu = await listRedactedProducts(WAITER, STORE_R, OWNER, { db: asDb(db) });
+    expect(menu).toHaveLength(1);
+    expect(menu[0].name).toBe('Svíčková');
+    expect(JSON.stringify(menu)).not.toContain('cost');
+    expect(JSON.stringify(menu)).not.toContain('89');
+
+    // Bistro výdej je v restauraci zablokovaný i kdyby měl v DB dispatchManage: true
+    await expect(
+      queryRedactedSales(WAITER, STORE_R, OWNER, { mode: 'dispatch' }, { db: asDb(db) })
+    ).rejects.toMatchObject({ status: 403, code: 'permission_denied' });
+
+    // restaurantPay bez posSell nesmí obejít zámek stolu přímým prodejem.
+    await expect(createLegacyEmployeeSale(
+      WAITER,
+      {
+        storeId: STORE_R,
+        ownerUid: OWNER,
+        documentId: 'RESTSALE01',
+        sale: {
+          items: [{ productId: 'pr1', productName: 'Svíčková', price: 245, quantity: 1 }],
+          totalAmount: 245,
+          paymentMethod: 'cash',
+          currency: 'CZK',
+          eurRate: null,
+          customerName: null,
+          isRefund: false,
+          refundAmount: null,
+          paidAmount: 250,
+          paidCurrency: 'CZK',
+          changeAmount: 5,
+          changeAmountEUR: null,
+          discount: null,
+          discountAmount: 0,
+          finalAmount: 245,
+          tipAmount: null,
+          served: false,
+        },
+      },
+      { db: asDb(db), now }
+    )).rejects.toMatchObject({status:403});
+    expect(db.read(`users/${OWNER}/stores/${STORE_R}/sales/RESTSALE01`)).toBeUndefined();
+
+    // V prodejně (STORE_B) restaurační práva nesmí odemknout ani produkty, ani prodej
+    db.seed(`users/${OWNER}/stores/${STORE_B}/members/${WAITER}`, {
+      uid: WAITER,
+      ownerUid: OWNER,
+      storeId: STORE_B,
+      status: 'active',
+      preset: 'custom',
+      permissions: { ...ALL_PERMISSIONS_FALSE, restaurantMap: true, restaurantServe: true, restaurantPay: true },
+    });
+    await expect(listRedactedProducts(WAITER, STORE_B, OWNER, { db: asDb(db) })).rejects.toMatchObject({
+      status: 403,
+      code: 'permission_denied',
+    });
   });
 });
 

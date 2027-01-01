@@ -18,10 +18,12 @@ import type { ColorSchemeId } from '@/lib/colorScheme';
 
 export type { ColorSchemeId };
 
+export type StoreType = 'prodejna' | 'bistro' | 'restaurant';
+
 export interface Store {
   id: string;
   name: string;
-  type: 'prodejna' | 'bistro';
+  type: StoreType;
   companyName?: string;
   ico?: string;
   companyAddress?: string;
@@ -206,6 +208,7 @@ export interface PendingPurchase {
 }
 
 export interface Sale {
+  restaurantQr?: boolean;
   returnedUnits?: number[];
   returnOf?: string;
   id: string;

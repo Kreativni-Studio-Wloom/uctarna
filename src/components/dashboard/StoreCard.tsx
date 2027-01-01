@@ -3,8 +3,9 @@
 import React from 'react';
 import Link from 'next/link';
 import { Store } from '@/types';
-import { Store as StoreIcon, UtensilsCrossed, ChevronRight, Copy } from 'lucide-react';
+import { Store as StoreIcon, UtensilsCrossed, ChefHat, ChevronRight, Copy } from 'lucide-react';
 import { getBrandGradientStyle, resolveBrandColor } from '@/lib/colorScheme';
+import { STORE_TYPE_LABELS, normalizeStoreType } from '@/lib/employees/permissions';
 import { rememberStorePreview } from '@/lib/storePreview';
 
 interface StoreCardProps {
@@ -17,7 +18,8 @@ const formatDate = (date: Date) =>
 
 export const StoreCard: React.FC<StoreCardProps> = ({ store, onDuplicate }) => {
   const brand = resolveBrandColor(store);
-  const Icon = store.type === 'bistro' ? UtensilsCrossed : StoreIcon;
+  const storeType = normalizeStoreType(store.type);
+  const Icon = storeType === 'restaurant' ? ChefHat : storeType === 'bistro' ? UtensilsCrossed : StoreIcon;
 
   // Náhled pro okamžitou hlavičku na stránce prodejny (viz loading.tsx)
   const remember = () => rememberStorePreview(store.id, store);
@@ -40,7 +42,7 @@ export const StoreCard: React.FC<StoreCardProps> = ({ store, onDuplicate }) => {
         <div className="flex-1 min-w-0">
           <h3 className="text-lg font-semibold text-gray-900 dark:text-white truncate">{store.name}</h3>
           <p className="text-sm text-gray-500 dark:text-gray-400">
-            {store.type === 'bistro' ? 'Bistro' : 'Prodejna'}
+            {STORE_TYPE_LABELS[storeType]}
             <span aria-hidden="true"> · </span>
             založeno {formatDate(store.createdAt)}
           </p>

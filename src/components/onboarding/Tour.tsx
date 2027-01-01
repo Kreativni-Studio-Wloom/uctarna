@@ -255,7 +255,7 @@ export default function Tour({ store, run, onRun, onNavigate }: TourProps) {
                 </div>
                 {!last && <button type="button" onClick={end} className="px-2 text-sm font-semibold opacity-85 hover:opacity-100">Ukončit</button>}
               </div>
-              <Scene key={step.id} id={step.id} storeName={store.name} bistro={bistro} />
+              <Scene key={step.id} id={step.id} storeName={store.name} bistro={bistro} storeType={store.type} />
             </div>
 
             <motion.div

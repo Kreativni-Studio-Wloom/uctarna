@@ -19,7 +19,7 @@ export default async function HistoryPage({ params }: P) {
   const list = await cardHistory(program.id, cardId, 30);
   return (
     <Frame p={view}><Top p={view} base={base} lang={lang} signedIn />
-      <main className="cardpage"><div className="wrap narrow stack"><h1>{DICT[lang].history}</h1><History slug={view.slug} first={list.map(customerTx)} next={list.length === 30 ? list[29].at : null} /></div></main>
+      <main className="cardpage"><div className="wrap narrow stack"><h1>{DICT[lang].history}</h1><History slug={view.slug} first={list.map(x => customerTx(x, program))} next={list.length === 30 ? list[29].at : null} /></div></main>
       <Tabs p={view} current="history" />
     </Frame>
   );

@@ -95,6 +95,7 @@ export function History({ slug, first, next }: { slug: string; first: CustomerTx
             <b>{t.tx[x.type] ?? x.type}{x.amount ? ` ${money(x.amount, lang)}` : ''}</b>
             <span className="plus">{x.delta > 0 ? '+' : x.delta < 0 ? '−' : ''}{x.delta ? amount(Math.abs(x.delta), x.unit, lang) : ''}</span>
             <span className="sm">{new Date(x.at).toLocaleString(t.locale, { day: 'numeric', month: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Prague' })}{x.store ? `, ${x.store}` : ''}{x.reversedAt ? `, ${t.cancelled}` : ''}</span>
+            {x.receipt && <a className="sm" href={`/api/loyalty/receipt?slug=${encodeURIComponent(slug)}&tx=${encodeURIComponent(x.id)}`} target="_blank" rel="noopener noreferrer">{lang === 'cs' ? 'Zobrazit doklad' : 'View receipt'}</a>}
             {x.discounts.map((d, i) => <span key={i} className="sm">{d.name}: −{money(d.amount, lang)}</span>)}
             {x.note && x.note !== t.tx[x.type] ? <span className="sm">{x.note}</span> : null}
           </li>

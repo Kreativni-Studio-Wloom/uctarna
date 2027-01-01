@@ -2,8 +2,9 @@
 
 import React, { useEffect, useSyncExternalStore } from 'react';
 import { useParams } from 'next/navigation';
-import { ArrowLeft, Store as StoreIcon, UtensilsCrossed } from 'lucide-react';
+import { ArrowLeft, Store as StoreIcon, UtensilsCrossed, ChefHat } from 'lucide-react';
 import { applyStoreBrandColor } from '@/lib/colorScheme';
+import { STORE_TYPE_LABELS, normalizeStoreType } from '@/lib/employees/permissions';
 import { getStorePreview } from '@/lib/storePreview';
 
 /**
@@ -112,7 +113,8 @@ export function StoreShellSkeleton({ storeId, children }: { storeId?: string; ch
     if (preview) applyStoreBrandColor(preview);
   }, [preview]);
 
-  const Icon = preview?.type === 'bistro' ? UtensilsCrossed : StoreIcon;
+  const previewType = normalizeStoreType(preview?.type);
+  const Icon = previewType === 'restaurant' ? ChefHat : previewType === 'bistro' ? UtensilsCrossed : StoreIcon;
   const tabs = preview?.type === 'bistro' ? 7 : 6;
 
   return (
@@ -127,7 +129,7 @@ export function StoreShellSkeleton({ storeId, children }: { storeId?: string; ch
               <Icon className="h-8 w-8 text-brand-600 mr-3" />
               <div className="min-w-0">
                 <div className="text-xl font-bold text-gray-900 dark:text-white truncate">{preview.name}</div>
-                <div className="text-sm text-gray-500 dark:text-gray-400">{preview.type === 'bistro' ? 'Bistro' : 'Prodejna'}</div>
+                <div className="text-sm text-gray-500 dark:text-gray-400">{STORE_TYPE_LABELS[previewType]}</div>
               </div>
             </>
           ) : (

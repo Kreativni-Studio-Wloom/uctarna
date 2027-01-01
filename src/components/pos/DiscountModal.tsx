@@ -5,13 +5,14 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { X, Percent, DollarSign } from 'lucide-react';
 
 interface DiscountModalProps {
+  initialDiscount?: { type: 'percentage' | 'amount'; value: number } | null;
   onClose: () => void;
   onApply: (discount: { type: 'percentage' | 'amount'; value: number }) => void;
 }
 
-export const DiscountModal: React.FC<DiscountModalProps> = ({ onClose, onApply }) => {
-  const [discountType, setDiscountType] = useState<'percentage' | 'amount'>('percentage');
-  const [discountValue, setDiscountValue] = useState<string>('');
+export const DiscountModal: React.FC<DiscountModalProps> = ({ onClose, onApply, initialDiscount }) => {
+  const [discountType, setDiscountType] = useState<'percentage' | 'amount'>(initialDiscount?.type ?? 'percentage');
+  const [discountValue, setDiscountValue] = useState<string>(initialDiscount ? String(initialDiscount.value) : '');
 
   const parsedValue = parseFloat(discountValue.replace(',', '.'));
   const isValidValue = Number.isFinite(parsedValue) && parsedValue > 0;

@@ -22,6 +22,7 @@ import {
 import { Product, CartItem } from '@/types';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
+  BookOpen,
   Package,
   Sparkles,
   Search,
@@ -44,6 +45,7 @@ import { barcodeKey, cleanBarcode, validateProductBarcode } from '@/lib/ean';
 import { loadBarcodeScanner } from './scanner/lazy';
 import { unlockScanAudio } from './scanner/feedback';
 
+const MenuSettings = dynamic(() => import('@/components/restaurant/MenuSettings'), { ssr: false, loading: () => <TableSkeleton /> });
 const BulkImportModal = dynamic(() => import('./BulkImportModal').then(m => m.BulkImportModal), { ssr: false });
 const BarcodeScanner = dynamic(loadBarcodeScanner, { ssr: false });
 import { useStore } from '@/contexts/StoreContext';
@@ -69,9 +71,10 @@ import {
 
 interface CatalogViewProps {
   storeId: string;
+  openMenu?: boolean;
 }
 
-type TabType = 'products' | 'extras';
+type TabType = 'products' | 'extras' | 'menu';
 
 interface SaleForStats {
   items: CartItem[];
@@ -528,11 +531,12 @@ function CatalogTable({
   );
 }
 
-export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
+export const CatalogView: React.FC<CatalogViewProps> = ({ storeId, openMenu }) => {
   const canEditCatalog = useGrantedPermission('catalogManage');
   const granted = useGrantedPermission('catalogDelete') && canEditCatalog;
   const canSeeProfit = useGrantedPermission('reportsProfit');
-  const canReadSales = useGrantedPermission('receiptsView') || useGrantedPermission('reportsView');
+  const canReadReceipts = useGrantedPermission('receiptsView');
+  const canReadSales = useGrantedPermission('reportsView') || canReadReceipts;
   const { user } = useAuth();
   const storeOwnerUid = useStoreOwnerUid() ?? '';
   const storeDoc = useStore();
@@ -540,7 +544,11 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
   const vatPayer = isVatPayer(storeDoc);
   const vatStore = storeDoc ? { vatPayer: storeDoc.vatPayer, defaultVatRate: storeDoc.defaultVatRate } : null;
 
-  const [activeTab, setActiveTab] = useState<TabType>('products');
+  const canManageMenu = useGrantedPermission('restaurantSettings') && storeDoc?.type === 'restaurant';
+  const [tab, setActiveTab] = useState<TabType>(openMenu && canManageMenu ? 'menu' : 'products');
+  const activeTab = tab === 'menu' && !canManageMenu ? 'products' : tab;
+  const [addSection, setAddSection] = useState('');
+  const [newMenuItem, setNewMenuItem] = useState('');
 
   const [allProducts, setAllProducts] = useState<Product[]>([]);
   const [productsLoading, setProductsLoading] = useState(true);
@@ -595,7 +603,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
     );
     const unsubscribe = onSnapshot(productsQuery, (snapshot) => {
       const data: Product[] = snapshot.docs.map((d) => {
-        const v = d.data() as Record<string, any>;
+        const v = d.data();
         return {
           id: d.id,
           name: v.name || '',
@@ -659,7 +667,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
     );
     const unsubscribe = onSnapshot(salesQuery, (snapshot) => {
       const data: SaleForStats[] = snapshot.docs.map((d) => {
-        const v = d.data() as Record<string, any>;
+        const v = d.data();
         return {
           items: (v.items || []) as CartItem[],
           createdAt: v.createdAt?.toDate?.() || new Date(),
@@ -813,9 +821,15 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
 
   const handleAdd = async (name: string, price: number, cost?: number, vatRate?: VatRate, ean?: string) => {
     if (!user || !storeId || !addModal) return;
+    const section = activeTab === 'menu' && addSection ? { category: addSection } : {};
+    const added = (id: string) => {
+      if (activeTab === 'menu') setNewMenuItem(id);
+      setAddModal(null);
+    };
     try {
       if (!canSeeProfit) {
         const created = await createRedactedProduct(storeId, storeOwnerUid, {
+          ...section,
           name,
           price,
           ...(ean ? { ean } : {}),
@@ -823,10 +837,11 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
           ...(vatPayer && isValidVatRate(vatRate) ? { vatRate } : {}),
         });
         setAllProducts((prev) => [...prev, created].sort((a, b) => a.name.localeCompare(b.name, 'cs')));
-        setAddModal(null);
+        added(created.id);
         return;
       }
-      await addDoc(collection(db, 'users', storeOwnerUid, 'stores', storeId, 'products'), {
+      const created = await addDoc(collection(db, 'users', storeOwnerUid, 'stores', storeId, 'products'), {
+        ...section,
         name,
         price,
         ...(ean ? { ean } : {}),
@@ -838,9 +853,10 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      setAddModal(null);
+      added(created.id);
     } catch (e) {
       console.error('Nepodařilo se přidat položku do katalogu', e);
+      if (storeDoc?.type === 'restaurant') throw e;
     }
   };
 
@@ -852,19 +868,21 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
 
   return (
     <div className="space-y-3">
-      {/* Taby Produkty / Extras */}
       <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 overflow-hidden sm:w-fit sm:p-1">
-        <div className="flex sm:grid sm:grid-cols-2 sm:gap-1">
+        <div className={canManageMenu ? "flex sm:gap-1" : "flex sm:grid sm:grid-cols-2 sm:gap-1"}>
           {(
             [
               { id: 'products' as TabType, label: 'Produkty', icon: <Package className="h-5 w-5" /> },
-              { id: 'extras' as TabType, label: 'Extras', icon: <Sparkles className="h-5 w-5" /> },
+              { id: 'extras' as TabType, label: canManageMenu ? 'Doplňky' : 'Extras', icon: <Sparkles className="h-5 w-5" /> },
+              ...(canManageMenu ? [{ id: 'menu' as const, label: 'Jídelní lístek', icon: <BookOpen className="h-5 w-5" /> }] : []),
             ]
           ).map((tab) => (
             <button
               key={tab.id}
               aria-pressed={activeTab === tab.id}
               onClick={() => {
+                if (canManageMenu && activeTab === tab.id) return;
+                setNewMenuItem('');
                 setActiveTab(tab.id);
                 setEditing(null);
               }}
@@ -874,7 +892,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
                   : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300 sm:hover:bg-gray-50 dark:sm:hover:bg-gray-700'
               }`}
             >
-              {tab.icon}
+              {canManageMenu ? <span className="hidden sm:block">{tab.icon}</span> : tab.icon}
               {tab.label}
             </button>
           ))}
@@ -889,7 +907,12 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
           exit={{ opacity: 0, y: -12 }}
           transition={{ duration: 0.15 }}
         >
-          {activeTab === 'products' ? (
+          {activeTab === 'menu' ? (
+            <MenuSettings createdId={newMenuItem} onAdd={(kind, category) => {
+              setAddSection(category);
+              setAddModal(kind);
+            }} />
+          ) : activeTab === 'products' ? (
             <div className="space-y-3">
               {/* Ovládání */}
               <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 md:flex">
@@ -1012,9 +1035,9 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
                 <div className="relative min-w-0 flex-1">
                   <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400 dark:text-gray-500" />
                   <input
-                    type="search" aria-label="Hledat extras" value={extrasSearch}
+                    type="search" aria-label={canManageMenu ? "Hledat doplňky" : "Hledat extras"} value={extrasSearch}
                     onChange={(e) => setExtrasSearch(e.target.value)}
-                    placeholder="Hledat extra…"
+                    placeholder={canManageMenu ? "Hledat doplněk…" : "Hledat extra…"}
                     className={searchInputClass}
                   />
                 </div>
@@ -1023,7 +1046,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
                   className="flex items-center justify-center gap-2 px-2 sm:px-4 min-h-11 py-2.5 bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium rounded-lg transition-colors whitespace-nowrap"
                 >
                   <Plus className="h-4 w-4" />
-                  Nové extra
+                  {canManageMenu ? 'Nový doplněk' : 'Nové extra'}
                 </button>}
               </div>
 
@@ -1049,12 +1072,12 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
                     vatStore={vatStore}
                     emptyMessage={
                       extras.length === 0
-                        ? 'Zatím žádná extras. Přidejte první tlačítkem výše.'
-                        : 'Hledání nevrátilo žádná extras.'
+                        ? (canManageMenu ? 'Zatím žádné doplňky.' : 'Zatím žádná extras. Přidejte první tlačítkem výše.')
+                        : (canManageMenu ? 'Hledání nevrátilo žádné doplňky.' : 'Hledání nevrátilo žádná extras.')
                     }
                   />
                   <p className="text-xs text-gray-500 dark:text-gray-400 mt-2">
-                    {filteredExtras.length} z {extras.length} extras
+                    {filteredExtras.length} z {extras.length} {canManageMenu ? 'doplňků' : 'extras'}
                     {vatPayer && (canSeeProfit
                       ? ' Ceny jsou včetně DPH, marže ze základu bez DPH. * = výchozí sazba prodejny (Nastavení).'
                       : ' Ceny jsou včetně DPH. * = výchozí sazba prodejny (Nastavení).')}
@@ -1076,8 +1099,14 @@ export const CatalogView: React.FC<CatalogViewProps> = ({ storeId }) => {
           <AddProductModal
             onClose={() => setAddModal(null)}
             onAdd={handleAdd}
-            title={addModal === 'extra' ? 'Nové extra' : 'Nový produkt'}
-            submitLabel={addModal === 'extra' ? 'Vytvořit extra' : 'Vytvořit produkt'}
+            restaurant={storeDoc?.type === 'restaurant'}
+            allowZero={canManageMenu && addModal === 'extra'}
+            title={addModal === 'extra'
+              ? (canManageMenu ? 'Nový doplněk' : 'Nové extra')
+              : activeTab === 'menu' ? 'Nová položka lístku' : 'Nový produkt'}
+            submitLabel={activeTab === 'menu'
+              ? 'Vytvořit a upravit'
+              : addModal === 'extra' ? (canManageMenu ? 'Vytvořit doplněk' : 'Vytvořit extra') : 'Vytvořit produkt'}
             costRequired={canSeeProfit && addModal === 'product'}
             showCost={canSeeProfit}
             defaultVatRate={vatPayer ? storeDefaultVatRate(storeDoc) : null}

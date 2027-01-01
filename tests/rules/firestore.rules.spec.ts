@@ -615,6 +615,113 @@ describe('zaměstnanci prodejny: předvolby, pozvánky, odebrání a izolace pro
     await assertFails(setDoc(doc(db, salePath('revSale')), legacySale()));
     await assertFails(getDoc(doc(db, `${STORE_PATH}/reports/r1`)));
   });
+
+  it('typ prodejny restaurant: validace typu, izolace oprávnění restaurace, zákaz změny typu zaměstnancem a izolace nákladů', async () => {
+    const REST_PATH = `users/${UID}/stores/rest1`;
+    const RETAIL_PATH = `users/${UID}/stores/retail1`;
+
+    // Majitel založí restauraci a běžnou prodejnu; neplatný typ selže
+    await assertSucceeds(setDoc(doc(alice(), REST_PATH), { name: 'U Kola', type: 'restaurant', isActive: true }));
+    await assertSucceeds(setDoc(doc(alice(), RETAIL_PATH), { name: 'Obchod', type: 'prodejna', isActive: true }));
+    await assertFails(setDoc(doc(alice(), `users/${UID}/stores/badType`), { name: 'Bad', type: 'cafe', isActive: true }));
+    await assertFails(updateDoc(doc(alice(), REST_PATH), { type: 'cafe' }));
+    await assertSucceeds(updateDoc(doc(alice(), REST_PATH), { restaurant: { tablesEnabled: true } }));
+
+    await seed(`${REST_PATH}/products/p1`, { name: 'Guláš', price: 199, cost: 70, soldCount: 1 });
+    await seed(`${REST_PATH}/sales/s1`, { ...legacySale(), storeId: 'rest1', createdByUid: UID });
+    await seed(`${REST_PATH}/reports/r1`, { totalSales: 199, totalCosts: 70 });
+
+    // Zaměstnanec s settingsManage (bez restaurantSettings) nesmí změnit type ani pole restaurant
+    await seed(`${REST_PATH}/members/setMgr`, {
+      uid: 'setMgr',
+      ownerUid: UID,
+      storeId: 'rest1',
+      status: 'active',
+      permissions: { settingsManage: true, restaurantSettings: false },
+    });
+    await seed(`${RETAIL_PATH}/members/setMgr`, {
+      uid: 'setMgr',
+      ownerUid: UID,
+      storeId: 'retail1',
+      status: 'active',
+      permissions: { settingsManage: true, restaurantSettings: true, restaurantPay: true, dispatchManage: true },
+    });
+    const setMgrDb = memberContext('setMgr');
+    await assertFails(updateDoc(doc(setMgrDb, RETAIL_PATH), { type: 'restaurant' }));
+    await assertFails(getDoc(doc(setMgrDb, RETAIL_PATH + '/restaurantSignal/live')));
+    await assertSucceeds(getDoc(doc(setMgrDb, REST_PATH + '/restaurantSignal/live')));
+    // Původní přepnutí mezi prodejnou a bistrem neměníme.
+    await assertSucceeds(updateDoc(doc(setMgrDb, RETAIL_PATH), { type: 'bistro' }));
+    await assertSucceeds(updateDoc(doc(setMgrDb, RETAIL_PATH), { type: 'prodejna' }));
+    await assertFails(updateDoc(doc(setMgrDb, REST_PATH), { type: 'bistro' }));
+    await assertFails(updateDoc(doc(setMgrDb, REST_PATH), { restaurant: { tablesEnabled: false } }));
+    await assertSucceeds(updateDoc(doc(setMgrDb, REST_PATH), { name: 'U Kola 2' }));
+    // Na prodejně nesmí zneužít restaurantSettings ani restaurantPay (i kdyby byly v DB)
+    await assertFails(updateDoc(doc(setMgrDb, RETAIL_PATH), { restaurant: { hacked: true }, updatedAt: serverTimestamp() }));
+    await assertFails(setDoc(doc(setMgrDb, `${RETAIL_PATH}/sales/hackSale`), { ...legacySale(), storeId: 'retail1' }));
+
+    // Zaměstnanec v restauraci s restaurantSettings (bez settingsManage) upraví jen restaurant + updatedAt
+    await seed(`${REST_PATH}/members/restAdmin`, {
+      uid: 'restAdmin',
+      ownerUid: UID,
+      storeId: 'rest1',
+      status: 'active',
+      permissions: { restaurantSettings: true, settingsManage: false, reportsProfit: false },
+    });
+    const restAdminDb = memberContext('restAdmin');
+    await assertSucceeds(updateDoc(doc(restAdminDb, REST_PATH), { restaurant: { zones: ['Sál'] }, updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(restAdminDb, REST_PATH), { name: 'Hack', restaurant: { zones: ['Sál'] } }));
+    await assertFails(updateDoc(doc(restAdminDb, REST_PATH), { type: 'bistro' }));
+    await assertFails(updateDoc(doc(restAdminDb, REST_PATH), { isActive: false }));
+
+    // Číšník se všemi 10 restauračními právy, ale BEZ reportsProfit nesmí číst/upravovat products/sales/reports přímo
+    await seed(`${REST_PATH}/members/waiter`, {
+      uid: 'waiter',
+      ownerUid: UID,
+      storeId: 'rest1',
+      status: 'active',
+      permissions: {
+        restaurantMap: true,
+        restaurantServe: true,
+        restaurantOthers: true,
+        restaurantMove: true,
+        restaurantVoid: true,
+        restaurantPay: true,
+        restaurantKitchen: true,
+        restaurantBar: true,
+        restaurantQr: true,
+        restaurantSettings: true,
+        dispatchManage: true,
+        reportsProfit: false,
+      },
+    });
+    const waiterDb = memberContext('waiter');
+    await assertFails(getDoc(doc(waiterDb, `${REST_PATH}/products/p1`)));
+    await assertFails(updateDoc(doc(waiterDb, `${REST_PATH}/products/p1`), { soldCount: 2, updatedAt: serverTimestamp() }));
+    await assertFails(getDoc(doc(waiterDb, `${REST_PATH}/sales/s1`)));
+    await assertFails(updateDoc(doc(waiterDb, `${REST_PATH}/sales/s1`), { prepared: true, served: true }));
+    await assertFails(getDoc(doc(waiterDb, `${REST_PATH}/reports/r1`)));
+    // Úhrady stolů procházejí výhradně serverovou transakcí.
+    await assertFails(getDoc(doc(waiterDb, `${REST_PATH}/restaurant/live`)));
+    await assertFails(setDoc(doc(waiterDb, `${REST_PATH}/restaurant/live`), { bills: [] }));
+    await assertFails(getDoc(doc(waiterDb, 'restaurantGuestOrders/order1')));
+    await assertFails(getDoc(doc(waiterDb, 'restaurantGuestTokens/tok1')));
+    await assertFails(setDoc(doc(waiterDb, `${REST_PATH}/sales/wSale1`), { ...legacySale(), storeId: 'rest1', createdByUid: 'waiter' }));
+    await assertFails(setDoc(doc(waiterDb, `${REST_PATH}/sales/wRef`), { ...legacySale(), storeId: 'rest1', isRefund: true, totalAmount: -10 }));
+    await assertFails(setDoc(doc(waiterDb, `${REST_PATH}/sales/wDisc`), { ...legacySale(), storeId: 'rest1', discountAmount: 10 }));
+
+    // Ani v restauraci s reportsProfit + dispatchManage nesmí upravovat bistro výdej (dispatchManage platí jen pro bistro)
+    await seed(`${REST_PATH}/members/restDispatch`, {
+      uid: 'restDispatch',
+      ownerUid: UID,
+      storeId: 'rest1',
+      status: 'active',
+      permissions: { dispatchManage: true, reportsProfit: true },
+    });
+    const restDispatchDb = memberContext('restDispatch');
+    await assertFails(getDoc(doc(restDispatchDb, `${REST_PATH}/sales/s1`)));
+    await assertFails(updateDoc(doc(restDispatchDb, `${REST_PATH}/sales/s1`), { prepared: true, served: true }));
+  });
 });
 
 it('do spuštění plateb zachová přístup pouze k vlastní prodejně', async () => {

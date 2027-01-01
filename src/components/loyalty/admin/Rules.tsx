@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import { Pencil, Plus } from 'lucide-react';
+import { useStore } from '@/contexts/StoreContext';
 import { Switch } from '@/components/eet/Switch';
 import { configSchema, formatBalance, unitLabel, type Effect, type ProgramConfig, type Reward, type Rule, type Tier } from '@/lib/loyalty/config';
 import { describeEffect, describeRule, evaluate, hasSlots } from '@/lib/loyalty/engine';
@@ -212,6 +213,7 @@ function Simulator() {
 }
 
 export function Rules() {
+  const restaurant = useStore()?.type === 'restaurant';
   const { draft, change, program } = useAdmin();
   const [rule, setRule] = useState<{ r: Rule; isNew: boolean } | null>(null);
   const [reward, setReward] = useState<{ r: Reward; isNew: boolean } | null>(null);
@@ -235,6 +237,7 @@ export function Rules() {
               <Field label={draft.stamps.per === 'item' ? 'Za které zboží' : 'Nákup musí obsahovat'}>{() => <ScopePicker empty="Všechno" value={draft.stamps} onChange={(v) => change((d) => ({ ...d, stamps: { ...d.stamps, ...v } }))} />}</Field>
             </>
           ) : <div className="flex flex-wrap items-center gap-2 text-sm"><span>1 bod za každých</span><Num inline label="Kč za bod" int={false} min={0.1} max={100_000} value={draft.points.perCzk} onChange={(v) => change((d) => ({ ...d, points: { ...d.points, perCzk: v || 10 } }))} unit="Kč, zaokrouhluje se dolů" /></div>}
+          {restaurant && !stamps && <Field label="Za které kategorie a produkty se připisují body">{() => <ScopePicker empty="Celá nabídka" value={draft.points.scope ?? {categories:[], productIds:[]}} onChange={scope => change(d => ({...d,points:{...d.points,scope}}))}/>}</Field>}
           <div className="grid sm:grid-cols-3 gap-4">
             <Num label="Nejmenší nákup" unit="Kč" value={stamps ? draft.stamps.minPurchase : draft.points.minPurchase} onChange={(v) => change((d) => (stamps ? { ...d, stamps: { ...d.stamps, minPurchase: v ?? 0 } } : { ...d, points: { ...d.points, minPurchase: v ?? 0 } }))} />
             <Num label="Platnost" unit="měsíců" max={120} value={draft.expiryMonths} onChange={(v) => change((d) => ({ ...d, expiryMonths: v ?? 0 }))} hint="0 = nepropadají" />

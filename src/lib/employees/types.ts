@@ -1,4 +1,4 @@
-import type { EmployeePreset, StorePermissions, StoreRole } from './permissions';
+import type { EmployeePreset, StorePermissions, StoreRole, StoreType } from './permissions';
 
 export type MemberStatus = 'active' | 'revoked';
 export type InviteStatus = 'pending' | 'accepted' | 'revoked' | 'expired';
@@ -25,7 +25,7 @@ export interface StoreInviteRecord {
   ownerUid: string;
   storeId: string;
   storeName: string;
-  storeType: 'prodejna' | 'bistro';
+  storeType: StoreType;
   email: string;
   note: string | null;
   preset: EmployeePreset;
@@ -41,7 +41,7 @@ export interface StoreInviteRecord {
 export interface StoreInvitePreview {
   inviteId: string;
   storeName: string;
-  storeType: 'prodejna' | 'bistro';
+  storeType: StoreType;
   ownerLabel: string;
   email: string;
   note: string | null;
@@ -56,7 +56,7 @@ export interface EmployeeMembership {
   ownerUid: string;
   storeId: string;
   storeName: string;
-  storeType: 'prodejna' | 'bistro';
+  storeType: StoreType;
   ownerEmail: string;
   ownerName: string | null;
   preset: EmployeePreset;

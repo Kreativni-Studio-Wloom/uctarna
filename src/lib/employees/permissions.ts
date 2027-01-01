@@ -1,8 +1,66 @@
+import type { StoreType } from '@/types';
+
+export type { StoreType };
+
+export const STORE_TYPE_VALUES = ['prodejna', 'bistro', 'restaurant'] as const;
+
+export const STORE_TYPE_LABELS: Record<StoreType, string> = {
+  prodejna: 'Prodejna',
+  bistro: 'Bistro',
+  restaurant: 'Restaurace',
+};
+
+export function isStoreType(value: unknown): value is StoreType {
+  return typeof value === 'string' && (STORE_TYPE_VALUES as readonly string[]).includes(value);
+}
+
+export function normalizeStoreType(value: unknown): StoreType {
+  return isStoreType(value) ? value : 'prodejna';
+}
+
+export const RESTAURANT_PERMISSION_KEYS = [
+  'restaurantMap',
+  'restaurantServe',
+  'restaurantOthers',
+  'restaurantMove',
+  'restaurantVoid',
+  'restaurantPay',
+  'restaurantKitchen',
+  'restaurantBar',
+  'restaurantQr',
+  'restaurantSettings',
+] as const;
+
+export type RestaurantPermissionKey = (typeof RESTAURANT_PERMISSION_KEYS)[number];
+
+export function isRestaurantPermissionKey(key: unknown): key is RestaurantPermissionKey {
+  return typeof key === 'string' && (RESTAURANT_PERMISSION_KEYS as readonly string[]).includes(key);
+}
+
+const RESTAURANT_MAP_DEPENDENT_KEYS: readonly RestaurantPermissionKey[] = [
+  'restaurantServe',
+  'restaurantOthers',
+  'restaurantMove',
+  'restaurantVoid',
+  'restaurantPay',
+  'restaurantQr',
+];
+
 export const PERMISSION_KEYS = [
   'posSell',
   'posDiscount',
   'posRefund',
   'dispatchManage',
+  'restaurantMap',
+  'restaurantServe',
+  'restaurantOthers',
+  'restaurantMove',
+  'restaurantVoid',
+  'restaurantPay',
+  'restaurantKitchen',
+  'restaurantBar',
+  'restaurantQr',
+  'restaurantSettings',
   'receiptsView',
   'catalogView',
   'catalogManage',
@@ -33,6 +91,16 @@ export const ALL_PERMISSIONS_FALSE: StorePermissions = {
   posDiscount: false,
   posRefund: false,
   dispatchManage: false,
+  restaurantMap: false,
+  restaurantServe: false,
+  restaurantOthers: false,
+  restaurantMove: false,
+  restaurantVoid: false,
+  restaurantPay: false,
+  restaurantKitchen: false,
+  restaurantBar: false,
+  restaurantQr: false,
+  restaurantSettings: false,
   receiptsView: false,
   catalogView: false,
   catalogManage: false,
@@ -50,6 +118,16 @@ export const ALL_PERMISSIONS_TRUE: StorePermissions = {
   posDiscount: true,
   posRefund: true,
   dispatchManage: true,
+  restaurantMap: true,
+  restaurantServe: true,
+  restaurantOthers: true,
+  restaurantMove: true,
+  restaurantVoid: true,
+  restaurantPay: true,
+  restaurantKitchen: true,
+  restaurantBar: true,
+  restaurantQr: true,
+  restaurantSettings: true,
   receiptsView: true,
   catalogView: true,
   catalogManage: true,
@@ -68,6 +146,16 @@ export const PRESET_PERMISSIONS: Record<AssignablePreset, StorePermissions> = {
     posDiscount: true,
     posRefund: false,
     dispatchManage: true,
+    restaurantMap: true,
+    restaurantServe: true,
+    restaurantOthers: true,
+    restaurantMove: true,
+    restaurantVoid: false,
+    restaurantPay: true,
+    restaurantKitchen: true,
+    restaurantBar: true,
+    restaurantQr: true,
+    restaurantSettings: false,
     receiptsView: true,
     catalogView: true,
     catalogManage: false,
@@ -84,6 +172,16 @@ export const PRESET_PERMISSIONS: Record<AssignablePreset, StorePermissions> = {
     posDiscount: false,
     posRefund: false,
     dispatchManage: true,
+    restaurantMap: true,
+    restaurantServe: true,
+    restaurantOthers: false,
+    restaurantMove: false,
+    restaurantVoid: false,
+    restaurantPay: true,
+    restaurantKitchen: true,
+    restaurantBar: true,
+    restaurantQr: false,
+    restaurantSettings: false,
     receiptsView: false,
     catalogView: true,
     catalogManage: false,
@@ -100,6 +198,16 @@ export const PRESET_PERMISSIONS: Record<AssignablePreset, StorePermissions> = {
     posDiscount: true,
     posRefund: true,
     dispatchManage: true,
+    restaurantMap: true,
+    restaurantServe: true,
+    restaurantOthers: true,
+    restaurantMove: true,
+    restaurantVoid: true,
+    restaurantPay: true,
+    restaurantKitchen: true,
+    restaurantBar: true,
+    restaurantQr: true,
+    restaurantSettings: true,
     receiptsView: true,
     catalogView: true,
     catalogManage: true,
@@ -116,6 +224,16 @@ export const PRESET_PERMISSIONS: Record<AssignablePreset, StorePermissions> = {
     posDiscount: false,
     posRefund: false,
     dispatchManage: false,
+    restaurantMap: false,
+    restaurantServe: false,
+    restaurantOthers: false,
+    restaurantMove: false,
+    restaurantVoid: false,
+    restaurantPay: false,
+    restaurantKitchen: false,
+    restaurantBar: false,
+    restaurantQr: false,
+    restaurantSettings: false,
     receiptsView: true,
     catalogView: true,
     catalogManage: false,
@@ -158,6 +276,22 @@ export const PRESET_META: Record<AssignablePreset, PresetMeta> = {
   },
 };
 
+const RESTAURANT_PRESET_DESCRIPTIONS: Record<AssignablePreset, string> = {
+  employee:
+    'Obsluha a účtování stolů, přesuny, kuchyně, bar, QR objednávky, pokladna, slevy a doklady. Bez storen, nastavení a zisku.',
+  temp:
+    'Základní obsluha a účtování vlastních stolů, kuchyně, bar a pokladna. Bez cizích stolů, slev, storen a historie.',
+  manager:
+    'Plný provoz restaurace včetně storen, nastavení plánku, katalogu, uzávěrek, zisku a věrnosti. Bez správy týmu.',
+  accountant:
+    'Jen čtení dokladů, uzávěrek, nákladů a zisku včetně exportu. Bez obsluhy stolů, pokladny a úprav.',
+};
+
+export function presetDescription(preset: AssignablePreset, storeType?: StoreType): string {
+  if (storeType === 'restaurant') return RESTAURANT_PRESET_DESCRIPTIONS[preset];
+  return PRESET_META[preset].shortDescription;
+}
+
 export const ROLE_LABELS: Record<StoreRole, string> = {
   owner: 'Majitel',
   employee: 'Zaměstnanec',
@@ -169,13 +303,14 @@ export const ROLE_LABELS: Record<StoreRole, string> = {
 
 export interface PermissionMeta {
   key: StorePermissionKey;
-  group: 'pos' | 'catalog' | 'reports' | 'admin';
+  group: 'pos' | 'restaurant' | 'catalog' | 'reports' | 'admin';
   label: string;
   description: string;
 }
 
 export const PERMISSION_GROUPS: { id: PermissionMeta['group']; label: string }[] = [
   { id: 'pos', label: 'Pokladna a výdej' },
+  { id: 'restaurant', label: 'Restaurace' },
   { id: 'catalog', label: 'Doklady a katalog' },
   { id: 'reports', label: 'Uzávěrky a zisk' },
   { id: 'admin', label: 'AI, věrnost a nastavení' },
@@ -205,6 +340,66 @@ export const PERMISSION_META: PermissionMeta[] = [
     group: 'pos',
     label: 'Výdej objednávek',
     description: 'Odbavování objednávek v bistru (Připraveno / Vydáno).',
+  },
+  {
+    key: 'restaurantMap',
+    group: 'restaurant',
+    label: 'Mapa stolů',
+    description: 'Zobrazení plánku stolů, zón a přehledu otevřených účtů.',
+  },
+  {
+    key: 'restaurantServe',
+    group: 'restaurant',
+    label: 'Obsluha a objednávky',
+    description: 'Otevírání stolů, přidávání položek a odesílání objednávek do kuchyně a na bar.',
+  },
+  {
+    key: 'restaurantOthers',
+    group: 'restaurant',
+    label: 'Přístup k cizím stolům',
+    description: 'Úprava, doplňování a odbavování stolů otevřených jinou obsluhou.',
+  },
+  {
+    key: 'restaurantMove',
+    group: 'restaurant',
+    label: 'Přesun a rozdělení stolů',
+    description: 'Přesouvání účtů mezi stoly, spojování a dělení objednávek.',
+  },
+  {
+    key: 'restaurantVoid',
+    group: 'restaurant',
+    label: 'Storno odeslaných položek',
+    description: 'Rušení položek už odeslaných k přípravě v kuchyni nebo na baru.',
+  },
+  {
+    key: 'restaurantPay',
+    group: 'restaurant',
+    label: 'Účtování a placení stolů',
+    description: 'Uzavírání stolů, rozdělení účtu a přijímání plateb za stoly.',
+  },
+  {
+    key: 'restaurantKitchen',
+    group: 'restaurant',
+    label: 'Kuchyňský displej',
+    description: 'Příjem a odbavování objednávek na kuchyňském displeji (KDS).',
+  },
+  {
+    key: 'restaurantBar',
+    group: 'restaurant',
+    label: 'Barový displej',
+    description: 'Příjem a odbavování nápojových objednávek na barovém displeji.',
+  },
+  {
+    key: 'restaurantQr',
+    group: 'restaurant',
+    label: 'QR objednávky ze stolů',
+    description: 'Správa a potvrzování objednávek z QR menu u stolů.',
+  },
+  {
+    key: 'restaurantSettings',
+    group: 'restaurant',
+    label: 'Nastavení restaurace',
+    description: 'Úprava plánku stolů, zón, přípravných stanic a nastavení restaurace.',
   },
   {
     key: 'receiptsView',
@@ -266,8 +461,32 @@ export function isEmployeePreset(value: unknown): value is EmployeePreset {
   return value === 'custom' || isAssignablePreset(value);
 }
 
-export function clonePresetPermissions(preset: AssignablePreset): StorePermissions {
-  return { ...PRESET_PERMISSIONS[preset] };
+export function isPermissionApplicableToStoreType(
+  key: StorePermissionKey,
+  storeType?: StoreType
+): boolean {
+  if (!storeType) return true;
+  if (key === 'dispatchManage') return storeType === 'bistro';
+  if (isRestaurantPermissionKey(key)) return storeType === 'restaurant';
+  return true;
+}
+
+export function sanitizePermissionsForStoreType(
+  perms: StorePermissions,
+  storeType?: StoreType
+): StorePermissions {
+  const out = { ...perms };
+  if (!storeType) return out;
+  for (const key of PERMISSION_KEYS) {
+    if (!isPermissionApplicableToStoreType(key, storeType)) {
+      out[key] = false;
+    }
+  }
+  return out;
+}
+
+export function clonePresetPermissions(preset: AssignablePreset, storeType?: StoreType): StorePermissions {
+  return sanitizePermissionsForStoreType({ ...PRESET_PERMISSIONS[preset] }, storeType);
 }
 
 export function normalizePermissions(raw: unknown): StorePermissions {
@@ -279,13 +498,9 @@ export function normalizePermissions(raw: unknown): StorePermissions {
   return out;
 }
 
-export type StoreType = 'prodejna' | 'bistro';
-
 export function visiblePermissionMeta(storeType?: StoreType): PermissionMeta[] {
-  if (storeType === 'prodejna') {
-    return PERMISSION_META.filter((m) => m.key !== 'dispatchManage');
-  }
-  return PERMISSION_META;
+  if (!storeType) return PERMISSION_META;
+  return PERMISSION_META.filter((m) => isPermissionApplicableToStoreType(m.key, storeType));
 }
 
 export function togglePermission(
@@ -296,6 +511,14 @@ export function togglePermission(
   const next: StorePermissions = { ...permissions, [key]: value };
   if (key === 'posDiscount' && value) next.posSell = true;
   if (key === 'posSell' && !value) next.posDiscount = false;
+  if (value && (RESTAURANT_MAP_DEPENDENT_KEYS as readonly string[]).includes(key)) {
+    next.restaurantMap = true;
+  }
+  if (key === 'restaurantMap' && !value) {
+    for (const dep of RESTAURANT_MAP_DEPENDENT_KEYS) {
+      next[dep] = false;
+    }
+  }
   if (key === 'catalogManage' && value) next.catalogView = true;
   if (key === 'catalogDelete' && value) {
     next.catalogManage = true;
@@ -339,15 +562,16 @@ export function detectPreset(
 export function resolvePresetAndPermissions(input: {
   preset?: unknown;
   permissions?: unknown;
+  storeType?: StoreType;
 }): { preset: EmployeePreset; permissions: StorePermissions } {
   if (input.permissions && typeof input.permissions === 'object') {
-    const permissions = normalizePermissions(input.permissions);
-    return { preset: detectPreset(permissions), permissions };
+    const permissions = sanitizePermissionsForStoreType(normalizePermissions(input.permissions), input.storeType);
+    return { preset: detectPreset(permissions, { storeType: input.storeType }), permissions };
   }
   if (isAssignablePreset(input.preset)) {
-    return { preset: input.preset, permissions: clonePresetPermissions(input.preset) };
+    return { preset: input.preset, permissions: clonePresetPermissions(input.preset, input.storeType) };
   }
-  return { preset: 'employee', permissions: clonePresetPermissions('employee') };
+  return { preset: 'employee', permissions: clonePresetPermissions('employee', input.storeType) };
 }
 
 export type StoreViewId =
@@ -362,14 +586,14 @@ export type StoreViewId =
 
 export function canAccessStoreView(
   view: StoreViewId,
-  opts: { isOwner: boolean; permissions: StorePermissions; storeType?: 'prodejna' | 'bistro'; hasLoyalty?: boolean }
+  opts: { isOwner: boolean; permissions: StorePermissions; storeType?: StoreType; hasLoyalty?: boolean }
 ): boolean {
   if (view === 'dispatch' && opts.storeType !== 'bistro') return false;
   if (opts.isOwner) return true;
   const p = opts.permissions;
   switch (view) {
     case 'pos':
-      return p.posSell;
+      return p.posSell || (opts.storeType === 'restaurant' && (p.restaurantMap || p.restaurantServe || p.restaurantKitchen || p.restaurantBar));
     case 'receipts':
       return p.receiptsView;
     case 'dispatch':
@@ -383,14 +607,14 @@ export function canAccessStoreView(
     case 'vernost':
       return p.loyaltyManage;
     case 'settings':
-      return p.settingsManage;
+      return p.settingsManage || (opts.storeType === 'restaurant' && (p.restaurantSettings || p.restaurantQr));
   }
 }
 
 export function defaultViewForAccess(opts: {
   isOwner: boolean;
   permissions: StorePermissions;
-  storeType?: 'prodejna' | 'bistro';
+  storeType?: StoreType;
   hasLoyalty?: boolean;
 }): StoreViewId {
   if (opts.isOwner) return 'pos';

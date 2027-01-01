@@ -187,7 +187,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const signOutUser = useCallback(async () => {
     try {
       await signOut(auth);
-      setUser(null);
     } catch (error) {
       console.error('Error signing out:', error);
     }
@@ -236,7 +235,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     const sync = (event?: StorageEvent) => {
       if (!event?.key || event.key === ACCOUNT_KEY || event.key === LEGACY_KEY) {
-        setSwitchableAccounts(loadStoredSessions());
+        setSwitchableAccounts(loadStoredSessions(!!event));
       }
     };
     sync();
@@ -310,6 +309,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           void ensureUserDocument(nextFirebaseUser);
         },
         (error) => {
+          if (auth.currentUser?.uid !== nextFirebaseUser.uid) return;
           console.error('Error loading user profile:', error);
           setUser(fallbackUser);
           setLoading(false);

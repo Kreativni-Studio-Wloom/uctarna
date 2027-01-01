@@ -4,7 +4,7 @@ import { ID_RE } from '@/lib/eet/db';
 import { resolveStoreAccess } from '@/lib/employees/server';
 import { createAtTill, sendTillVerification } from '@/lib/loyalty/server/actions';
 import * as C from '@/lib/loyalty/server/cards';
-import { HttpError, rateLimitLocal, storeDoc, type Actor, type CardDoc, type ProgramDoc } from '@/lib/loyalty/server/core';
+import { cardsCol, normEmail, HttpError, rateLimitLocal, storeDoc, type Actor, type CardDoc, type ProgramDoc } from '@/lib/loyalty/server/core';
 import { liveCardId, verifyAtTill } from '@/lib/loyalty/server/customers';
 import { dispatch, loyaltyError } from '@/lib/loyalty/server/http';
 import { adjustFits, requireManager } from '@/lib/loyalty/server/pin';
@@ -26,6 +26,7 @@ const schema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('release'), storeId: id, ownerUid: optId, cardId: card, session }),
   z.object({ action: z.literal('pin'), storeId: id, ownerUid: optId, pin }),
   z.object({ action: z.literal('redeem'), storeId: id, ownerUid: optId, cardId: card, session, pin }),
+  z.object({ action: z.literal('receiptEmail'), storeId: id, ownerUid: optId, email: z.string().email().max(254) }),
   z.object({ action: z.literal('search'), storeId: id, ownerUid: optId, q: z.string().max(100) }),
   z.object({ action: z.literal('create'), storeId: id, ownerUid: optId, name: z.string().trim().min(1, 'Vyplňte jméno').max(80), email: z.string().trim().min(1, 'Vyplňte e-mail').max(120).email('Neplatný e-mail'), initialBalance: z.number().int().min(0).max(100_000).default(0), number: z.string().max(20).optional(), pin, session }),
   z.object({ action: z.literal('verifySend'), storeId: id, ownerUid: optId, cardId: card, email: z.union([z.literal(''), z.string().trim().email('Neplatný e-mail').max(120)]).default('') }),
@@ -48,7 +49,7 @@ export async function POST(request: Request) {
     const actorUid = await requireUser(request);
     const b = schema.parse(await request.json().catch(() => null));
     const access = await resolveStoreAccess(actorUid, b.storeId, b.ownerUid, {
-      requireAll: [b.action === 'reverse' ? 'posRefund' : 'posSell'],
+      requireAll: [b.action === 'receiptEmail' ? 'receiptsView' : b.action === 'reverse' ? 'posRefund' : 'posSell'],
     });
     const uid = access.ownerUid;
     rateLimitLocal(`pos:${actorUid}:${b.storeId}`, 150, 60);
@@ -58,6 +59,11 @@ export async function POST(request: Request) {
     if (b.action === 'flush') { const r = await C.flushOutbox(uid, b.storeId); dispatch(r.eventIds); return reply(r); }
 
     const p = await requireProgramForStore(uid, b.storeId, false);
+    if (b.action === 'receiptEmail') {
+      rateLimitLocal(`receiptEmail:${actorUid}:${b.storeId}`, 40, 60);
+      const cards = await cardsCol(p.id).where('email', '==', normEmail(b.email)).select('status').get();
+      return reply({ ids: cards.docs.filter(d => ['active', 'blocked'].includes(d.get('status'))).map(d => d.id) });
+    }
     if (b.action === 'release') { await C.releaseCard(p.id, b.cardId, b.session); return reply({ ok: true }); }
     if (!isRunning(p)) throw new HttpError(409, 'program_off', 'Věrnostní program je vypnutý.');
     switch (b.action) {

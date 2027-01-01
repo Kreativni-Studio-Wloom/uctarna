@@ -42,11 +42,35 @@ service cloud.firestore {
       return request.auth != null && hasPlan(ownerId) && activeMember(ownerId, storeId) != null;
     }
 
+    function isValidStoreType(t) {
+      return t in ['prodejna', 'bistro', 'restaurant'];
+    }
+
+    function storeTypeOf(ownerId, storeId) {
+      return get(/databases/$(database)/documents/users/$(ownerId)/stores/$(storeId)).data.get('type', 'prodejna');
+    }
+
+    function isRestaurantPerm(perm) {
+      return perm in [
+        'restaurantMap',
+        'restaurantServe',
+        'restaurantOthers',
+        'restaurantMove',
+        'restaurantVoid',
+        'restaurantPay',
+        'restaurantKitchen',
+        'restaurantBar',
+        'restaurantQr',
+        'restaurantSettings'
+      ];
+    }
+
     function hasPerm(ownerId, storeId, perm) {
       let m = activeMember(ownerId, storeId);
       return request.auth != null && hasPlan(ownerId) && m != null
         && (perm != 'dispatchManage'
-            || get(/databases/$(database)/documents/users/$(ownerId)/stores/$(storeId)).data.get('type', '') != 'prodejna')
+            || !(get(/databases/$(database)/documents/users/$(ownerId)/stores/$(storeId)).data.get('type', '') in ['prodejna', 'restaurant']))
+        && (!isRestaurantPerm(perm) || storeTypeOf(ownerId, storeId) == 'restaurant')
         && m.permissions is map
         && m.permissions.get(perm, false) == true;
     }
@@ -118,20 +142,36 @@ service cloud.firestore {
         // Novou prodejnu založí jen účet s potvrzeným e-mailem (/api/account/verify-email).
         allow create: if isOwnerWithPlan(userId) && request.auth.token.get('email_verified', false) == true
           && eetCertificate(request.resource.data) == null
-          && loyaltyLink(request.resource.data) == null;
+          && loyaltyLink(request.resource.data) == null
+          && (!('type' in request.resource.data) || isValidStoreType(request.resource.data.type));
         allow update: if (
             isOwnerWithPlan(userId)
             && eetCertificate(request.resource.data) == eetCertificate(resource.data)
             && loyaltyLink(request.resource.data) == loyaltyLink(resource.data)
+            && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['type'])
+                || isValidStoreType(request.resource.data.type))
           ) || (
             hasPerm(userId, storeId, 'settingsManage')
             && eetCertificate(request.resource.data) == eetCertificate(resource.data)
             && loyaltyLink(request.resource.data) == loyaltyLink(resource.data)
             && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['isActive'])
+            && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['type'])
+                || (resource.data.get('type', '') != 'restaurant'
+                    && request.resource.data.get('type', '') in ['prodejna', 'bistro', '']))
+            && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['restaurant'])
+                || hasPerm(userId, storeId, 'restaurantSettings'))
+          ) || (
+            hasPerm(userId, storeId, 'restaurantSettings')
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['restaurant', 'updatedAt'])
           ) || (
             hasPerm(userId, storeId, 'catalogManage')
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pinnedProductIds', 'updatedAt'])
           );
+
+        match /restaurantSignal/live {
+          allow get: if storeTypeOf(userId, storeId) == 'restaurant'
+            && (isOwnerWithPlan(userId) || isActiveMember(userId, storeId));
+        }
 
         // Členové (zaměstnanci) prodejny: zapisuje jen server (Admin SDK).
         // Majitel vidí celý seznam; zaměstnanec čte jen svůj vlastní záznam (kvůli živým oprávněním a odebrání).
@@ -160,7 +200,10 @@ service cloud.firestore {
                 && (hasPerm(userId, storeId, 'catalogView')
                     || hasPerm(userId, storeId, 'catalogManage')
                     || hasPerm(userId, storeId, 'posSell')
-                    || hasPerm(userId, storeId, 'reportsView')));
+                    || hasPerm(userId, storeId, 'reportsView')
+                    || hasPerm(userId, storeId, 'restaurantServe')
+                    || hasPerm(userId, storeId, 'restaurantPay')
+                    || hasPerm(userId, storeId, 'restaurantSettings')));
           allow delete: if isOwnerWithPlan(userId)
             || (hasPerm(userId, storeId, 'reportsProfit')
                 && hasPerm(userId, storeId, 'catalogManage')
@@ -171,7 +214,8 @@ service cloud.firestore {
           allow update: if isOwnerWithPlan(userId)
             || (hasPerm(userId, storeId, 'reportsProfit')
                 && (hasPerm(userId, storeId, 'catalogManage')
-                    || ((hasPerm(userId, storeId, 'posSell') || hasPerm(userId, storeId, 'posRefund'))
+                    || ((hasPerm(userId, storeId, 'posSell')
+                         || hasPerm(userId, storeId, 'posRefund'))
                         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['soldCount', 'updatedAt']))));
         }
 

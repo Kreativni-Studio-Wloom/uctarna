@@ -14,6 +14,7 @@ import {
   withLegalEmailFooter,
 } from '@/lib/legal';
 import { getLegalDoc, LEGAL_DOC_SLUGS, parseLegalMarkdown, slugifyHeading } from '@/lib/legalDocs';
+import { QR_TERMS, readAgreement } from '@/lib/restaurant/guestLegal';
 import { decideRetention, lastActivity } from '@/lib/retention';
 import { mustVerifyEmail } from '@/lib/emailVerification';
 import { verificationEmail, welcomeEmail, inactivityWarningEmail } from '@/lib/legalEmails';
@@ -57,6 +58,8 @@ describe('právní dokumenty', () => {
   it('každý dokument má správnou verzi a nadpis', () => {
     const expectedVersions: Record<(typeof LEGAL_DOC_SLUGS)[number], string> = {
       podminky: TERMS_VERSION,
+      'restaurace-podminky': QR_TERMS,
+      'restaurace-host': '1.1',
       'ochrana-osobnich-udaju': PRIVACY_VERSION,
       'zpracovatelska-smlouva': ANNEX_VERSION,
       subzpracovatele: SUBPROCESSORS_VERSION,
@@ -162,4 +165,13 @@ describe('ověření e-mailu účtu', () => {
     const m = verificationEmail({ code: '012345' });
     for (const s of [m.subject, m.html, m.text]) expect(s).toContain('012345');
   });
+});
+
+it('QR vyžaduje aktuální dodatek a platné údaje prodejce', () => {
+  const seller = { name: 'Test', ico: '27082440', address: 'Praha 1', register: 'test', phone: '+420 123 456 789', email: 'test@example.com' };
+  const entry = { seller, version: QR_TERMS, at: '2026-12-31T12:00:00.000Z', by: 'owner' };
+  expect(readAgreement(entry)).toEqual(entry);
+  expect(readAgreement({ ...entry, version: '0' })).toBeUndefined();
+  expect(readAgreement({ ...entry, seller: { ...seller, ico: '23007967' } })).toBeUndefined();
+  expect(readAgreement({ ...entry, seller: { ...seller, phone: '' } })).toBeUndefined();
 });

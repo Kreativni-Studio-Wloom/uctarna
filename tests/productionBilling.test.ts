@@ -33,3 +33,20 @@ it('rejects sandbox credentials and incorrect return URLs in production', async 
   expect(api.billingConfigured()).toBe(false);
   expect(api.stripe).toThrow();
 });
+
+it('matches a Dashboard subscription only to its verified customer and plan', async () => {
+  const { matchesPlan, prices } = await production('live');
+  const customer = { id: 'cus_a', metadata: { uid: 'a' } };
+  const price = { id: prices.month, product: 'prod_VuEPBmwAxkdjTi', currency: 'czk',
+    unit_amount: 24900, recurring: { interval: 'month', interval_count: 1 } };
+  const sub = { customer, livemode: true, metadata: {}, items: { data: [{ price }] } } as unknown as import('stripe').default.Subscription;
+  expect(matchesPlan(sub, 'a', 'cus_a')).toBe(true);
+  expect(matchesPlan(sub, 'b', 'cus_a')).toBe(false);
+  expect(matchesPlan(sub, 'a', 'cus_b')).toBe(false);
+  expect(matchesPlan({ ...sub, metadata: { uid: 'b' } }, 'a', 'cus_a')).toBe(false);
+  expect(matchesPlan({ ...sub, livemode: false }, 'a', 'cus_a')).toBe(false);
+  price.id = 'custom';
+  expect(matchesPlan(sub, 'a', 'cus_a')).toBe(true);
+  price.unit_amount = 1;
+  expect(matchesPlan(sub, 'a', 'cus_a')).toBe(false);
+});

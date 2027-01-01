@@ -3,7 +3,7 @@
 import { useStoreOwnerUid, useStorePermission } from '@/contexts/StoreContext';
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, CreditCard, DollarSign, Euro, Calculator, QrCode } from 'lucide-react';
+import { X, CreditCard, DollarSign, Euro, Calculator, QrCode, Receipt, Scale } from 'lucide-react';
 import { CartItem } from '@/types';
 import { useAuth } from '@/contexts/AuthContext';
 import { useStore } from '@/contexts/StoreContext';
@@ -19,13 +19,20 @@ import { defaultTestSaleState, resolveIsTestSale, testSalesUiEnabled, withTestFl
 import { buildCashCardSaleDraft, buildQrSaleDraft, buildSumUpPaymentData, type SaleDraftObject } from '@/lib/checkoutSale';
 import { decideSaleSavePath, isEetEnabled } from '@/lib/eet/flags';
 import { saveSaleWithEet, type EetSaveResult } from '@/lib/eetCheckout';
-import { defaultEvidenceChoice, resolveCheckoutEvidence, type EetEvidenceChoice } from '@/lib/eetUi';
+import { defaultEvidenceChoice, NON_EVIDENCE_REASONS, resolveCheckoutEvidence, type EetEvidenceChoice } from '@/lib/eetUi';
 import { EetEvidenceRow } from '@/components/eet/EetEvidenceRow';
 import { applySaleVat, type VatRate } from '@/lib/vat';
 import { formatBalance } from '@/lib/loyalty/units';
 import { settleSale } from '@/components/loyalty/pos/api';
 import { filterCatalogCartItems, formatPosCzk, roundCzk } from './quickSale';
 import { StoreDataApiError, createRedactedLegacySale, fetchRedactedSingleSale, notifyStoreSalesChanged, syncOfflineCatalog } from '@/lib/employees/storeDataClient';
+import { isStoreType, type StoreType } from '@/lib/employees/permissions';
+
+export interface CheckoutCustomSaveContext {
+  draft: SaleDraftObject;
+  documentId: string;
+  nonEvidenceReason?: string;
+}
 
 interface CheckoutModalProps {
   onClose: () => void;
@@ -47,6 +54,29 @@ interface CheckoutModalProps {
   productCosts?: Map<string, number>;
   /** EET 2.0 (jen při zapnutém EET): výsledek uložení přes /api/sales/finalize (POS ukáže okno výsledku). */
   onEetResult?: (result: EetSaveResult, sale: { saleId: string; amountLabel: string; isTest: boolean }) => void;
+  /** Volitelný přepis vlastníka prodejny (jinak `useStoreOwnerUid`). */
+  ownerUid?: string;
+  /** Pevné ID dokladu (např. zámek účtu v restauraci); negeneruje se náhodné. */
+  fixedDocumentId?: string;
+  /** Pouze platby v CZK (skryje volbu EUR a vynutí měnu CZK). */
+  czkOnly?: boolean;
+  /** Zakáže testovací prodeje (včetně režimu školení a volby testovacího dokladu v EET). */
+  disableTestSales?: boolean;
+  /** Vynutí ruční potvrzení platby kartou na terminálu bez přesměrování na SumUp callback. */
+  manualCardOnly?: boolean;
+  /** Text nápovědy pro ruční potvrzení platby kartou na terminálu. */
+  manualCardNotice?: string;
+  /** Zablokuje zavření modálu a úpravu platebních údajů (např. v nejistém stavu po výpadku sítě). */
+  preventClose?: boolean;
+  /** Volitelný blok slev / věrnostní karty zobrazený před celkovou částkou. */
+  adjustmentsSlot?: React.ReactNode;
+  /** Volitelný stavový nebo chybový pruh (např. chyba uložení / nejistý stav). */
+  statusBanner?: React.ReactNode;
+  /** Vlastní popisek hlavního tlačítka pro odeslání platby. */
+  submitLabel?: string;
+  /** Vlastní uložení prodeje (nahrazuje výchozí saveSale i SumUp redirect/callback). */
+  terminalStart?: (ctx: CheckoutCustomSaveContext) => Promise<void>;
+  customSave?: (ctx: CheckoutCustomSaveContext) => Promise<void>;
 }
 
 export const CheckoutModal: React.FC<CheckoutModalProps> = ({
@@ -63,10 +93,23 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   testProductIds,
   productVatRates,
   productCosts,
-  onEetResult
+  onEetResult,
+  ownerUid,
+  fixedDocumentId,
+  czkOnly = false,
+  disableTestSales = false,
+  manualCardOnly = false,
+  manualCardNotice,
+  preventClose = false,
+  adjustmentsSlot,
+  statusBanner,
+  submitLabel,
+  terminalStart,
+  customSave,
 }) => {
   const { user } = useAuth();
-  const storeOwnerUid = useStoreOwnerUid() ?? '';
+  const contextOwnerUid = useStoreOwnerUid() ?? '';
+  const storeOwnerUid = ownerUid || contextOwnerUid;
   const canSeeProfit = useStorePermission('reportsProfit');
   const storeDoc = useStore();
   // Položky dokladu podle plátcovství DPH v okamžiku placení (neplátce: beze změny jako dřív).
@@ -88,7 +131,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const [sumUpAffiliateKeyConfigured, setSumUpAffiliateKeyConfigured] = useState(false);
   const [payInEUR, setPayInEUR] = useState(false);
   const [customerName, setCustomerName] = useState<string>('');
-  const [storeType, setStoreType] = useState<'prodejna' | 'bistro' | null>(null);
+  const [storeType, setStoreType] = useState<StoreType | null>(null);
   const [redirectToSumUp, setRedirectToSumUp] = useState(true);
   const [manualSumUpCode, setManualSumUpCode] = useState('');
   const [tipsEnabled, setTipsEnabled] = useState(false);
@@ -97,21 +140,34 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const [qrDocumentId, setQrDocumentId] = useState<string>(''); // 10 chars (existing format)
   const [qrVariableSymbol, setQrVariableSymbol] = useState<string>(''); // numeric only
   const [qrFullscreen, setQrFullscreen] = useState(false);
-  const [testSaleToggle, setTestSaleToggle] = useState(() => defaultTestSaleState(cart, testProductIds ?? []));
+  const [testSaleToggle, setTestSaleToggle] = useState(() => !disableTestSales && defaultTestSaleState(cart, testProductIds ?? []));
   // Bez zapnutého vypínače prodejny je prodej vždy reálný (chování jako dřív).
-  const showTestSaleToggle = testSalesUiEnabled(storeDoc);
+  const showTestSaleToggle = !disableTestSales && testSalesUiEnabled(storeDoc);
   // EET 2.0: řádek „Evidovat v EET“ nahrazuje přepínač testovacího prodeje (jen při zapnutém EET).
   const eetEnabled = isEetEnabled(storeDoc);
-  const [eetChoice, setEetChoice] = useState<EetEvidenceChoice>(() => defaultEvidenceChoice(defaultTestSaleState(cart, testProductIds ?? [])));
+  const [eetChoice, setEetChoice] = useState<EetEvidenceChoice>(() =>
+    disableTestSales ? { mode: 'send' } : defaultEvidenceChoice(defaultTestSaleState(cart, testProductIds ?? []))
+  );
+  const [exemptDialogOpen, setExemptDialogOpen] = useState(false);
+  const [exemptReason, setExemptReason] = useState<string>(NON_EVIDENCE_REASONS[0]);
+  const [exemptCustom, setExemptCustom] = useState('');
 
   const [eurRate, setEurRate] = useState<number>(25.0);
+  const effectivePayInEUR = czkOnly ? false : payInEUR;
+  const effectiveRedirectToSumUp = manualCardOnly ? false : redirectToSumUp;
+  const closeBlocked = preventClose || (Boolean(customSave) && loading);
+  const inputsLocked = closeBlocked;
+  const handleRequestClose = () => {
+    if (closeBlocked) return;
+    onClose();
+  };
   const baseAmount = finalAmount !== undefined ? finalAmount : totalAmount;
   const tipParsed =
     tipsEnabled && baseAmount >= 0
       ? Math.max(0, parseFloat(tipInput.replace(/\s/g, '').replace(',', '.') || '') || 0)
       : 0;
   /** Příspěvek spropitného k celkové částce v Kč (u plateb v EUR je vstup v €). */
-  const tipAmountKč = payInEUR ? tipParsed * eurRate : tipParsed;
+  const tipAmountKč = effectivePayInEUR ? tipParsed * eurRate : tipParsed;
   const actualTotalAmount = roundCzk(baseAmount + tipAmountKč);
   const isRefund = baseAmount < 0;
   const eurAmount = actualTotalAmount / eurRate;
@@ -121,7 +177,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   let changeAmountInEUR: number;
   let paidAmountInCZK: number;
   
-  if (payInEUR) {
+  if (effectivePayInEUR) {
     // Při platbě v eurech: vrací se vždy v eurech
     const paidAmountInEUR = paidCurrency === 'EUR' ? paidAmount : paidAmount / eurRate;
     changeAmountInEUR = paidAmountInEUR - eurAmount; // Zaplacená částka minus hodnota nákupu
@@ -135,20 +191,36 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   }
 
   // Aktuální částka pro zobrazení (v eurech pokud je vybrána platba v eurech)
-  const displayAmount = payInEUR ? eurAmount : actualTotalAmount;
-  const displayCurrency = payInEUR ? 'EUR' : 'CZK';
+  const displayAmount = effectivePayInEUR ? eurAmount : actualTotalAmount;
+  const displayCurrency = effectivePayInEUR ? 'EUR' : 'CZK';
 
   const refundAmount = Math.abs(baseAmount);
 
   // Deaktivace platby kartou při vratce
   const canUseCard = !isRefund;
+  const effectiveEetChoice: EetEvidenceChoice =
+    disableTestSales && eetChoice.mode === 'test' ? { mode: 'send' } : eetChoice;
   const eetEvidence = eetEnabled
-    ? resolveCheckoutEvidence({ store: storeDoc, choice: eetChoice, viaSumUpRedirect: paymentMethod === 'card' && sumUpAvailable && redirectToSumUp })
+    ? resolveCheckoutEvidence({
+        store: disableTestSales ? { testMode: false } : storeDoc,
+        choice: effectiveEetChoice,
+        viaSumUpRedirect: paymentMethod === 'card' && sumUpAvailable && effectiveRedirectToSumUp,
+      })
     : null;
-  const isTestSale = eetEvidence ? eetEvidence.isTest : showTestSaleToggle && resolveIsTestSale(storeDoc, testSaleToggle);
+  const isTestSale = disableTestSales
+    ? false
+    : eetEvidence
+      ? eetEvidence.isTest
+      : showTestSaleToggle && resolveIsTestSale(storeDoc, testSaleToggle);
   // Nákup zdarma díky kartě nemá co strhnout, SumUp by nulu odmítl.
   // Testovací prodej kartou neprochází SumUp terminálem, uloží se jen doklad.
-  const requiresSumUpRedirect = paymentMethod === 'card' && sumUpAvailable && redirectToSumUp && !isTestSale && !(loyalty && actualTotalAmount <= 0);
+  const requiresSumUpRedirect =
+    !manualCardOnly &&
+    paymentMethod === 'card' &&
+    sumUpAvailable &&
+    effectiveRedirectToSumUp &&
+    !isTestSale &&
+    !(loyalty && actualTotalAmount <= 0);
   const canProceedWithCard = !requiresSumUpRedirect || sumUpAffiliateKeyConfigured;
   const hasIban = Boolean(iban && iban.trim().length > 0);
   const canUseQr = !isRefund && displayCurrency === 'CZK' && paymentMethod !== 'card' ? hasIban : hasIban && !isRefund; // guard; UI also checks
@@ -168,7 +240,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     if (typeof storeDoc.eurRate === 'number') {
       setEurRate(storeDoc.eurRate);
     }
-    if (storeDoc.type === 'prodejna' || storeDoc.type === 'bistro') {
+    if (isStoreType(storeDoc.type)) {
       setStoreType(storeDoc.type);
     }
     if (typeof storeDoc.redirectToSumUp === 'boolean') {
@@ -200,6 +272,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
   // Poslech výsledku platby z návratové stránky (BroadcastChannel + storage event)
   useEffect(() => {
+    if (customSave) return;
     let bc: BroadcastChannel | null = null;
     try {
       bc = new BroadcastChannel('uctarna_payments');
@@ -227,35 +300,38 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       window.removeEventListener('storage', onStorage);
       try { bc && bc.close(); } catch {}
     };
-  }, [onSuccess]);
+  }, [onSuccess, customSave]);
 
   // Automaticky nastavit měnu podle platby v eurech
   useEffect(() => {
-    if (payInEUR) {
+    if (effectivePayInEUR) {
       setPaidCurrency('EUR');
     } else {
       setPaidCurrency('CZK');
     }
-  }, [payInEUR]);
+  }, [effectivePayInEUR]);
 
-  // Resetovat platbu v eurech při změně způsobu platby na kartu
+  // Resetovat platbu v eurech při změně způsobu platby na kartu nebo při vynuceném CZK režimu
   useEffect(() => {
-    if (paymentMethod === 'card') {
+    if (paymentMethod === 'card' || czkOnly) {
       setPayInEUR(false);
     }
-  }, [paymentMethod]);
+  }, [paymentMethod, czkOnly]);
 
-  // Při volbě QR vygeneruj documentId, pokud ještě není
+  // Při volbě QR vygeneruj documentId, pokud ještě není (nebo použij pevné fixedDocumentId)
   useEffect(() => {
     if (paymentMethod !== 'qr') return;
-    if (qrDocumentId && qrVariableSymbol) return;
-    if (!qrDocumentId) setQrDocumentId(SumUpService.generateDocumentId());
+    if (fixedDocumentId) {
+      if (qrDocumentId !== fixedDocumentId) setQrDocumentId(fixedDocumentId);
+    } else if (!qrDocumentId) {
+      setQrDocumentId(SumUpService.generateDocumentId());
+    }
     if (!qrVariableSymbol) {
       // 10 číslic pro maximální kompatibilitu bank u SPAYD X-VS
       const digits = Array.from({ length: 10 }, () => Math.floor(Math.random() * 10)).join('');
       setQrVariableSymbol(digits);
     }
-  }, [paymentMethod, qrDocumentId, qrVariableSymbol]);
+  }, [paymentMethod, fixedDocumentId, qrDocumentId, qrVariableSymbol]);
 
   useEffect(() => {
     if (paymentMethod !== 'qr') setQrFullscreen(false);
@@ -423,13 +499,24 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     try {
       if (paymentMethod === 'qr') {
         if (!hasIban) return;
-        const documentId = qrDocumentId || SumUpService.generateDocumentId();
-        const variableSymbol = qrVariableSymbol;
+        const documentId = fixedDocumentId || qrDocumentId || SumUpService.generateDocumentId();
+        const variableSymbol =
+          qrVariableSymbol || Array.from({ length: 10 }, () => Math.floor(Math.random() * 10)).join('');
         const sale = buildQrSaleDraft({
           ...commonSaleParams(storeOwnerUid),
           documentId,
           variableSymbol,
         });
+
+        if (customSave) {
+          setQrFullscreen(false);
+          await customSave({
+            draft: sale,
+            documentId,
+            nonEvidenceReason: eetEvidence?.nonEvidenceReason,
+          });
+          return;
+        }
 
         await saveSale(storeOwnerUid, sale);
 
@@ -443,9 +530,9 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       }
 
       // SumUp platba kartou - otevře se až při kliknutí "Zaplatit kartou"
-      if (requiresSumUpRedirect && !isRefund) {
+      if (requiresSumUpRedirect && !isRefund && !customSave) {
         // Vygenerujeme unikátní ID dokladu
-        const documentId = SumUpService.generateDocumentId();
+        const documentId = fixedDocumentId || SumUpService.generateDocumentId();
 
         // Uložíme kompletní informace o platbě do localStorage pro callback navigaci a opakování
         // `eet: true` jen při zapnutém EET: číslo dokladu a odeslání pak řeší server v callbacku.
@@ -485,32 +572,43 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         return; // Nezavírej modal, nech SumUp app otevřít
       }
 
-      // Hotovost nebo platba kartou bez přesměrování na SumUp - vytvoř prodej/vratku v Firestore
-      const documentId = SumUpService.generateDocumentId(); // Generuj documentId i pro hotovost
+      // Hotovost nebo platba kartou bez přesměrování na SumUp - vytvoř prodej/vratku
+      const documentId = fixedDocumentId || SumUpService.generateDocumentId(); // Generuj documentId i pro hotovost
       const trimmedManualSumUpCode = manualSumUpCode.trim();
       // Hotovostní vratka (záporná částka) jde se zapnutým EET jako záporná tržba.
       const sale = buildCashCardSaleDraft({
         ...commonSaleParams(storeOwnerUid),
         paymentMethod: paymentMethod as 'cash' | 'card',
         documentId,
-        payInEUR,
+        payInEUR: effectivePayInEUR,
         eurAmount,
         eurRate,
         paidAmount,
-        paidCurrency,
+        paidCurrency: effectivePayInEUR ? 'EUR' : 'CZK',
         changeAmountCZK,
         changeAmountInEUR,
-        redirectToSumUp,
+        redirectToSumUp: effectiveRedirectToSumUp,
         manualSumUpCode: trimmedManualSumUpCode,
       });
+
+      if (customSave) {
+        await (paymentMethod === "card" && terminalStart ? terminalStart : customSave)({
+          draft: sale,
+          documentId,
+          nonEvidenceReason: eetEvidence?.nonEvidenceReason,
+        });
+        return;
+      }
 
       await saveSale(storeOwnerUid, sale);
 
       onSuccess();
     } catch (error) {
       console.error('Error processing payment:', error);
-      alert(error instanceof StoreDataApiError ? error.message :
-        'Uložení prodeje se nepodařilo potvrdit. Před opakováním zkontrolujte doklady a stav platby.');
+      if (!customSave) {
+        alert(error instanceof StoreDataApiError ? error.message :
+          'Uložení prodeje se nepodařilo potvrdit. Před opakováním zkontrolujte doklady a stav platby.');
+      }
     } finally {
       setLoading(false);
     }
@@ -528,7 +626,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
             setQrFullscreen(false);
             return;
           }
-          onClose();
+          handleRequestClose();
         }}
       >
         <motion.div
@@ -549,8 +647,11 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 </h2>
               </div>
               <button
-                onClick={onClose}
-                className="w-9 h-9 text-white hover:text-gray-200 transition-colors rounded-lg hover:bg-white hover:bg-opacity-20 flex items-center justify-center"
+                type="button"
+                onClick={handleRequestClose}
+                disabled={closeBlocked}
+                aria-label="Zavřít"
+                className="w-9 h-9 text-white hover:text-gray-200 transition-colors rounded-lg hover:bg-white hover:bg-opacity-20 flex items-center justify-center disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -582,7 +683,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 ))}
               </div>
 
-              {loyalty && (loyalty.discounts.length > 0 || loyalty.earned !== 0 || !loyalty.cardId) && (
+              {!adjustmentsSlot && loyalty && (loyalty.discounts.length > 0 || loyalty.earned !== 0 || !loyalty.cardId) && (
                 <div className="mt-2 space-y-1 border-t border-dashed border-gray-300 dark:border-gray-600 pt-2 text-sm">
                   {loyalty.discounts.map((d) => (
                     <div key={`${d.kind}-${d.refId}`} className="flex justify-between gap-3 text-green-700 dark:text-green-400">
@@ -594,6 +695,12 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     <span className="truncate">{loyalty.label}</span>
                     {loyalty.earned !== 0 && <span className="whitespace-nowrap">{loyalty.earned > 0 ? '+' : '−'}{formatBalance(Math.abs(loyalty.earned), loyalty.unit)}</span>}
                   </div>
+                </div>
+              )}
+
+              {adjustmentsSlot && (
+                <div className="mt-3 tall:mt-4">
+                  {adjustmentsSlot}
                 </div>
               )}
 
@@ -613,23 +720,25 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                         type="text"
                         value={customerName}
                         onChange={(e) => setCustomerName(e.target.value)}
+                        disabled={inputsLocked}
                         placeholder="Jméno zákazníka"
-                        className="w-full px-3 py-2 tall:py-2.5 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-transparent bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+                        className="w-full px-3 py-2 tall:py-2.5 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-transparent bg-white dark:bg-gray-700 text-gray-900 dark:text-white disabled:opacity-60"
                       />
                     </div>
                   )}
                   {tipsEnabled && !isRefund && (
                     <div>
                       <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">
-                        {payInEUR ? 'Spropitné (€)' : 'Spropitné (Kč)'}
+                        {effectivePayInEUR ? 'Spropitné (€)' : 'Spropitné (Kč)'}
                       </label>
                       <input
                         type="text"
                         inputMode="decimal"
                         value={tipInput}
                         onChange={(e) => setTipInput(e.target.value)}
+                        disabled={inputsLocked}
                         placeholder="0"
-                        className="w-full px-3 py-2 tall:py-2.5 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-transparent bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+                        className="w-full px-3 py-2 tall:py-2.5 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-transparent bg-white dark:bg-gray-700 text-gray-900 dark:text-white disabled:opacity-60"
                       />
                     </div>
                   )}
@@ -644,33 +753,76 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                       `${displayAmount.toFixed(2)} €` :
                       `${displayAmount.toFixed(2)} Kč`
                     }
-                    {payInEUR && (
+                    {effectivePayInEUR && (
                       <span className="text-sm font-normal text-gray-500 ml-2">
                         ({totalAmount} Kč)
                       </span>
                     )}
                   </span>
                 </div>
-                {((tipsEnabled && !isRefund && tipParsed > 0) || payInEUR) && (
+                {((tipsEnabled && !isRefund && tipParsed > 0) || effectivePayInEUR) && (
                   <div className="flex justify-between text-xs text-gray-500 dark:text-gray-400 mt-1">
                     <span>
                       {tipsEnabled && !isRefund && tipParsed > 0 && (
                         <>
                           Po slevě{' '}
-                          {payInEUR
+                          {effectivePayInEUR
                             ? `${(baseAmount / eurRate).toFixed(2)} €`
                             : `${baseAmount.toFixed(2)} Kč`}
-                          {' '}+ spropitné {payInEUR ? `${tipParsed.toFixed(2)} €` : `${tipParsed.toFixed(2)} Kč`}
+                          {' '}+ spropitné {effectivePayInEUR ? `${tipParsed.toFixed(2)} €` : `${tipParsed.toFixed(2)} Kč`}
                         </>
                       )}
                     </span>
-                    {payInEUR && <span>kurz {eurRate} Kč/€</span>}
+                    {effectivePayInEUR && <span>kurz {eurRate} Kč/€</span>}
                   </div>
                 )}
               </div>
             </div>
 
-            {eetEvidence && <EetEvidenceRow evidence={eetEvidence} choice={eetChoice} onChange={setEetChoice} />}
+            {eetEvidence && !disableTestSales && (
+              <EetEvidenceRow evidence={eetEvidence} choice={eetChoice} onChange={setEetChoice} />
+            )}
+
+            {eetEvidence && disableTestSales && (
+              <div
+                className={`flex items-center justify-between gap-3 px-4 py-2.5 short:py-2 tall:py-3 rounded-xl border ${
+                  eetEvidence.effective === 'send'
+                    ? 'bg-green-50 dark:bg-green-900/20 border-green-200 dark:border-green-800'
+                    : 'bg-orange-50 dark:bg-orange-900/20 border-orange-300 dark:border-orange-700'
+                }`}
+              >
+                <div className="flex items-start gap-3 min-w-0">
+                  {eetEvidence.effective === 'send' ? (
+                    <Receipt className="h-5 w-5 mt-0.5 shrink-0 text-green-600" aria-hidden="true" />
+                  ) : (
+                    <Scale className="h-5 w-5 mt-0.5 shrink-0 text-orange-600" aria-hidden="true" />
+                  )}
+                  <div className="min-w-0">
+                    <div className="text-sm font-medium text-gray-900 dark:text-white">Evidovat v EET</div>
+                    <div className="text-xs text-gray-600 dark:text-gray-400">
+                      {eetEvidence.effective === 'exempt'
+                        ? `Neeviduje se: ${eetEvidence.nonEvidenceReason}`
+                        : 'Tržba se po zaplacení odešle do EET.'}
+                    </div>
+                  </div>
+                </div>
+                <label className={`relative inline-flex items-center shrink-0 ${inputsLocked ? 'cursor-not-allowed' : 'cursor-pointer'}`}>
+                  <input
+                    type="checkbox"
+                    checked={eetEvidence.effective === 'send'}
+                    disabled={inputsLocked}
+                    onChange={(e) => {
+                      if (inputsLocked) return;
+                      if (e.target.checked) setEetChoice({ mode: 'send' });
+                      else setExemptDialogOpen(true);
+                    }}
+                    aria-label="Evidovat v EET"
+                    className="sr-only peer"
+                  />
+                  <div className="relative w-11 h-6 bg-orange-300 dark:bg-orange-700 rounded-full peer peer-checked:bg-green-600 peer-disabled:opacity-60 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-green-500 peer-focus:ring-offset-2 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-full"></div>
+                </label>
+              </div>
+            )}
 
             {!eetEvidence && showTestSaleToggle && (
               <TestSaleToggle
@@ -699,17 +851,28 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               <h3 className="hidden tall:block text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-2.5">
                 Způsob platby
               </h3>
-              <div className={`grid gap-2.5 sm:gap-3 ${hasIban && !isRefund ? 'grid-cols-4' : 'grid-cols-3'}`}>
+              <div
+                className={`grid gap-2.5 sm:gap-3 ${
+                  czkOnly
+                    ? hasIban && !isRefund
+                      ? 'grid-cols-3'
+                      : 'grid-cols-2'
+                    : hasIban && !isRefund
+                      ? 'grid-cols-4'
+                      : 'grid-cols-3'
+                }`}
+              >
                 <button
+                  type="button"
                   onClick={() => setPaymentMethod('card')}
-                  disabled={!canUseCard}
+                  disabled={!canUseCard || inputsLocked}
                   title={!canUseCard ? 'Karta je u vratky nedostupná' : undefined}
                   className={`py-2.5 short:py-2 tall:py-3 px-1 rounded-xl border-2 transition-all duration-200 flex flex-col items-center justify-center gap-1 ${
                     paymentMethod === 'card'
                       ? 'border-brand-500 bg-brand-50 dark:bg-brand-900/20'
                       : 'border-gray-300 dark:border-gray-600 hover:border-gray-400 dark:hover:border-gray-500'
                   } ${
-                    !canUseCard ? 'opacity-50 cursor-not-allowed' : ''
+                    !canUseCard || inputsLocked ? 'opacity-50 cursor-not-allowed' : ''
                   }`}
                 >
                   <CreditCard className="h-5 w-5 text-brand-600" />
@@ -717,37 +880,45 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 </button>
 
                 <button
+                  type="button"
                   onClick={() => { setPaymentMethod('cash'); setPayInEUR(false); }}
+                  disabled={inputsLocked}
                   className={`py-2.5 short:py-2 tall:py-3 px-1 rounded-xl border-2 transition-all duration-200 flex flex-col items-center justify-center gap-1 ${
-                    paymentMethod === 'cash' && !payInEUR
+                    paymentMethod === 'cash' && !effectivePayInEUR
                       ? 'border-brand-500 bg-brand-50 dark:bg-brand-900/20'
                       : 'border-gray-300 dark:border-gray-600 hover:border-gray-400 dark:hover:border-gray-500'
-                  }`}
+                  } ${inputsLocked ? 'opacity-50 cursor-not-allowed' : ''}`}
                 >
                   <DollarSign className="h-5 w-5 text-green-600" />
                   <span className="text-sm font-medium text-gray-900 dark:text-white">Hotovost</span>
                 </button>
 
-                <button
-                  onClick={() => { setPaymentMethod('cash'); setPayInEUR(!(payInEUR && paymentMethod === 'cash')); }}
-                  className={`py-2.5 short:py-2 tall:py-3 px-1 rounded-xl border-2 transition-all duration-200 flex flex-col items-center justify-center gap-1 ${
-                    payInEUR
-                      ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20'
-                      : 'border-gray-300 dark:border-gray-600 hover:border-gray-400 dark:hover:border-gray-500'
-                  }`}
-                >
-                  <Euro className="h-5 w-5 text-blue-600" />
-                  <span className="text-sm font-medium text-gray-900 dark:text-white">Eura</span>
-                </button>
+                {!czkOnly && (
+                  <button
+                    type="button"
+                    onClick={() => { setPaymentMethod('cash'); setPayInEUR(!(payInEUR && paymentMethod === 'cash')); }}
+                    disabled={inputsLocked}
+                    className={`py-2.5 short:py-2 tall:py-3 px-1 rounded-xl border-2 transition-all duration-200 flex flex-col items-center justify-center gap-1 ${
+                      effectivePayInEUR
+                        ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20'
+                        : 'border-gray-300 dark:border-gray-600 hover:border-gray-400 dark:hover:border-gray-500'
+                    } ${inputsLocked ? 'opacity-50 cursor-not-allowed' : ''}`}
+                  >
+                    <Euro className="h-5 w-5 text-blue-600" />
+                    <span className="text-sm font-medium text-gray-900 dark:text-white">Eura</span>
+                  </button>
+                )}
 
                 {hasIban && !isRefund && (
                   <button
+                    type="button"
                     onClick={() => { setPayInEUR(false); setPaymentMethod('qr'); }}
+                    disabled={inputsLocked}
                     className={`py-2.5 short:py-2 tall:py-3 px-1 rounded-xl border-2 transition-all duration-200 flex flex-col items-center justify-center gap-1 ${
                       paymentMethod === 'qr'
                         ? 'border-brand-500 bg-brand-50 dark:bg-brand-900/20'
                         : 'border-gray-300 dark:border-gray-600 hover:border-gray-400 dark:hover:border-gray-500'
-                    }`}
+                    } ${inputsLocked ? 'opacity-50 cursor-not-allowed' : ''}`}
                   >
                     <QrCode className="h-5 w-5 text-brand-600" />
                     <span className="text-sm font-medium text-gray-900 dark:text-white">QR kód</span>
@@ -774,11 +945,12 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                           const digitsOnly = e.target.value.replace(/\D/g, '');
                           setPaidAmount(digitsOnly ? parseInt(digitsOnly, 10) : 0);
                         }}
+                        disabled={inputsLocked}
                         placeholder="0"
-                        className="w-full pl-3 pr-9 py-2 tall:py-2.5 border border-brand-300 dark:border-brand-600 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-transparent bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-lg font-medium [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                        className="w-full pl-3 pr-9 py-2 tall:py-2.5 border border-brand-300 dark:border-brand-600 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-transparent bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-lg font-medium [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none disabled:opacity-60"
                       />
                       <span className="absolute right-3 top-1/2 -translate-y-1/2 text-sm font-medium text-gray-500 dark:text-gray-400 pointer-events-none">
-                        {payInEUR || paidCurrency === 'EUR' ? '€' : 'Kč'}
+                        {effectivePayInEUR || paidCurrency === 'EUR' ? '€' : 'Kč'}
                       </span>
                     </div>
                   </div>
@@ -791,7 +963,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                       <span className="text-lg font-bold text-green-600 dark:text-green-400 whitespace-nowrap">
                         {paidAmount <= 0 ? (
                           '—'
-                        ) : payInEUR ? (
+                        ) : effectivePayInEUR ? (
                           changeAmountInEUR > 0 ? `${changeAmountInEUR.toFixed(2)} €` : '0 €'
                         ) : changeAmountCZK > 0 ? (
                           `${changeAmountCZK.toFixed(2)} Kč`
@@ -804,16 +976,16 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 </div>
 
                 {paidAmount > 0 && (
-                  ((payInEUR && changeAmountInEUR < 0) || (!payInEUR && changeAmountCZK < 0)) ? (
+                  ((effectivePayInEUR && changeAmountInEUR < 0) || (!effectivePayInEUR && changeAmountCZK < 0)) ? (
                     <p className="mt-2 text-xs text-red-600 dark:text-red-400">
                       ⚠️ Zaplaceno méně než celková částka
                     </p>
-                  ) : payInEUR ? (
+                  ) : effectivePayInEUR ? (
                     <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
                       Zaplaceno {(paidAmount * eurRate).toFixed(2)} Kč
                       {changeAmountInEUR > 0 && ` · vrátit informačně ${(changeAmountInEUR * eurRate).toFixed(2)} Kč`}
                     </p>
-                  ) : !payInEUR && paidCurrency === 'EUR' ? (
+                  ) : !effectivePayInEUR && paidCurrency === 'EUR' ? (
                     <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
                       Zaplaceno {paidAmountInCZK.toFixed(2)} Kč
                     </p>
@@ -826,8 +998,9 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
             {paymentMethod === 'qr' && hasIban && !isRefund && (
               <button
                 type="button"
+                disabled={inputsLocked}
                 onClick={() => setQrFullscreen(true)}
-                className="group w-full p-3 short:p-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700/50 flex items-center gap-4 text-left transition-all duration-200 hover:border-brand-400 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 dark:focus:ring-offset-gray-800"
+                className="group w-full p-3 short:p-2 rounded-xl border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700/50 flex items-center gap-4 text-left transition-all duration-200 hover:border-brand-400 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 dark:focus:ring-offset-gray-800 disabled:opacity-60 disabled:cursor-not-allowed"
                 aria-label="Zvětšit QR kód na celou obrazovku"
               >
                 <div className="shrink-0 bg-white p-2 rounded-lg w-[clamp(88px,calc(100dvh_-_664px),168px)] tall:w-[clamp(104px,calc(100dvh_-_764px),168px)]">
@@ -871,7 +1044,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               </div>
             )}
 
-            {paymentMethod === 'card' && sumUpAvailable && redirectToSumUp && isTestSale && (
+            {paymentMethod === 'card' && sumUpAvailable && effectiveRedirectToSumUp && isTestSale && (
               <div className="px-3 py-2 bg-orange-50 dark:bg-orange-900/20 border border-orange-200 dark:border-orange-700 rounded-lg">
                 <div className="flex items-center text-xs text-orange-700 dark:text-orange-300">
                   <CreditCard className="h-4 w-4 mr-2 shrink-0" />
@@ -880,33 +1053,38 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               </div>
             )}
 
-            {/* SumUp vypnuté - pouze při platbě kartou */}
-            {paymentMethod === 'card' && sumUpAvailable && !redirectToSumUp && (
+            {/* SumUp vypnuté nebo ruční potvrzení terminálu - pouze při platbě kartou */}
+            {terminalStart && paymentMethod === "card" && <p>Platbu ověříme po návratu ze SumUp. Neúčtujte ji podruhé.</p>}
+            {!terminalStart && paymentMethod === 'card' && (manualCardOnly || (sumUpAvailable && !effectiveRedirectToSumUp)) && (
               <div className="space-y-2">
                 <p className="text-xs text-green-700 dark:text-green-300">
-                  Platba kartou se zaznamená pouze do dokladu. SumUp aplikace se neotevře.
+                  {manualCardNotice ?? 'Platba kartou se zaznamená pouze do dokladu. SumUp aplikace se neotevře.'}
                 </p>
                 <div className="flex gap-2">
                   <input
                     type="text"
                     value={manualSumUpCode}
                     onChange={(e) => setManualSumUpCode(e.target.value)}
+                    disabled={inputsLocked}
                     placeholder="Kód transakce (nepovinné)"
-                    className="flex-1 min-w-0 px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-transparent bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+                    className="flex-1 min-w-0 px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-transparent bg-white dark:bg-gray-700 text-gray-900 dark:text-white disabled:opacity-60"
                   />
-                  <button
-                    type="button"
-                    onClick={openSumUpManualRedirect}
-                    className="shrink-0 px-3 py-2 rounded-lg text-sm font-medium border border-blue-300 text-blue-700 bg-white hover:bg-blue-50 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 dark:bg-gray-800 dark:border-blue-700 dark:text-blue-300 dark:hover:bg-blue-900/20 transition-all duration-200"
-                  >
-                    Otevřít SumUp
-                  </button>
+                  {sumUpAvailable && (
+                    <button
+                      type="button"
+                      onClick={openSumUpManualRedirect}
+                      disabled={inputsLocked}
+                      className="shrink-0 px-3 py-2 rounded-lg text-sm font-medium border border-blue-300 text-blue-700 bg-white hover:bg-blue-50 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 dark:bg-gray-800 dark:border-blue-700 dark:text-blue-300 dark:hover:bg-blue-900/20 transition-all duration-200 disabled:opacity-50"
+                    >
+                      Otevřít SumUp
+                    </button>
+                  )}
                 </div>
               </div>
             )}
 
-            {/* SumUp nedostupná - pouze při platbě kartou */}
-            {paymentMethod === 'card' && !sumUpAvailable && (
+            {/* SumUp nedostupná - pouze při platbě kartou (v běžném režimu) */}
+            {paymentMethod === 'card' && !manualCardOnly && !sumUpAvailable && (
               <div className="px-3 py-2 bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-700 rounded-lg">
                 <div className="flex items-center text-xs text-yellow-700 dark:text-yellow-300">
                   <CreditCard className="h-4 w-4 mr-2 shrink-0" />
@@ -916,16 +1094,19 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 </div>
               </div>
             )}
+
+            {statusBanner}
           </div>
 
           {/* Action Buttons – vždy viditelné dole */}
           <div className="shrink-0 flex gap-3 px-5 py-3.5 short:py-3 sm:px-6 tall:py-4 border-t border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800">
             <motion.button
-              whileHover={{ scale: 1.02 }}
-              whileTap={{ scale: 0.98 }}
+              whileHover={closeBlocked ? undefined : { scale: 1.02 }}
+              whileTap={closeBlocked ? undefined : { scale: 0.98 }}
               type="button"
-              onClick={onClose}
-              className="w-1/3 px-4 py-3 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded-lg font-medium hover:bg-gray-50 dark:hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-gray-500 focus:ring-offset-2 transition-all duration-200"
+              onClick={handleRequestClose}
+              disabled={closeBlocked}
+              className="w-1/3 px-4 py-3 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded-lg font-medium hover:bg-gray-50 dark:hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-gray-500 focus:ring-offset-2 disabled:opacity-40 disabled:cursor-not-allowed transition-all duration-200"
             >
               Zrušit
             </motion.button>
@@ -941,6 +1122,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white mr-2"></div>
                   Zpracování...
                 </div>
+              ) : submitLabel ? (
+                submitLabel
               ) : (
                 isRefund ?
                   (displayCurrency === 'EUR'
@@ -955,6 +1138,90 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
             </motion.button>
           </div>
         </motion.div>
+
+        <AnimatePresence>
+          {exemptDialogOpen && disableTestSales && (
+            <motion.div
+              key="eet-exempt-dialog"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 bg-black/50 z-[70] flex items-center justify-center p-4"
+              onClick={(e) => {
+                e.stopPropagation();
+                setExemptDialogOpen(false);
+              }}
+            >
+              <motion.div
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="restaurant-eet-exempt-title"
+                initial={{ opacity: 0, scale: 0.95, y: 12 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.95, y: 12 }}
+                className="w-full max-w-md bg-white dark:bg-gray-800 rounded-2xl shadow-xl p-6"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <h3 id="restaurant-eet-exempt-title" className="text-lg font-bold text-gray-900 dark:text-white mb-1">
+                  Platba nepodléhá evidenci
+                </h3>
+                <p className="text-sm text-gray-600 dark:text-gray-400 mb-4">
+                  Kontaktní platby se evidují vždy. Vyberte zákonný důvod výjimky (testovací doklady nejsou v restauraci povoleny).
+                </p>
+                <div className="space-y-2">
+                  <label htmlFor="restaurant-eet-reason" className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+                    Důvod
+                  </label>
+                  <select
+                    id="restaurant-eet-reason"
+                    value={exemptReason}
+                    onChange={(e) => setExemptReason(e.target.value)}
+                    className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-sm text-gray-900 dark:text-white"
+                  >
+                    {NON_EVIDENCE_REASONS.map((r) => (
+                      <option key={r} value={r}>
+                        {r}
+                      </option>
+                    ))}
+                    <option value="__custom">Jiný důvod…</option>
+                  </select>
+                  {exemptReason === '__custom' && (
+                    <input
+                      value={exemptCustom}
+                      onChange={(e) => setExemptCustom(e.target.value)}
+                      maxLength={200}
+                      placeholder="Napište důvod"
+                      aria-label="Vlastní důvod"
+                      className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-sm text-gray-900 dark:text-white"
+                    />
+                  )}
+                </div>
+                <div className="flex gap-2 mt-6">
+                  <button
+                    type="button"
+                    onClick={() => setExemptDialogOpen(false)}
+                    className="flex-1 px-4 py-2.5 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded-lg font-medium hover:bg-gray-50 dark:hover:bg-gray-700"
+                  >
+                    Evidovat
+                  </button>
+                  <button
+                    type="button"
+                    disabled={exemptReason === '__custom' && exemptCustom.trim().length < 3}
+                    onClick={() => {
+                      const finalReason = exemptReason === '__custom' ? exemptCustom.trim() : exemptReason;
+                      if (finalReason.length < 3) return;
+                      setEetChoice({ mode: 'exempt', reason: finalReason });
+                      setExemptDialogOpen(false);
+                    }}
+                    className="flex-1 px-4 py-2.5 rounded-lg font-medium text-white bg-orange-600 hover:bg-orange-700 disabled:opacity-50"
+                  >
+                    Neevidovat
+                  </button>
+                </div>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         <AnimatePresence>
           {qrFullscreen && paymentMethod === 'qr' && hasIban && !isRefund && (

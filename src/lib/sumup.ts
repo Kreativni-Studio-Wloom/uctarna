@@ -3,6 +3,7 @@ import { authHeaders } from './authHeaders';
 import { wrapReturnUrl } from './browserReturn';
 
 export interface SumUpPaymentParams {
+  tableReturn?: boolean;
   amount: number;
   currency: string;
   title?: string;
@@ -71,6 +72,12 @@ export class SumUpService {
     
     // Pro maximální kompatibilitu necháváme callback URL bez vlastních query parametrů.
     // Stav platby a kontext objednávky držíme v localStorage (uctarna_payment_data).
+    if (params.tableReturn && params.storeId && params.foreignTxId) {
+      const back = new URL('/store/' + encodeURIComponent(params.storeId),currentOrigin);
+      back.searchParams.set('terminal',params.foreignTxId);
+      for(const field of ['callbacksuccess','callbackfail'])url.searchParams.set(field,wrapReturnUrl(back.toString()));
+      return url.toString();
+    }
     const successUrl = new URL(`${currentOrigin}/payment/success`);
     const failUrl = new URL(`${currentOrigin}/payment/fail`);
     

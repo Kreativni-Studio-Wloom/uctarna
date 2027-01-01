@@ -1,3 +1,4 @@
+import { cleanGuestData } from '@/lib/restaurant/guestRetention';
 import { sync, closeBilling } from '@/lib/server/stripe';
 import { Timestamp } from 'firebase-admin/firestore';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
@@ -111,6 +112,12 @@ export async function GET(request: Request) {
     }
     stats.expiredAuthDeleted = expiredAuth;
 
+    try {
+      await cleanGuestData(adminDb, now, cutoff);
+    } catch (error) {
+      stats.errors++;
+      console.error('Úklid údajů QR se nezdařil', error instanceof Error ? error.name : 'unknown');
+    }
     return reply(stats);
   } catch (e) {
     return errorReply(e, 'account/retention');

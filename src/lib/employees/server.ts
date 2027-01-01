@@ -10,14 +10,18 @@ import { requirePlan } from '@/lib/server/plan';
 import {
   ALL_PERMISSIONS_TRUE,
   ROLE_LABELS,
+  detectPreset,
   enabledPermissionLabels,
   hasAnyPermission,
   normalizePermissions,
+  normalizeStoreType,
   resolvePresetAndPermissions,
+  sanitizePermissionsForStoreType,
   type EmployeePreset,
   type StorePermissionKey,
   type StorePermissions,
   type StoreRole,
+  type StoreType,
 } from './permissions';
 import type {
   EmployeeMembership,
@@ -152,8 +156,8 @@ export async function resolveStoreAccess(
     throw new HttpError(403, 'store_access_revoked', 'Váš přístup k této prodejně byl odebrán.');
   }
 
-  const permissions = normalizePermissions(member.permissions);
-  if (storeData.type === 'prodejna') permissions.dispatchManage = false;
+  const storeType = normalizeStoreType(storeData.type);
+  const permissions = sanitizePermissionsForStoreType(normalizePermissions(member.permissions), storeType);
   const preset = (typeof member.preset === 'string' ? member.preset : 'custom') as EmployeePreset;
 
   if (options.requireAll?.length) {
@@ -200,7 +204,14 @@ export function assertAnyStorePermission(
   }
 }
 
-function serializeMember(uid: string, ownerUid: string, storeId: string, d: Record<string, unknown>): StoreMemberRecord {
+function serializeMember(
+  uid: string,
+  ownerUid: string,
+  storeId: string,
+  d: Record<string, unknown>,
+  storeType?: StoreType
+): StoreMemberRecord {
+  const permissions = sanitizePermissionsForStoreType(normalizePermissions(d.permissions), storeType);
   return {
     uid,
     ownerUid,
@@ -209,7 +220,7 @@ function serializeMember(uid: string, ownerUid: string, storeId: string, d: Reco
     displayName: typeof d.displayName === 'string' && d.displayName.trim() ? d.displayName : null,
     note: typeof d.note === 'string' && d.note.trim() ? d.note : null,
     preset: (typeof d.preset === 'string' ? d.preset : 'custom') as EmployeePreset,
-    permissions: normalizePermissions(d.permissions),
+    permissions,
     status: d.status === 'active' ? 'active' : 'revoked',
     invitedBy: typeof d.invitedBy === 'string' ? d.invitedBy : ownerUid,
     inviteId: typeof d.inviteId === 'string' ? d.inviteId : null,
@@ -228,16 +239,17 @@ function effectiveInviteStatus(d: Record<string, unknown>, nowMs: number): Store
 }
 
 function serializeInvite(d: Record<string, unknown>, nowMs: number): StoreInviteRecord {
+  const storeType = normalizeStoreType(d.storeType);
   return {
     inviteId: typeof d.inviteId === 'string' ? d.inviteId : '',
     ownerUid: typeof d.ownerUid === 'string' ? d.ownerUid : '',
     storeId: typeof d.storeId === 'string' ? d.storeId : '',
     storeName: typeof d.storeName === 'string' ? d.storeName : 'Prodejna',
-    storeType: d.storeType === 'bistro' ? 'bistro' : 'prodejna',
+    storeType,
     email: typeof d.email === 'string' ? d.email : '',
     note: typeof d.note === 'string' && d.note.trim() ? d.note : null,
     preset: (typeof d.preset === 'string' ? d.preset : 'custom') as EmployeePreset,
-    permissions: normalizePermissions(d.permissions),
+    permissions: sanitizePermissionsForStoreType(normalizePermissions(d.permissions), storeType),
     status: effectiveInviteStatus(d, nowMs),
     createdAt: iso(d.createdAt),
     expiresAt: iso(d.expiresAt),
@@ -258,7 +270,8 @@ export async function listStoreStaff(
 }> {
   const db = deps.db ?? adminDb;
   const nowMs = (deps.now ?? new Date()).getTime();
-  await resolveStoreAccess(ownerUid, storeId, ownerUid, { ownerOnly: true, db });
+  const access = await resolveStoreAccess(ownerUid, storeId, ownerUid, { ownerOnly: true, db });
+  const storeType = normalizeStoreType(access.store.type);
 
   const [membersSnap, invitesSnap] = await Promise.all([
     db.collection(employeePaths.membersCol(ownerUid, storeId)).get(),
@@ -268,7 +281,7 @@ export async function listStoreStaff(
   const members: StoreMemberRecord[] = [];
   const revokedMembers: StoreMemberRecord[] = [];
   for (const docSnap of membersSnap.docs) {
-    const rec = serializeMember(docSnap.id, ownerUid, storeId, docSnap.data() as Record<string, unknown>);
+    const rec = serializeMember(docSnap.id, ownerUid, storeId, docSnap.data() as Record<string, unknown>, storeType);
     if (rec.status === 'active') members.push(rec);
     else revokedMembers.push(rec);
   }
@@ -287,6 +300,7 @@ export async function listStoreStaff(
 
 export function buildInviteEmailContent(params: {
   storeName: string;
+  storeType?: StoreType;
   ownerLabel: string;
   preset: EmployeePreset;
   permissions: StorePermissions;
@@ -295,7 +309,7 @@ export function buildInviteEmailContent(params: {
   note?: string | null;
 }): { subject: string; html: string; text: string } {
   const roleLabel = ROLE_LABELS[params.preset];
-  const permLabels = enabledPermissionLabels(params.permissions);
+  const permLabels = enabledPermissionLabels(params.permissions, { storeType: params.storeType });
   const expText = new Intl.DateTimeFormat('cs-CZ', {
     day: 'numeric',
     month: 'numeric',
@@ -389,12 +403,13 @@ export async function createStoreInvite(
     throw new HttpError(400, 'cannot_invite_self', 'Nemůžete pozvat vlastní e-mail.');
   }
 
+  const storeType = normalizeStoreType(access.store.type);
   const { preset, permissions } = resolvePresetAndPermissions({
     preset: params.preset,
     permissions: params.permissions,
+    storeType,
   });
-  if (access.store.type === 'prodejna') permissions.dispatchManage = false;
-  if (!hasAnyPermission(permissions)) {
+  if (!hasAnyPermission(permissions, { storeType })) {
     throw new HttpError(400, 'empty_permissions', 'Vyberte alespoň jedno oprávnění.');
   }
 
@@ -419,7 +434,6 @@ export async function createStoreInvite(
   const { rawToken, tokenHash, inviteId } = generateInviteToken();
   const expiresAt = new Date(now.getTime() + INVITE_TTL_MS);
   const storeName = typeof access.store.name === 'string' && access.store.name.trim() ? access.store.name : 'Prodejna';
-  const storeType = access.store.type === 'bistro' ? 'bistro' : 'prodejna';
   const ownerEmail = ownerUser.email ?? '';
   const ownerName = ownerUser.displayName?.trim() || null;
   const ownerLabel = ownerName || ownerEmail || 'Majitel prodejny';
@@ -464,6 +478,7 @@ export async function createStoreInvite(
       to: email,
       ...buildInviteEmailContent({
         storeName,
+        storeType,
         ownerLabel,
         preset,
         permissions,
@@ -579,15 +594,16 @@ export async function previewStoreInvite(
     (typeof d.ownerEmail === 'string' && d.ownerEmail.trim()) ||
     'Majitel prodejny';
 
+  const storeType = normalizeStoreType(d.storeType);
   return {
     inviteId: typeof d.inviteId === 'string' ? d.inviteId : '',
     storeName: typeof d.storeName === 'string' ? d.storeName : 'Prodejna',
-    storeType: d.storeType === 'bistro' ? 'bistro' : 'prodejna',
+    storeType,
     ownerLabel,
     email: typeof d.email === 'string' ? d.email : '',
     note: typeof d.note === 'string' && d.note.trim() ? d.note : null,
     preset: (typeof d.preset === 'string' ? d.preset : 'custom') as EmployeePreset,
-    permissions: normalizePermissions(d.permissions),
+    permissions: sanitizePermissionsForStoreType(normalizePermissions(d.permissions), storeType),
     status,
     expiresAt: iso(d.expiresAt),
   };
@@ -681,10 +697,12 @@ export async function acceptStoreInvite(
       typeof storeData.name === 'string' && storeData.name.trim()
         ? storeData.name
         : String(d.storeName ?? 'Prodejna');
-    const storeType = storeData.type === 'bistro' ? 'bistro' : 'prodejna';
-    const permissions = normalizePermissions(d.permissions);
-    if (storeData.type === 'prodejna') permissions.dispatchManage = false;
-    const preset = (typeof d.preset === 'string' ? d.preset : 'custom') as EmployeePreset;
+    const storeType = normalizeStoreType(storeData.type);
+    const permissions = sanitizePermissionsForStoreType(normalizePermissions(d.permissions), storeType);
+    if (!hasAnyPermission(permissions, { storeType })) {
+      throw new HttpError(409, 'empty_permissions', 'Pozvánka neobsahuje žádná platná oprávnění pro tento typ provozovny.');
+    }
+    const preset = detectPreset(permissions, { storeType });
     const note = typeof d.note === 'string' && d.note.trim() ? d.note : null;
     const nowTs = Timestamp.fromDate(now);
 
@@ -761,16 +779,19 @@ export async function updateStoreMember(
       throw new HttpError(409, 'member_revoked', 'Přístup tohoto zaměstnance byl odebrán. Pozvěte ho znovu.');
     }
 
+    const storeType = normalizeStoreType(access.store.type);
     const { preset, permissions } =
       params.permissions !== undefined || params.preset !== undefined
-        ? resolvePresetAndPermissions({ preset: params.preset, permissions: params.permissions })
-        : {
-            preset: (typeof current.preset === 'string' ? current.preset : 'custom') as EmployeePreset,
-            permissions: normalizePermissions(current.permissions),
-          };
+        ? resolvePresetAndPermissions({ preset: params.preset, permissions: params.permissions, storeType })
+        : (() => {
+            const sanitized = sanitizePermissionsForStoreType(normalizePermissions(current.permissions), storeType);
+            return {
+              preset: detectPreset(sanitized, { storeType }),
+              permissions: sanitized,
+            };
+          })();
 
-    if (access.store.type === 'prodejna') permissions.dispatchManage = false;
-    if (!hasAnyPermission(permissions)) {
+    if (!hasAnyPermission(permissions, { storeType })) {
       throw new HttpError(400, 'empty_permissions', 'Vyberte alespoň jedno oprávnění.');
     }
 
@@ -786,9 +807,9 @@ export async function updateStoreMember(
       updatedAt: nowTs,
     };
     tx.update(memberRef, { preset, permissions, note, updatedAt: nowTs });
-    tx.set(membershipRef, { preset, permissions, updatedAt: nowTs }, { merge: true });
+    tx.set(membershipRef, { preset, permissions, storeType, updatedAt: nowTs }, { merge: true });
 
-    return serializeMember(params.memberUid, params.ownerUid, params.storeId, updated);
+    return serializeMember(params.memberUid, params.ownerUid, params.storeId, updated, storeType);
   });
 }
 
@@ -867,16 +888,17 @@ export async function listEmployeeMemberships(
   for (const docSnap of snap.docs) {
     const d = docSnap.data() as Record<string, unknown>;
     if (d.status !== 'active') continue;
+    const storeType = normalizeStoreType(d.storeType);
     list.push({
       id: docSnap.id,
       ownerUid: String(d.ownerUid ?? ''),
       storeId: String(d.storeId ?? ''),
       storeName: String(d.storeName ?? 'Prodejna'),
-      storeType: d.storeType === 'bistro' ? 'bistro' : 'prodejna',
+      storeType,
       ownerEmail: String(d.ownerEmail ?? ''),
       ownerName: typeof d.ownerName === 'string' ? d.ownerName : null,
       preset: (typeof d.preset === 'string' ? d.preset : 'custom') as EmployeePreset,
-      permissions: normalizePermissions(d.permissions),
+      permissions: sanitizePermissionsForStoreType(normalizePermissions(d.permissions), storeType),
       status: 'active',
       acceptedAt: iso(d.acceptedAt),
       updatedAt: iso(d.updatedAt),

@@ -30,7 +30,7 @@ interface QuickSaleKeypadProps {
   /** Aktivní stav klávesnice pro odchyt fyzické klávesnice (vypne se, když je otevřený modál). */
   keyboardEnabled: boolean;
   onAdd: (payload: { amount: number; label: string; vatRate?: VatRate }) => void;
-  onAddAndCheckout: (payload: { amount: number; label: string; vatRate?: VatRate }) => void;
+  onAddAndCheckout?: (payload: { amount: number; label: string; vatRate?: VatRate }) => void;
 }
 
 const VAT_SHORT_LABELS: Record<VatRate, string> = {
@@ -97,7 +97,7 @@ export const QuickSaleKeypad: React.FC<QuickSaleKeypadProps> = ({
 
   const handleAddAndCheckout = () => {
     if (parsedAmount === null) return;
-    onAddAndCheckout({
+    onAddAndCheckout?.({
       amount: parsedAmount,
       label: label.trim(),
       vatRate: vatPayer ? selectedVatRate : undefined,
@@ -384,7 +384,7 @@ export const QuickSaleKeypad: React.FC<QuickSaleKeypadProps> = ({
         </button>
       </div>
 
-      {/* Přímé zaplacení jedním klepnutím */}
+      {onAddAndCheckout && (
       <motion.button
         whileHover={canSubmit ? { scale: 1.01 } : undefined}
         whileTap={canSubmit ? { scale: 0.99 } : undefined}
@@ -414,6 +414,7 @@ export const QuickSaleKeypad: React.FC<QuickSaleKeypadProps> = ({
                 : 'Přidat a zaplatit'}
         </span>
       </motion.button>
+      )}
     </div>
   );
 };

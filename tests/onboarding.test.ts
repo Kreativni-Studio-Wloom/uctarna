@@ -9,6 +9,7 @@ describe('průvodce', () => {
   it('výdej vysvětluje jen bistru', () => {
     expect(tourSteps('prodejna').some((s) => s.id === 'vydej')).toBe(false);
     expect(tourSteps('bistro').some((s) => s.id === 'vydej')).toBe(true);
+    expect(tourSteps('restaurant').some((s) => s.id === 'vydej')).toBe(false);
   });
 
   it('kroky mají jedinečná ID a začínají i končí bez zvýraznění', () => {

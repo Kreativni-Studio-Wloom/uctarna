@@ -91,7 +91,7 @@ export async function POST(request: Request) {
         const c = need(); const p = await program(b.slug);
         if (!c.cards[p.id]) throw new HttpError(404, 'no_card', 'U tohoto obchodu ještě kartu nemáte.');
         const h = await cardHistory(p.id, c.cards[p.id], 30, b.before);
-        return json({ items: h.map(customerTx), next: h.length === 30 ? h[29].at : null });
+        return json({ items: h.map(x => customerTx(x, p)), next: h.length === 30 ? h[29].at : null });
       }
       case 'qr': {
         const c = need(); const p = await program(b.slug);

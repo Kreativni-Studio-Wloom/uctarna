@@ -4,7 +4,7 @@ import { FieldValue, type Transaction } from 'firebase-admin/firestore';
 import { z } from 'zod';
 import { HttpError, ID_RE, allocateReceiptNo, compact, paths, ts, type Db } from './db';
 import { isEetEnabled, resolveEetSettings } from './flags';
-import { registerSale, type RegisterOptions, type RegisterOutcome } from './register';
+import { buildTrzbaData, registerSale, type RegisterOptions, type RegisterOutcome } from './register';
 import { prepareCatalogSync } from '@/lib/employees/catalogSync';
 import { saleLoyaltySchema } from '@/lib/loyalty/config';
 import { loyaltyOutboxPath, outboxEntry } from '@/lib/loyalty/server/sale';
@@ -151,6 +151,13 @@ export interface FinalizeResult {
 }
 
 export interface FinalizeOptions {
+  restaurant?: {
+    bill: string;
+    prepare: (tx: Transaction, store: Store) => Promise<{
+      commit: () => void;
+      qr?: { paidAt: Date; eet?: Store['eet'] };
+    }>;
+  };
   actorUid?: string;
   now?: () => Date;
   /** false = neodesílat hned (jen testy); odeslání pak převezme fronta. */
@@ -167,32 +174,51 @@ export async function finalizeSale(db: Db, uid: string, input: FinalizeInput, op
     const storeSnap = await tx.get(storeRef);
     if (!storeSnap.exists) throw new HttpError(404, 'store_not_found', 'Prodejna nenalezena');
     const store = storeSnap.data() as Pick<Store, 'eet'>;
-    if (!isEetEnabled(store)) throw new HttpError(409, 'eet_disabled', 'EET není u prodejny zapnuté');
+    if (!opts.restaurant && !isEetEnabled(store)) throw new HttpError(409, 'eet_disabled', 'EET není u prodejny zapnuté');
 
     const existing = await tx.get(saleRef);
     if (existing.exists) {
+      if (opts.restaurant && existing.get('restaurantBill') !== opts.restaurant.bill)
+        throw new HttpError(409, 'collision', 'Doklad již existuje.');
       const d = existing.data() as { receiptNo?: string; eet?: SaleEet };
       return { duplicate: true, receiptNo: d.receiptNo, eet: d.eet };
     }
 
+    const restaurant = await opts.restaurant?.prepare(tx, store as Store);
+    const qr = restaurant?.qr;
+    const fiscalStore = qr ? { eet: qr.eet } : store;
     const catalog = await prepareCatalogSync(tx, db, uid, storeId, input.sale.items,
       !!opts.actorUid && opts.actorUid !== uid);
-    const prepared = await prepareNewSaleEet(tx, db, uid, storeId, store, {
+    const prepared = isEetEnabled(fiscalStore) ? await prepareNewSaleEet(tx, db, uid, storeId, fiscalStore, {
       isTest: input.isTest === true,
       notRequiredReason: !input.isTest && input.eetSend === false ? input.nonEvidenceReason : undefined,
       now,
-    });
+    }) : { fields: { receiptNo: undefined, eet: undefined }, commit: () => {} };
+    // Keep receipt numbering on the current counter. A delayed Stripe event can
+    // belong to the previous year, so use its timestamp only for the sale itself.
+    if (qr && prepared.fields.eet && prepared.fields.eet.status === 'pending') {
+      const { eet, receiptNo } = prepared.fields;
+      eet.saleAt = qr.paidAt.toISOString();
+      const { finalAmount, totalAmount, paymentMethod, currency, tipAmount } = input.sale;
+      eet.data = buildTrzbaData(
+        { finalAmount, totalAmount, paymentMethod, currency, tipAmount: tipAmount ?? 0, eet },
+        resolveEetSettings(qr.eet), receiptNo, qr.paidAt,
+      );
+    }
     const doc = compact({
       ...input.sale,
+      ...(qr ? { restaurantQr: true } : {}),
+      ...(opts.restaurant ? { restaurantBill: opts.restaurant.bill } : {}),
       items: catalog.items,
       documentId,
-      createdAt: ts(now),
+      createdAt: ts(qr?.paidAt ?? now),
       storeId,
       userId: uid,
       createdByUid: opts.actorUid ?? uid,
       ...(input.isTest ? { isTest: true } : {}),
       ...prepared.fields,
     });
+    restaurant?.commit();
     prepared.commit();
     catalog.apply();
     tx.set(saleRef, doc);

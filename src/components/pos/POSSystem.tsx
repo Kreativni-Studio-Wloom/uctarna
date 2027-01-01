@@ -102,12 +102,28 @@ function friendlyPrintError(message: string): string {
   return 'Tiskárna je vypnutá, mimo dosah nebo odpojená. Zapněte ji a zkuste to znovu.';
 }
 
+export interface CounterSale {
+  cart: CartItem[];
+  replaceCart: (items: CartItem[]) => void;
+  clear: () => void;
+  discount: PendingPurchase['discount'];
+  setDiscount: (discount: NonNullable<PendingPurchase['discount']> | null) => void;
+  finalAmount: number;
+  discountAmount: number;
+  loyalty: ReturnType<typeof usePosLoyalty>;
+  checkout: () => void;
+  postpone: () => void;
+  modalOpen: boolean;
+  closeScanner?: () => void;
+}
+
 interface POSSystemProps {
+  restaurantCounter?: (sale: CounterSale) => React.ReactNode;
   storeId: string;
   storeName: string;
 }
 
-export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
+export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName, restaurantCounter }) => {
   const PENDING_PURCHASES_LIMIT = 20;
   const { user } = useAuth();
   const storeOwnerUid = useStoreOwnerUid() ?? '';
@@ -1199,7 +1215,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
         showScanToast(m.ok, m.detail ? `${m.title} · ${m.detail}` : m.title);
       });
     }
-  }, !returnDialog && !showScanner && !showCheckout && posInputMode === 'products');
+  }, !restaurantCounter && !returnDialog && !showScanner && !showCheckout && posInputMode === 'products');
 
   const openScanner = () => {
     unlockScanAudio();
@@ -1356,7 +1372,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
   return (
     <div className="pos-system w-full">
       {/* Header */}
-      <div className="flex items-center justify-between gap-2 mb-2 md:mb-3">
+      {!restaurantCounter && <div className="flex items-center justify-between gap-2 mb-2 md:mb-3">
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           <h2 className="text-xl md:text-2xl font-bold text-gray-900 dark:text-white shrink-0">
             Prodej
@@ -1412,7 +1428,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
             <span className="hidden md:inline">Menu</span>
         </button>
         </div>
-      </div>
+      </div>}
 
       {eetEnabled && <EetCertificateBanner className="mb-4" store={storeDoc} now={minuteNow} />}
 
@@ -1483,9 +1499,9 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 md:gap-4 lg:gap-6">
+      <div className={restaurantCounter ? undefined : 'grid grid-cols-1 lg:grid-cols-3 gap-3 md:gap-4 lg:gap-6'}>
         {/* Right Column - Cart (na mobilu nahoře, na desktopu vpravo) */}
-        <div
+        {!restaurantCounter && <div
           ref={cartColumnRef}
           className="lg:order-2 space-y-3 md:space-y-4 [overflow-anchor:none]"
         >
@@ -1721,11 +1737,26 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
               {finalAmount < 0 ? `Vrátit zákazníkovi ${formatPosCzk(Math.abs(finalAmount))}` : `Zaplatit ${formatPosCzk(finalAmount)}`}
             </span>
           </motion.button>
-        </div>
+        </div>}
 
         {/* Left Column - Products / Quick Sale Keypad (na mobilu dole, na desktopu vlevo) */}
-        <div className="lg:col-span-2 lg:order-1 space-y-3 md:space-y-4 lg:space-y-6">
-          {posInputMode === 'keypad' ? (
+        <div className={restaurantCounter ? 'space-y-4' : 'lg:col-span-2 lg:order-1 space-y-3 md:space-y-4 lg:space-y-6'}>
+          {restaurantCounter ? restaurantCounter({
+            cart, discount, setDiscount, discountAmount, finalAmount, loyalty,
+            modalOpen: showCheckout || showScanner || !!loyalty.sheet,
+            closeScanner: showScanner ? () => setShowScanner(false) : undefined,
+            replaceCart: (items) => {
+              bumpCartRevision();
+              setCart(items);
+            },
+            clear: () => {
+              void clearCartState();
+              setDiscount(null);
+              clearLoyalty();
+            },
+            checkout: () => setShowCheckout(true),
+            postpone: savePendingPurchase,
+          }) : posInputMode === 'keypad' ? (
             <QuickSaleKeypad
               store={storeDoc}
               isReturnMode={isReturnMode}
@@ -2103,7 +2134,7 @@ export const POSSystem: React.FC<POSSystemProps> = ({ storeId, storeName }) => {
         close={() => setReturnDialog(false)}
         manual={() => { setReturnDialog(false); activateReturnMode(); }} />}
       <AnimatePresence>
-        {showScanner && (
+        {!restaurantCounter && showScanner && (
           <BarcodeScanner
             mode="cart"
             title={isReturnMode ? 'Skenování – vratka' : 'Skenování do košíku'}

@@ -39,6 +39,7 @@ import { normalizeDic, RE_DIC, VAT_RATES, VAT_RATE_LABELS, storeDefaultVatRate, 
 import type { Store } from '@/types';
 
 interface SettingsViewProps {
+  restaurantSettings?: React.ReactNode;
   storeId: string;
   onOpenLoyalty?: () => void;
   /** Záložka vyžádaná zvenku (průvodce). Nový objekt = přepnout. */
@@ -46,11 +47,12 @@ interface SettingsViewProps {
   onReplayTour?: () => void;
 }
 
-export type SettingsTabId = 'prodejna' | 'platby' | 'tisk' | 'eet' | 'zamestnanci' | 'pokrocile';
+export type SettingsTabId = 'restaurace' | 'prodejna' | 'platby' | 'tisk' | 'eet' | 'zamestnanci' | 'pokrocile';
 type TabId = SettingsTabId;
 
 const TABS: { id: TabId; label: string; icon: React.ElementType; ownerOnly?: boolean }[] = [
   { id: 'prodejna', label: 'Prodejna', icon: StoreIcon },
+  { id: 'restaurace', label: 'Provoz restaurace', icon: SlidersHorizontal },
   { id: 'platby', label: 'Platby', icon: Wallet },
   { id: 'tisk', label: 'Tisk', icon: Printer },
   { id: 'eet', label: 'EET', icon: ShieldCheck },
@@ -165,13 +167,13 @@ function ToggleRow({
   );
 }
 
-export const SettingsView: React.FC<SettingsViewProps> = ({ storeId, onOpenLoyalty, requestedTab, onReplayTour }) => {
+export const SettingsView: React.FC<SettingsViewProps> = ({ storeId, onOpenLoyalty, requestedTab, onReplayTour, restaurantSettings }) => {
   const { user } = useAuth();
   const ownerUid = useStoreOwnerUid();
   const isOwner = useIsStoreOwner();
   const canRefund = useStorePermission('posRefund');
   const storeDoc = useStore();
-  const visibleTabs = useMemo(() => TABS.filter((t) => !t.ownerOnly || isOwner), [isOwner]);
+  const visibleTabs = useMemo(() => TABS.filter((t) => (t.id !== 'restaurace' || !!restaurantSettings) && (!t.ownerOnly || isOwner)), [isOwner, restaurantSettings]);
   const savedForm = useMemo(() => formFromStore(storeDoc), [storeDoc]);
   const [form, setForm] = useState<FormState>(savedForm);
   const [saving, setSaving] = useState(false);
@@ -180,7 +182,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ storeId, onOpenLoyal
   const [tab, setTab] = useState<TabId>(() => {
     if (typeof window === 'undefined') return 'prodejna';
     const t = new URLSearchParams(window.location.search).get('tab');
-    return isTabId(t) ? t : 'prodejna';
+    return isTabId(t) && (t !== 'restaurace' || restaurantSettings) ? t : 'prodejna';
   });
 
   const dirty = !sameForm(form, savedForm);
@@ -325,6 +327,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ storeId, onOpenLoyal
       </div>
 
       <div role="tabpanel" className="space-y-6">
+        {tab === 'restaurace' && restaurantSettings}
         {tab === 'prodejna' && (
           <>
             <Section icon={StoreIcon} title="Název prodejny" description="Zobrazuje se v přehledu prodejen a v hlavičce.">

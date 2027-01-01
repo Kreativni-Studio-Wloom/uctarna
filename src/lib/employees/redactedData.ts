@@ -267,7 +267,15 @@ export async function listRedactedProducts(
 ): Promise<SerializedRedactedProduct[]> {
   const db = opts.db ?? adminDb;
   const access = await resolveStoreAccess(actorUid, storeId, ownerUid, {
-    requireAny: ['posSell', 'catalogView', 'catalogManage', 'reportsView'],
+    requireAny: [
+      'posSell',
+      'catalogView',
+      'catalogManage',
+      'reportsView',
+      'restaurantServe',
+      'restaurantPay',
+      'restaurantSettings',
+    ],
     db,
   });
 
@@ -434,7 +442,7 @@ export async function queryRedactedSales(
       throw new HttpError(400, 'invalid_sale_id', 'Neplatné ID dokladu.');
     }
     const access = await resolveStoreAccess(actorUid, storeId, ownerUid, {
-      requireAny: ['receiptsView', 'reportsView', 'dispatchManage', 'posSell'],
+      requireAny: ['receiptsView', 'reportsView', 'dispatchManage', 'posSell', 'restaurantPay'],
       db,
     });
     const snap = await salesCol(db, access.ownerUid, storeId).doc(params.saleId).get();

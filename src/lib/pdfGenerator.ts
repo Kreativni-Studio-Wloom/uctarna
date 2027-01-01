@@ -7,6 +7,7 @@ import type { jsPDF } from 'jspdf';
 import { computeVatBreakdown, formatVatAmount, isVatSale, normalizeDic, sumVatBreakdowns, taxDocumentTitle, type VatBreakdown } from '@/lib/vat';
 
 type ReceiptStoreData = {
+  name?: string;
   companyName?: string;
   ico?: string;
   companyAddress?: string;
@@ -143,6 +144,19 @@ export const generateReceiptPdfBlob = async (
   store: ReceiptStoreData
 ): Promise<Blob> => {
   const { default: jsPDF } = await import('jspdf');
+  if (typeof document !== 'undefined') {
+    const { getPaperWidth } = await import('./receiptPrinter');
+    const { renderRoll } = await import('./receiptRoll');
+    const width = getPaperWidth();
+    const pages = await renderRoll(sale, store, width);
+    const height = (page: HTMLCanvasElement) => Math.max(width, page.height / 8 + 4);
+    const pdf = new jsPDF({ unit: 'mm', format: [width, height(pages[0])], compress: true });
+    pages.forEach((page, i) => {
+      if (i) pdf.addPage([width, height(page)]);
+      pdf.addImage(page, 'PNG', (width - page.width / 8) / 2, 2, page.width / 8, page.height / 8);
+    });
+    return pdf.output('blob');
+  }
   const layout = getLayout();
 
   const measurementDoc = new jsPDF({

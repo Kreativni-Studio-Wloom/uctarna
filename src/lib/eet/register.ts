@@ -231,6 +231,11 @@ export async function registerSale(
       return { kind: 'failed', eet: failed, receiptNo: sale.receiptNo, message };
     };
 
+    if (sale.restaurantQr && eet.data && (
+      eet.env !== settings.environment || eet.data.eic !== settings.eic ||
+      store?.eet?.certificate?.env !== eet.env || store.eet.certificate.subjectEic !== eet.data.eic
+    )) return fail('Zkontrolujte prostředí, DIČ a certifikát EET pro původní QR platbu. Poté odešlete doklad znovu.');
+
     let data = eet.data;
     let receiptNo = sale.receiptNo;
     let commitCounter: (() => void) | undefined;

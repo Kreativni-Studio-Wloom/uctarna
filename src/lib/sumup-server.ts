@@ -453,3 +453,17 @@ export async function fetchSumUpPaymentState(
   if (status === 'PENDING') return { state: 'pending', txCode };
   return { state: 'failed', txCode };
 }
+
+/** Only a matching transaction on the explicitly configured restaurant merchant can settle a table. */
+export async function verifyTableTerminal(lock:string, amount:number){
+ const auth=await getSumUpAccessToken()
+ const merchant=process.env.SUMUP_MERCHANT_CODE?.trim()
+ if(!merchant||!auth.token)return null
+ const {tx}=await fetchTransactionByQuery(auth.token,merchant,{foreign_transaction_id:lock})
+ if(!tx||tx.foreign_transaction_id!==lock||tx.currency!=='CZK'||typeof tx.transaction_code!=='string')return null
+ if(tx.merchant_code&&tx.merchant_code!==merchant)return null
+ if(tx.status==='FAILED'||tx.status==='CANCELLED')return {failed:true as const}
+ const received=parseSumUpNumeric(tx.amount)
+ if(!['SUCCESSFUL','PAID'].includes(String(tx.status))||received===null||Math.round(received*100)!==Math.round(amount*100))return null
+ return {failed:false as const,code:tx.transaction_code}
+}

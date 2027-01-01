@@ -2,21 +2,23 @@
 
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, Store as StoreIcon, UtensilsCrossed } from 'lucide-react';
+import { X, Store as StoreIcon, UtensilsCrossed, ChefHat } from 'lucide-react';
+import type { StoreType } from '@/types';
 
 export const STORE_TYPES = [
   { id: 'prodejna' as const, label: 'Prodejna', hint: 'Pokladna a doklady', icon: StoreIcon },
-  { id: 'bistro' as const, label: 'Bistro', hint: 'Navíc výdej objednávek a jméno zákazníka', icon: UtensilsCrossed },
+  { id: 'bistro' as const, label: 'Bistro', hint: 'Výdej objednávek a jméno zákazníka', icon: UtensilsCrossed },
+  { id: 'restaurant' as const, label: 'Restaurace', hint: 'Stoly, obsluha, kuchyně, bar a QR menu', icon: ChefHat },
 ];
 
 interface AddStoreModalProps {
   onClose: () => void;
-  onAdd: (storeName: string, type: 'prodejna' | 'bistro') => void;
+  onAdd: (storeName: string, type: StoreType) => void;
 }
 
 export const AddStoreModal: React.FC<AddStoreModalProps> = ({ onClose, onAdd }) => {
   const [storeName, setStoreName] = useState('');
-  const [type, setType] = useState<'prodejna' | 'bistro'>('prodejna');
+  const [type, setType] = useState<StoreType>('prodejna');
   const [loading, setLoading] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -45,7 +47,7 @@ export const AddStoreModal: React.FC<AddStoreModalProps> = ({ onClose, onAdd }) 
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.9, y: 20 }}
           transition={{ type: 'spring', damping: 25, stiffness: 300 }}
-          className="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl w-full max-w-md overflow-hidden"
+          className="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden"
           onClick={(e) => e.stopPropagation()}
         >
           <div className="flex items-center justify-between px-6 pt-5">
@@ -83,7 +85,7 @@ export const AddStoreModal: React.FC<AddStoreModalProps> = ({ onClose, onAdd }) 
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                   Typ
                 </label>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   {STORE_TYPES.map(({ id, label, hint, icon: Icon }) => (
                     <button
                       key={id}

@@ -13,12 +13,13 @@ vi.mock('@/lib/firebase-admin', () => ({
 }));
 import { prices, sync } from '@/lib/server/stripe';
 const sub = {
+  customer: 'cus_1',
   metadata: { uid: 'merchant' },
   status: 'trialing',
   livemode: false,
   trial_start: 1,
   trial_end: 100,
-  items: { data: [{ price: { id: prices.year }, current_period_end: 200 }] },
+  items: { data: [{ price: { id: prices.year, recurring: { interval: 'year' } }, current_period_end: 200 }] },
 };
 beforeEach(() => {
   vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_dummy');
@@ -33,6 +34,7 @@ it('ignores live subscriptions, wrong accounts and other prices', async () => {
   h.list.mockResolvedValue({
     data: [
       { ...sub, livemode: true },
+      { ...sub, customer: 'cus_other' },
       { ...sub, metadata: { uid: 'other' } },
       { ...sub, items: { data: [{ price: { id: 'price_other' } }] } },
     ],

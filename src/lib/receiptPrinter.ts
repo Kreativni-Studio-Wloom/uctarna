@@ -22,6 +22,8 @@ import {
 // ----------------------------------------------------------------------------
 
 export type ReceiptStoreData = {
+  name?: string;
+  eet?: import('@/types').StoreEetSettings;
   companyName?: string;
   ico?: string;
   companyAddress?: string;
@@ -621,7 +623,15 @@ export const printReceipt = (sale: Sale, store: ReceiptStoreData, options: Print
   enqueue(async () => {
     const paperWidth = getPaperWidth();
     const parts: Uint8Array[] = [];
-    if (options.receipt !== false) parts.push(buildReceiptEscPos(sale, store, paperWidth));
+    if (options.receipt !== false) {
+      try {
+        const { renderRoll, rasterReceipt } = await import('./receiptRoll');
+        parts.push(rasterReceipt(await renderRoll(sale, store, paperWidth)));
+      } catch (error) {
+        console.warn('Grafický tisk selhal, používám textový tisk.', error);
+        parts.push(buildReceiptEscPos(sale, store, paperWidth));
+      }
+    }
     if (options.staffTickets && isStaffTicketEnabled() && !sale.isRefund) {
       parts.push(buildStaffTicketEscPos(sale, paperWidth, getStaffTicketCopies()));
     }

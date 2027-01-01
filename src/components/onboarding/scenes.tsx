@@ -3,9 +3,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { animate, motion, useReducedMotion } from 'framer-motion';
 import {
-  Banknote, BarChart3, Check, CreditCard, Euro, FileText, Gift, Pin, QrCode, ScanBarcode, ShieldCheck,
+  Banknote, BarChart3, Check, ChefHat, CreditCard, Euro, FileText, Gift, Pin, QrCode, ScanBarcode, ShieldCheck,
   Smartphone, Store as StoreIcon, Trash2, UtensilsCrossed, X,
 } from 'lucide-react';
+import type { StoreType } from '@/types';
 import type { StepId } from './steps';
 import css from './onboarding.module.css';
 
@@ -86,15 +87,16 @@ const Ok = ({ on, size = 44, className = '', style }: { on: boolean; size?: numb
 );
 
 /** Cedule prodejny pod markýzou. Používá ji i založení první prodejny, kde se jméno píše živě. */
-export function ShopSign({ name, bistro }: { name: string; bistro?: boolean }) {
+export function ShopSign({ name, bistro, storeType }: { name: string; bistro?: boolean; storeType?: StoreType }) {
   const reduce = useReducedMotion();
-  const Icon = bistro ? UtensilsCrossed : StoreIcon;
+  const resolvedType: StoreType = storeType ?? (bistro ? 'bistro' : 'prodejna');
+  const Icon = resolvedType === 'restaurant' ? ChefHat : resolvedType === 'bistro' ? UtensilsCrossed : StoreIcon;
   return (
     <div className="mx-auto w-full max-w-[280px]" aria-hidden="true">
       <div className={css.awning}>{Array.from({ length: 9 }, (_, i) => <i key={i} />)}</div>
       <motion.div style={{ transformOrigin: '50% 0' }} animate={reduce ? undefined : { rotate: [-2.4, 2.4] }} transition={{ duration: 1.9, repeat: Infinity, repeatType: 'reverse', ease: 'easeInOut' }}>
         <div className="mx-auto flex h-6 w-32 justify-between"><i className="w-0.5 bg-white/70" /><i className="w-0.5 bg-white/70" /></div>
-        <motion.div key={bistro ? 'b' : 'p'} initial={reduce ? false : { scale: 0.92 }} animate={{ scale: 1 }} transition={spring} className="mx-auto flex w-fit min-w-[190px] max-w-full items-center justify-center gap-2.5 rounded-2xl bg-[#ffc83d] px-5 py-3.5 text-[#24103a] shadow-xl shadow-black/25">
+        <motion.div key={resolvedType} initial={reduce ? false : { scale: 0.92 }} animate={{ scale: 1 }} transition={spring} className="mx-auto flex w-fit min-w-[190px] max-w-full items-center justify-center gap-2.5 rounded-2xl bg-[#ffc83d] px-5 py-3.5 text-[#24103a] shadow-xl shadow-black/25">
           <Icon className="h-6 w-6 shrink-0" />
           <span className={`${css.title} truncate py-0.5 text-xl`}>{name}</span>
         </motion.div>
@@ -426,11 +428,11 @@ const SCENES: Record<Exclude<StepId, 'vitejte'>, [Tone, React.FC]> = {
 
 export const sceneTone = (id: StepId): Tone => (id === 'vitejte' ? 'plum' : SCENES[id][0]);
 
-export function Scene({ id, storeName, bistro }: { id: StepId; storeName: string; bistro: boolean }) {
+export function Scene({ id, storeName, bistro, storeType }: { id: StepId; storeName: string; bistro?: boolean; storeType?: StoreType }) {
   const View = id === 'vitejte' ? null : SCENES[id][1];
   return (
     <div className={css.stage} aria-hidden="true">
-      <div className={css.canvas}>{View ? <View /> : <div className="pt-1"><ShopSign name={storeName} bistro={bistro} /></div>}</div>
+      <div className={css.canvas}>{View ? <View /> : <div className="pt-1"><ShopSign name={storeName} bistro={bistro} storeType={storeType} /></div>}</div>
     </div>
   );
 }

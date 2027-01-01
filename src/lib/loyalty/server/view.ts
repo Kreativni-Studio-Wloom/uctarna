@@ -23,7 +23,8 @@ export function customerCard(p: ProgramDoc, card: CardDoc) {
 }
 export type CustomerCard = ReturnType<typeof customerCard>;
 
-export const customerTx = (t: TxDoc) => ({
+export const customerTx = (t: TxDoc, program: ProgramDoc) => ({
+  receipt: !!(program.published?.showReceipts && t.saleId === t.id && t.storeId && program.storeIds.includes(t.storeId) && (t.type === 'purchase' || t.type === 'refund')),
   id: t.id, at: t.at, type: t.type, store: t.storeName, amount: t.amount, earned: t.earned + t.welcomeAmount, spent: t.spent, delta: t.delta, balanceAfter: t.balanceAfter, unit: t.unit,
   discounts: t.discounts.map((d) => ({ name: d.name, amount: d.amount, kind: d.kind })), reversedAt: t.reversedAt,
   // Důvod ruční úpravy píše podnik pro sebe; zákazník vidí jen systémové popisky.

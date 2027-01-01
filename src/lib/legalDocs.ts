@@ -9,6 +9,8 @@ import path from 'node:path';
 
 export const LEGAL_DOC_SLUGS = [
   'podminky',
+  'restaurace-podminky',
+  'restaurace-host',
   'ochrana-osobnich-udaju',
   'zpracovatelska-smlouva',
   'subzpracovatele',

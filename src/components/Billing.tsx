@@ -52,6 +52,9 @@ async function call(action: string) {
 
 function billingErrorMessage(err: unknown): string {
   if (err instanceof BillingCallError) {
+    if (err.status === 409) {
+      return 'Objednávka už existuje. Pokud se předplatné nezobrazí, obnovte stránku nebo kontaktujte podporu. Novou objednávku nevytvářejte.';
+    }
     if (err.status === 403 && err.code === 'terms_required') {
       return 'Před spuštěním předplatného je potřeba odsouhlasit aktuální Podmínky užívání.';
     }
@@ -182,6 +185,14 @@ function Subscription({ children }: { children?: ReactNode }) {
       if (!res.url) throw new Error('missing_url');
       location.assign(res.url);
     } catch (err) {
+      if (err instanceof BillingCallError && err.status === 409) {
+        const latest = await call('status').catch(() => null);
+        if (latest?.state && !canChooseBillingPlan(latest.state)) {
+          setState(latest.state);
+          setBusy(false);
+          return;
+        }
+      }
       setError(billingErrorMessage(err));
       setBusy(false);
     }

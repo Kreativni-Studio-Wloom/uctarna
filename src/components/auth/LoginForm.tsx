@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { authMessage, loginKey, useSecondFactor } from './security';
 import {
@@ -9,6 +9,7 @@ import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
 } from 'firebase/auth';
+import { switchKeyError } from '@/lib/rememberedAccounts';
 import { auth } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
 import { requestReset } from '@/lib/accountMailClient';
@@ -26,19 +27,28 @@ function focusTitle(node: HTMLHeadingElement | null) {
 
 interface LoginFormProps {
   switchEmail?: string;
+  onCancel?: () => void;
   onSuccess: () => void;
 }
 
-export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess, switchEmail }) => {
+export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess, switchEmail, onCancel }) => {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { rememberAccountSession, forgetAccountSession } = useAuth();
+  const { user, rememberAccountSession, forgetAccountSession } = useAuth();
   const [isLogin, setIsLogin] = useState(switchEmail !== undefined || !searchParams.has('registrace'));
   const [email, setEmail] = useState(switchEmail ?? '');
   const [reset, setReset] = useState(false);
   const [fallbackSent, setFallbackSent] = useState(false);
   const [notice, setNotice] = useState('');
-  const mfa = useSecondFactor(email.trim());
+  const modal = useRef<HTMLDialogElement>(null);
+  const mfa = useSecondFactor(email.trim(), modal);
+  useEffect(() => {
+    const dialog = modal.current;
+    if (!dialog) return;
+    dialog.showModal();
+    dialog.querySelector<HTMLInputElement>(switchEmail ? '#account-password' : '[name=email]')?.focus();
+    return () => dialog.close();
+  }, [switchEmail]);
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -68,10 +78,19 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess, switchEmail }) 
   }
 
   async function passkey() {
+    if (loading) return;
     setLoading(true);
     setError('');
     try {
-      const { token } = await loginKey();
+      const { token, email: keyEmail } = await loginKey();
+      if (switching) {
+        if (modal.current?.open !== true) return;
+        const mismatch = switchKeyError(user?.email, email, keyEmail);
+        if (mismatch) {
+          setError(mismatch);
+          return;
+        }
+      }
       const result = await signInWithCustomToken(auth, token);
       finish(result.user.email!);
     } catch (e) {
@@ -87,6 +106,10 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess, switchEmail }) 
     setError('');
     setNotice('');
 
+    if (switching && !reset && email.trim().toLowerCase() === user?.email?.toLowerCase()) {
+      setError('Tento účet už používáte. Zadejte jiný e-mail.');
+      return;
+    }
     const normalizedIco = ico.replace(/\s/g, '');
     if (!isLogin) {
       if (!isValidIco(normalizedIco)) {
@@ -143,7 +166,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess, switchEmail }) 
   const title = reset
     ? 'Obnova hesla'
     : switching
-      ? 'Přihlásit jiný účet'
+      ? 'Přepnout účet'
       : isLogin
         ? 'Přihlášení'
         : 'Založte si účet';
@@ -162,7 +185,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess, switchEmail }) 
     );
   }
 
-  return (
+  const content = (
     <div className={switching ? 'uc-access uc-compact' : `uc-access uc-entry${isSignup ? ' uc-signup' : ''}`}>
       {!switching && (
         <div className="uc-intro">
@@ -233,6 +256,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess, switchEmail }) 
         <div className="uc-panel">
           {isSignup && <button type="button" disabled={loading} onClick={() => setShowRegistration(false)} className="uc-step-pill">← Přehled · Krok 1 z 3 · Registrace</button>}
           <h1 tabIndex={isSignup ? -1 : undefined} ref={isSignup ? focusTitle : undefined}>{title}</h1>
+          {switching && !reset && <p className="break-words">Nyní používáte <strong>{user?.email}</strong>. Účet se změní až po úspěšném ověření.</p>}
           {reset && <p>Na e-mail k vašemu účtu vám pošleme odkaz pro nastavení nového hesla.</p>}
           {isSignup && (
             <p>{billingPending ? 'Po ověření e-mailu můžete začít bez karty.' : 'Po ověření e-mailu vyberete měsíční nebo roční platbu a zadáte kartu. Dnes platíte 0 Kč.'}</p>
@@ -243,11 +267,14 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess, switchEmail }) 
               <input
                 type="email"
                 name="email"
+                disabled={loading}
+                readOnly={!!switchEmail}
                 autoComplete="username"
                 required
                 value={email}
                 onChange={(e) => {
                   setEmail(e.target.value);
+                  setError('');
                   setNotice('');
                 }}
                 placeholder="vas@email.cz"
@@ -268,6 +295,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess, switchEmail }) 
                     <input
                       id="account-password"
                       name="password"
+                      disabled={loading}
                       autoComplete={isLogin ? 'current-password' : 'new-password'}
                       type={showPassword ? 'text' : 'password'}
                       required
@@ -343,6 +371,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess, switchEmail }) 
                   <input
                     type="checkbox"
                     checked={rememberDevice}
+                    disabled={loading}
                     onChange={(e) => setRememberDevice(e.target.checked)}
                   />
                   <span>
@@ -391,7 +420,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess, switchEmail }) 
                 : reset
                   ? 'Poslat odkaz na e-mail'
                   : isLogin
-                    ? 'Přihlásit se'
+                    ? switching ? 'Přepnout účet' : 'Přihlásit se'
                     : 'Vytvořit účet'}
               <ArrowRight size={19} aria-hidden />
             </button>
@@ -402,6 +431,9 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess, switchEmail }) 
               </button>
             )}
           </form>
+          {switching && <div className="uc-alt">
+            <button type="button" className="uc-link" disabled={loading} onClick={onCancel}>Zpět k provozovnám</button>
+          </div>}
           {(reset || !switching) && (
             <div className="uc-alt">
               {!reset && (isLogin ? 'Nemáte účet? ' : 'Už máte účet? ')}
@@ -432,5 +464,17 @@ export const LoginForm: React.FC<LoginFormProps> = ({ onSuccess, switchEmail }) 
       </div>
       {mfa.dialog}
     </div>
+  );
+
+  if (!switching) return content;
+  return (
+    <dialog ref={modal} aria-label="Přepnout účet"
+      className="m-auto w-full max-w-md bg-transparent p-3 backdrop:bg-black/60"
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!loading) onCancel?.();
+      }}>
+      {content}
+    </dialog>
   );
 };

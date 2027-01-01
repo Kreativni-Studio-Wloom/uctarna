@@ -108,7 +108,19 @@ export async function* exportAccountJson(
     if (i) yield ',';
     yield* docJson(p.ref, p.data(), EXPORT_SKIP_FIELDS);
   }
-  yield ']}';
+  yield ']';
+  for (const col of ['restaurantGuestOrders','restaurantQrAgreements']) {
+    const rows = await db.collection(col).where('ownerUid','==',uid).get();
+    if (!rows.empty) {
+      yield ',"'+col+'":[';
+      for (const [i,row] of rows.docs.entries()) {
+        if(i) yield ',';
+        yield* docJson(row.ref, row.data(), ['tokenHash','secretHash','stripeCheckoutUrl','stripeLock']);
+      }
+      yield ']';
+    }
+  }
+  yield '}';
 }
 
 /** Smaže dokumenty dotazu po dávkách (smazané už další dotaz nevrátí); vrací počet. */
@@ -146,6 +158,11 @@ export async function deleteAccountData(db: Firestore, uid: string, reason: 'use
   await db.collection('accountRecovery').doc(uid).delete();
   await db.collection('emailVerifications').doc(uid).delete();
   await eraseProgramsOf(uid);
+  for (const col of ['restaurantGuestOrders','restaurantGuestStripeAccounts','restaurantGuestTokens']) {
+    await deleteByQuery(db, db.collection(col).where('ownerUid','==',uid));
+  }
+  const qrConsents = await db.collection('restaurantQrAgreements').where('ownerUid','==',uid).get();
+  for (const row of qrConsents.docs) await row.ref.set({deletedAt: Timestamp.now()}, {merge:true});
   await cleanupEmployeeDataForDeletedUser(db, uid);
   await db.recursiveDelete(db.collection('users').doc(uid));
   await deleteUserChats(db, uid);

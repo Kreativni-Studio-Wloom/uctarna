@@ -7,12 +7,12 @@ import { useAuth } from '@/contexts/AuthContext';
 import { collection, query, where, onSnapshot, addDoc, setDoc, serverTimestamp, doc, deleteDoc, updateDoc, getDocs, writeBatch, getDoc } from 'firebase/firestore';
 import { duplicateSaleData, duplicateStoreData } from '@/lib/storeDuplicate';
 import { db } from '@/lib/firebase';
-import { Store } from '@/types';
+import { Store, type StoreType } from '@/types';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Plus, Store as StoreIcon, User, Trash2, Check, MoreHorizontal, Copy, UtensilsCrossed, ChevronRight, Shield, LogOut } from 'lucide-react';
+import { Plus, Store as StoreIcon, User, Trash2, Check, MoreHorizontal, Copy, UtensilsCrossed, ChefHat, ChevronRight, Shield, LogOut } from 'lucide-react';
 import Link from 'next/link';
 import { useHasOwnPlan } from '@/components/Billing';
-import { ROLE_LABELS, normalizePermissions, type EmployeePreset } from '@/lib/employees/permissions';
+import { ROLE_LABELS, normalizePermissions, normalizeStoreType, type EmployeePreset } from '@/lib/employees/permissions';
 import type { EmployeeMembership } from '@/lib/employees/types';
 import { leaveStoreRequest } from '@/lib/employees/client';
 import { DashboardSkeleton } from '@/components/ui/Skeleton';
@@ -80,7 +80,7 @@ export const Dashboard: React.FC = () => {
         const storeWithDefaults = {
           id: storeDoc.id,
           ...data,
-          type: data.type || 'prodejna',
+          type: normalizeStoreType(data.type),
           createdAt: data.createdAt?.toDate ? data.createdAt.toDate() : new Date(),
           updatedAt: data.updatedAt?.toDate ? data.updatedAt.toDate() : new Date(),
         } as Store;
@@ -120,7 +120,7 @@ export const Dashboard: React.FC = () => {
             ownerUid: String(v.ownerUid ?? ''),
             storeId: String(v.storeId ?? ''),
             storeName: String(v.storeName ?? 'Prodejna'),
-            storeType: v.storeType === 'bistro' ? 'bistro' : 'prodejna',
+            storeType: normalizeStoreType(v.storeType),
             ownerEmail: String(v.ownerEmail ?? ''),
             ownerName: typeof v.ownerName === 'string' ? v.ownerName : null,
             preset: (typeof v.preset === 'string' ? v.preset : 'custom') as EmployeePreset,
@@ -182,13 +182,16 @@ export const Dashboard: React.FC = () => {
     };
   }, [showMenu]);
 
-  const handleAddStore = async (storeName: string, type: 'prodejna' | 'bistro') => {
+  const handleAddStore = async (storeName: string, type: StoreType) => {
     if (!user) return;
+    const trimmedName = storeName.trim();
+    if (!trimmedName) return;
+    const validType = normalizeStoreType(type);
 
     try {
       const newStore: Omit<Store, 'id'> = {
-        name: storeName,
-        type,
+        name: trimmedName,
+        type: validType,
         companyName: '',
         ico: '',
         companyAddress: '',
@@ -216,14 +219,17 @@ export const Dashboard: React.FC = () => {
   }, []);
 
   /** První prodejna nového účtu: rovnou se otevře, volitelně s průvodcem. Znovu se už nenabídne. */
-  const openFirstStore = (storeName: string, type: 'prodejna' | 'bistro', withTour: boolean) => {
+  const openFirstStore = (storeName: string, type: StoreType, withTour: boolean) => {
     if (!user) return;
+    const trimmedName = storeName.trim();
+    if (!trimmedName) return;
+    const validType = normalizeStoreType(type);
     setOpeningFirst(true);
     const ref = doc(collection(db, 'users', user.uid, 'stores'));
     // Na potvrzení serverem se nečeká, prodejna se otevře z místních dat i bez internetu.
     setDoc(ref, {
-      name: storeName,
-      type,
+      name: trimmedName,
+      type: validType,
       companyName: '',
       ico: '',
       companyAddress: '',
@@ -328,7 +334,7 @@ export const Dashboard: React.FC = () => {
         // EET 2.0: kopie má EET vypnuté, bez certifikátu a evidenční jednotky (viz storeDuplicate.ts).
         ...duplicateStoreData(storeData),
         name: `${storeToDuplicate.name} 2`,
-        type: storeData.type || storeToDuplicate.type || 'prodejna',
+        type: normalizeStoreType(storeData.type ?? storeToDuplicate.type),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
         isActive: true,
@@ -415,11 +421,12 @@ export const Dashboard: React.FC = () => {
               <div ref={userMenuContainerRef} className="relative">
                 <button
                   onClick={() => setShowUserMenu(!showUserMenu)}
-                  aria-label="Účet a nastavení"
+                  aria-label={`Účet a nastavení – ${user?.email}`}
                   aria-expanded={showUserMenu}
-                  className="w-10 h-10 sm:w-11 sm:h-11 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors flex items-center justify-center"
+                  className="min-w-10 h-10 sm:h-11 px-2 gap-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors flex items-center justify-center"
                 >
                   <User className="h-5 w-5 sm:h-6 sm:w-6 text-gray-600 dark:text-gray-300" />
+                  <span className="hidden sm:block max-w-56 truncate text-sm text-gray-700 dark:text-gray-200">{user?.email}</span>
                 </button>
                 {showUserMenu && (
                   <UserMenu
@@ -449,7 +456,8 @@ export const Dashboard: React.FC = () => {
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {sharedStores.map((m) => {
-                const Icon = m.storeType === 'bistro' ? UtensilsCrossed : StoreIcon;
+                const Icon =
+                  m.storeType === 'restaurant' ? ChefHat : m.storeType === 'bistro' ? UtensilsCrossed : StoreIcon;
                 return (
                   <div key={m.id} className="group relative">
                     <Link
@@ -601,12 +609,8 @@ export const Dashboard: React.FC = () => {
       <LegalFooter className="px-4 pb-8 pt-2" />
       <TermsGate disabled={!hasOwnPlan && sharedStores.length > 0 && stores.length === 0} />
       {switchEmail !== null && (
-        <div role="dialog" aria-label="Přepnout účet" className="fixed inset-0 z-50 overflow-y-auto bg-black/60 p-4">
-          <div className="mx-auto max-w-md py-6">
-            <button className="mb-3 text-white" onClick={() => setSwitchEmail(null)}>← Zpět k provozovnám</button>
-            <LoginForm switchEmail={switchEmail} onSuccess={() => setSwitchEmail(null)} />
-          </div>
-        </div>
+        <LoginForm switchEmail={switchEmail} onSuccess={() => setSwitchEmail(null)}
+          onCancel={() => setSwitchEmail(null)} />
       )}
       {afterVerify && <VerifyEmail onClose={() => setAfterVerify(null)} onVerified={() => { setAfterVerify(null); afterVerify(); }} />}
 

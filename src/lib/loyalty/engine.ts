@@ -429,7 +429,7 @@ export function evaluate(input: EvaluateInput): EvaluateResult {
 export function returnTerms(config: ProgramConfig, lines: EngineLine[], lifetime: number) {
   const stamps = config.mode === 'stamps';
   return {
-    eligible: lines.filter(l => l.price > 0 && !isExcluded(l, config) && (!stamps || matches(l, config.stamps))).map(l => l.index),
+    eligible: lines.filter(l => l.price > 0 && !isExcluded(l, config) && (stamps ? matches(l, config.stamps) : !config.points.scope || matches(l, config.points.scope))).map(l => l.index),
     minimum: hal(stamps ? config.stamps.minPurchase : config.points.minPurchase),
     perCzk: config.points.perCzk,
     multiplier: tierFor(config, lifetime)?.multiplier ?? 1,
@@ -452,7 +452,8 @@ function earnedFor(config: ProgramConfig, lines: EngineLine[], rem: Remaining, m
     if (s.per === 'receipt') return 1;
     return scoped.reduce((sum, l) => sum + (l.price > 0 ? Math.floor(l.quantity) : 0), 0);
   }
-  const base = Math.round(net(el));
+  const scope = config.points.scope;
+  const base = Math.round(net(scope ? el.filter(l => matches(l, scope)) : el));
   if (base <= 0 || base < hal(config.points.minPurchase)) return 0;
   // Malý epsilon proti 2.9999999996 z desetinného násobiče.
   return Math.floor(base / (config.points.perCzk * 100) * (tier?.multiplier ?? 1) + 1e-9);

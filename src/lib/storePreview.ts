@@ -4,10 +4,11 @@
  * ještě než dorazí dokument z Firestore. Drží se jen v paměti a v sessionStorage.
  */
 import { resolveBrandColor, type ColorSchemeId } from '@/lib/colorScheme';
+import type { StoreType } from '@/types';
 
 export interface StorePreview {
   name: string;
-  type?: 'prodejna' | 'bistro';
+  type?: StoreType;
   /** Už vyhodnocená barva (včetně legacy colorScheme). */
   brandHue: number;
   brandShade: number;
@@ -18,7 +19,7 @@ const memory = new Map<string, StorePreview>();
 
 export function rememberStorePreview(
   id: string,
-  store: { name: string; type?: 'prodejna' | 'bistro'; brandHue?: number; brandShade?: number; colorScheme?: ColorSchemeId | null }
+  store: { name: string; type?: StoreType; brandHue?: number; brandShade?: number; colorScheme?: ColorSchemeId | null }
 ): void {
   const brand = resolveBrandColor(store);
   const preview: StorePreview = { name: store.name, type: store.type, brandHue: brand.hue, brandShade: brand.shade };

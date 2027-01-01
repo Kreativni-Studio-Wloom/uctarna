@@ -2,6 +2,7 @@
 
 import { ReceiptShare } from './ReceiptActions';
 import { receiptEan } from '@/lib/receiptCode';
+import { receiptMatcher } from '@/lib/receiptSearch';
 import { useStoreOwnerUid, useStorePermission } from '@/contexts/StoreContext';
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -27,7 +28,7 @@ import { computeVatBreakdown, formatVatAmount, isVatSale } from '@/lib/vat';
 import { ListSkeleton, ListRowsSkeleton } from '@/components/ui/Skeleton';
 import { pluralPolozka } from '@/lib/eetUi';
 import { SaleLoyaltyDetail } from '@/components/loyalty/pos/SaleLoyaltyDetail';
-import { reverseSale } from '@/components/loyalty/pos/api';
+import { posCall, reverseSale } from '@/components/loyalty/pos/api';
 import { saleDiscountRows } from '@/lib/saleDiscounts';
 import { filterCatalogCartItems } from './quickSale';
 import {
@@ -51,25 +52,6 @@ const TestBadge: React.FC<{ className?: string }> = ({ className = '' }) => (
     TEST
   </span>
 );
-
-const matchesSaleSearch = (sale: Sale, queryText: string): boolean => {
-  const q = queryText.toLowerCase();
-  const docId = (sale.documentId || '').toString().toLowerCase();
-  const receiptNo = (sale.receiptNo || '').toString().toLowerCase();
-  const vs = ((sale as any).variableSymbol || '').toString().toLowerCase();
-  const id = (sale.id || '').toString().toLowerCase();
-  const sumUpTxCode = (sale.sumUpData?.sumUpTxCode || '').toString().toLowerCase();
-  const sumUpForeignId = (sale.sumUpData?.foreignTxId || '').toString().toLowerCase();
-  return (
-    receiptEan(sale.documentId) === q ||
-    docId.includes(q) ||
-    receiptNo.includes(q) ||
-    vs.includes(q) ||
-    id.includes(q) ||
-    sumUpTxCode.includes(q) ||
-    sumUpForeignId.includes(q)
-  );
-};
 
 const formatSaleDate = (date: any) => {
   if (!date) return 'N/A';
@@ -481,7 +463,7 @@ export const ReceiptsView: React.FC<ReceiptsViewProps> = ({ storeId }) => {
     return () => {
       cancelled = true;
     };
-  }, [user, storeOwnerUid, storeId, isSearchMode, debouncedSearch, canSeeProfit, redactedRefreshTick]);
+  }, [user, storeOwnerUid, storeId, isSearchMode, canSeeProfit, redactedRefreshTick]);
 
   const formatDate = formatSaleDate;
 
@@ -524,9 +506,23 @@ export const ReceiptsView: React.FC<ReceiptsViewProps> = ({ storeId }) => {
     }
   };
 
-  const searchResults = isSearchMode
-    ? allSales.filter((sale) => matchesSaleSearch(sale, debouncedSearch))
-    : [];
+  const [emailCards, setEmailCards] = useState<string[]>([]);
+  const email = debouncedSearch.split(/\s+/).find(term => /^[^@]+@[^@]+\.[^@]+$/.test(term));
+  useEffect(() => {
+    let active = true;
+    setEmailCards([]);
+    if (email && user && storeOwnerUid && storeId && storeDoc?.loyalty?.programId) {
+      posCall<{ ids: string[] }>(storeId, 'receiptEmail', { email }, storeOwnerUid)
+        .then(r => { if (active) setEmailCards(r.ids); })
+        .catch(() => { /* Lokální hledání zůstává dostupné i offline. */ });
+    }
+    return () => { active = false; };
+  }, [email, user, storeOwnerUid, storeId, storeDoc?.loyalty?.programId]);
+
+  const searchResults = React.useMemo(
+    () => isSearchMode ? allSales.filter(receiptMatcher(debouncedSearch, emailCards)) : [],
+    [allSales, isSearchMode, debouncedSearch, emailCards],
+  );
 
   const searchTotalPages = Math.max(1, Math.ceil(searchResults.length / ITEMS_PER_PAGE));
   const loadedSales = isSearchMode
@@ -653,6 +649,7 @@ export const ReceiptsView: React.FC<ReceiptsViewProps> = ({ storeId }) => {
     setGeneratingPdfForSaleId(sale.id);
     try {
       const pdfBlob = await generateReceiptPdfBlob(sale, {
+        name: storeDoc?.name,
         companyName: storeDoc?.companyName,
         ico: storeDoc?.ico,
         companyAddress: storeDoc?.companyAddress,
@@ -840,7 +837,7 @@ export const ReceiptsView: React.FC<ReceiptsViewProps> = ({ storeId }) => {
           value={search}
           onChange={(e) => handleSearchChange(e.target.value)}
           data-tour="doklady"
-          placeholder="Hledat podle čísla dokladu, ID nebo SumUp kódu"
+          placeholder="Číslo, jméno, e-mail, platba, zboží, částka…"
           className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-transparent bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
         />
         {(showTestFilter || eetEnabled) && (

@@ -17,6 +17,8 @@ interface AddProductModalProps {
   title?: string;
   submitLabel?: string;
   costRequired?: boolean;
+  restaurant?: boolean;
+  allowZero?: boolean;
   /** Zobrazí pole nákupních cen (skryto pro zaměstnance bez `reportsProfit`). */
   showCost?: boolean;
   /** Prodejna je plátce DPH: zobrazí výběr sazby (předvyplněná výchozí sazba prodejny). */
@@ -33,6 +35,8 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
   title = 'Nový produkt',
   submitLabel = 'Vytvořit produkt',
   costRequired = false,
+  restaurant = false,
+  allowZero = false,
   showCost = true,
   defaultVatRate = null,
   showEan = false,
@@ -45,6 +49,7 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
   const [price, setPrice] = useState('');
   const [cost, setCost] = useState('');
   const [loading, setLoading] = useState(false);
+  const [saveError, setSaveError] = useState(false);
   const [ean, setEan] = useState('');
   const [eanError, setEanError] = useState<string | null>(null);
   const [scanning, setScanning] = useState(false);
@@ -54,7 +59,7 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
     if (!name.trim() || !price.trim()) return;
 
     const priceNumber = parseFloat(price);
-    if (isNaN(priceNumber) || priceNumber <= 0) return;
+    if (!Number.isFinite(priceNumber) || priceNumber < 0 || (!allowZero && priceNumber === 0)) return;
 
     if (effectiveCostRequired && !cost.trim()) return;
 
@@ -76,9 +81,13 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
       eanValue = check.value;
     }
 
+    setSaveError(false);
     setLoading(true);
     try {
       await onAdd(name.trim(), priceNumber, costNumber, showVat ? vatRate : undefined, eanValue || undefined);
+    } catch (error) {
+      if (!restaurant) throw error;
+      setSaveError(true);
     } finally {
       setLoading(false);
     }
@@ -99,7 +108,7 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.9, y: 20 }}
           transition={{ type: 'spring', damping: 25, stiffness: 300 }}
-          className="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl w-full max-w-md overflow-hidden"
+          className={`bg-white dark:bg-gray-800 rounded-2xl shadow-2xl w-full max-w-md ${restaurant ? 'max-h-[94dvh] overflow-y-auto' : 'overflow-hidden'}`}
           onClick={(e) => e.stopPropagation()}
         >
           {/* Header */}
@@ -129,6 +138,7 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
                 </label>
                 <input
                   id="productName"
+                  maxLength={restaurant ? 200 : undefined}
                   type="text"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
@@ -147,13 +157,14 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
                   id="productPrice"
                   type="number"
                   step="0.01"
-                  min="0"
+                  min={restaurant && !allowZero ? 0.01 : 0}
                   value={price}
                   onChange={(e) => setPrice(e.target.value)}
                   required
                   className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-transparent bg-white dark:bg-gray-700 text-gray-900 dark:text-white transition-all duration-200"
                   placeholder="0.00"
                 />
+                {allowZero && <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Pro doplněk v ceně zadejte 0 Kč.</p>}
               </div>
 
               {showVat && (
@@ -243,6 +254,11 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
                 </div>
               )}
 
+              {saveError && (
+                <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+                  Položku se nepodařilo vytvořit. Zkontrolujte připojení a zkuste to znovu.
+                </p>
+              )}
               <div className="flex space-x-3 pt-4">
                 <motion.button
                   whileHover={{ scale: 1.02 }}

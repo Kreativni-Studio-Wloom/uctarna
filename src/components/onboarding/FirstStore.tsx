@@ -4,18 +4,19 @@ import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { ArrowRight } from 'lucide-react';
 import { STORE_TYPES } from '@/components/dashboard/AddStoreModal';
+import type { StoreType } from '@/types';
 import { ShopSign } from './scenes';
 import css from './onboarding.module.css';
 
 interface FirstStoreProps {
   busy: boolean;
-  onCreate: (name: string, type: 'prodejna' | 'bistro', withTour: boolean) => void;
+  onCreate: (name: string, type: StoreType, withTour: boolean) => void;
 }
 
 /** Uvítání nového účtu: jméno první prodejny se rovnou píše na ceduli. */
 export function FirstStore({ busy, onCreate }: FirstStoreProps) {
   const [name, setName] = useState('');
-  const [type, setType] = useState<'prodejna' | 'bistro'>('prodejna');
+  const [type, setType] = useState<StoreType>('prodejna');
   const trimmed = name.trim();
 
   return (
@@ -27,7 +28,7 @@ export function FirstStore({ busy, onCreate }: FirstStoreProps) {
       className="mx-auto grid max-w-4xl overflow-hidden rounded-3xl border border-gray-200 bg-white shadow-xl dark:border-gray-700 dark:bg-gray-800 md:grid-cols-[1fr_1.15fr]"
     >
       <div className={`${css.plum} flex flex-col justify-center px-6 pb-8 pt-0 md:px-8 md:py-10`}>
-        <ShopSign name={trimmed || 'Vaše prodejna'} bistro={type === 'bistro'} />
+        <ShopSign name={trimmed || 'Vaše prodejna'} storeType={type} />
       </div>
 
       <form
@@ -58,7 +59,7 @@ export function FirstStore({ busy, onCreate }: FirstStoreProps) {
           className="w-full rounded-xl border border-gray-300 bg-white px-4 py-3 text-gray-900 focus:border-transparent focus:outline-none focus:ring-2 focus:ring-brand-500 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
         />
 
-        <div role="radiogroup" aria-label="Typ prodejny" className="mt-4 grid grid-cols-2 gap-3">
+        <div role="radiogroup" aria-label="Typ prodejny" className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
           {STORE_TYPES.map(({ id, label, hint, icon: Icon }) => (
             <button
               key={id}

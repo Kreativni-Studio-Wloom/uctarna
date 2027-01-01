@@ -67,6 +67,7 @@ function Till() {
         <Num label="Smazat kartu bez nákupu po" unit="měsících" min={12} max={120} value={draft.retentionMonths} onChange={(v) => change((d) => ({ ...d, retentionMonths: v || 36 }))} hint="Zákazníkovi předem napíšeme." />
         <Num label="Přepočet: 1 razítko" unit="bodů" int={false} min={0.01} max={100_000} value={draft.stampValue} onChange={(v) => change((d) => ({ ...d, stampValue: v || 10 }))} hint="Použije se jen při přechodu mezi body a razítky." />
       </div>
+      <div className="mt-3"><Toggle label="Doklady v zákaznickém účtu" hint="Po zveřejnění uvidí přihlášení zákazníci v historii karty i starší doklady ze všech zapojených prodejen. Vypnutím je opět skryjete." checked={!!draft.showReceipts} onChange={(showReceipts) => change((d) => ({ ...d, showReceipts }))} /></div>
       <div className="mt-3"><Toggle label="Měnící se QR kód" hint="QR se každých 45 vteřin obnoví, takže vyfocený nefunguje. Číslo karty a čárový kód jen sbírají body; odměnu bez QR potvrdí PIN vedoucího." checked={draft.dynamicQr} onChange={(dynamicQr) => change((d) => ({ ...d, dynamicQr }))} /></div>
     </Section>
   );

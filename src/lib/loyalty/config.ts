@@ -252,7 +252,7 @@ export const configSchema = z
   .object({
     name: text(60).min(1, 'Vyplňte název programu'),
     mode: z.enum(['points', 'stamps']).default('points'),
-    points: z.object({ /** 1 bod za každých X Kč */ perCzk: z.number().min(0.1).max(100_000).default(10), minPurchase: kc.default(0) }).default({}),
+    points: z.object({ scope: z.object({ productIds, categories }).optional(), /** 1 bod za každých X Kč */ perCzk: z.number().min(0.1).max(100_000).default(10), minPurchase: kc.default(0) }).default({}),
     stamps: z
       .object({ /** Počet políček na kartě */ goal: z.number().int().min(2).max(50).default(10), /** Razítko za každý kus zboží, nebo za celý nákup */ per: z.enum(['receipt', 'item']).default('item'), productIds, categories, minPurchase: kc.default(0),
         /** Slevy přímo na políčkách. Pokladna je dá sama a po posledním políčku začne nová karta. Prázdné = razítka se mění za odměny */
@@ -275,6 +275,7 @@ export const configSchema = z
     lateAttachHours: z.number().int().min(0).max(720).default(24),
     /** Kolik bodů denně jde ručně upravit bez PINu vedoucího (součet za program), 0 = PIN vždy */
     adjustPinLimit: z.number().int().min(0).max(1_000_000).default(0),
+    showReceipts: z.boolean().default(false),
     dynamicQr: z.boolean().default(false),
     birthday: z.object({ enabled: z.boolean().default(false), bonus: z.number().int().min(0).max(100_000).default(0) }).default({}),
     referral: z

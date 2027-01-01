@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { configSchema, defaultConfig, emptyCardState, mergeConfig, type ProgramConfig } from '@/lib/loyalty/config';
-import { addMonths, allocate, convertUnit, credit, debit, debitFrom, evaluate, expireLots, hitSlots, nextSlot, usedOnce, refundLots, ruleApplies, ruleProgress, tierFor, type EngineLine, type EvaluateInput } from '@/lib/loyalty/engine';
+import { returnTerms, addMonths, allocate, convertUnit, credit, debit, debitFrom, evaluate, expireLots, hitSlots, nextSlot, usedOnce, refundLots, ruleApplies, ruleProgress, tierFor, type EngineLine, type EvaluateInput } from '@/lib/loyalty/engine';
 
 const cfg = (patch: object = {}): ProgramConfig => configSchema.parse(mergeConfig(defaultConfig('Test'), patch));
 const L = (index: number, productId: string, price: number, quantity = 1, category = 'jidlo'): EngineLine => ({ index, productId, price, quantity, category });
@@ -10,6 +10,12 @@ const run = (config: ProgramConfig, lines: EngineLine[], extra: Partial<Evaluate
 const rule = (o: object = {}) => ({ id: 'r1', name: '10. nákup zdarma', everyN: 10, effect: { type: 'percent', value: 100 }, ...o });
 
 describe('body za útratu', () => {
+  it('restaurace může omezit body i jejich vratky na vybrané sekce', () => {
+    const config=cfg({points:{scope:{categories:['Polévky']}}});
+    const lines=[L(0,'soup',80,1,'Polévky'),L(1,'tea',50,1,'Nápoje')];
+    expect(run(config,lines).earned).toBe(8);
+    expect(returnTerms(config,lines,0).eligible).toEqual([0]);
+  });
   it('zaokrouhlují se dolů', () => {
     expect(run(cfg(), [L(0, 'a', 99)]).earned).toBe(9);
     expect(run(cfg(), [L(0, 'a', 100)]).earned).toBe(10);

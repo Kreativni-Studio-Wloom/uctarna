@@ -26,6 +26,8 @@ import {
   detectPreset,
   enabledPermissionLabels,
   hasAnyPermission,
+  presetDescription,
+  sanitizePermissionsForStoreType,
   togglePermission,
   visiblePermissionMeta,
   type AssignablePreset,
@@ -169,7 +171,7 @@ function PresetPicker({
                 )}
               </div>
               <p className="text-xs text-gray-600 dark:text-gray-400 mt-1 leading-relaxed">
-                {meta.shortDescription}
+                {presetDescription(presetId, storeType)}
               </p>
             </button>
           );
@@ -194,7 +196,7 @@ export const EmployeesSettings: React.FC<EmployeesSettingsProps> = ({
   // Formulář nové pozvánky
   const [email, setEmail] = useState('');
   const [note, setNote] = useState('');
-  const [permissions, setPermissions] = useState<StorePermissions>(() => clonePresetPermissions('employee'));
+  const [permissions, setPermissions] = useState<StorePermissions>(() => clonePresetPermissions('employee', storeType));
   const [showGranular, setShowGranular] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
@@ -232,7 +234,8 @@ export const EmployeesSettings: React.FC<EmployeesSettingsProps> = ({
     setFormError('');
     setActionError('');
     setSaveSuccess('');
-  }, [storeId]);
+    setPermissions(clonePresetPermissions('employee', storeType));
+  }, [storeId, storeType]);
 
   const load = useCallback(async () => {
     setLoadError('');
@@ -268,12 +271,13 @@ export const EmployeesSettings: React.FC<EmployeesSettingsProps> = ({
 
     setSubmitting(true);
     try {
-      const detected = detectPreset(permissions, { storeType });
+      const sanitized = sanitizePermissionsForStoreType(permissions, storeType);
+      const detected = detectPreset(sanitized, { storeType });
       const res = await sendStoreInvite({
         storeId,
         email: trimmed,
         preset: detected === 'custom' ? undefined : detected,
-        permissions,
+        permissions: sanitized,
         note: note.trim() || undefined,
       });
       setLastCreatedLink({ email: res.invite.email, url: res.inviteUrl, emailSent: res.emailSent });
@@ -313,7 +317,7 @@ export const EmployeesSettings: React.FC<EmployeesSettingsProps> = ({
 
   const startEditMember = (member: StoreMemberRecord) => {
     setEditingUid(member.uid);
-    setEditPermissions({ ...member.permissions });
+    setEditPermissions(sanitizePermissionsForStoreType(member.permissions, storeType));
     setEditNote(member.note ?? '');
     setEditError('');
     setSaveSuccess('');
@@ -322,7 +326,8 @@ export const EmployeesSettings: React.FC<EmployeesSettingsProps> = ({
 
   const saveEditMember = async () => {
     if (!editingUid || !editPermissions) return;
-    if (!hasAnyPermission(editPermissions, { storeType })) {
+    const sanitized = sanitizePermissionsForStoreType(editPermissions, storeType);
+    if (!hasAnyPermission(sanitized, { storeType })) {
       setEditError('Zaměstnanec musí mít alespoň jedno oprávnění. Pokud chcete přístup odebrat, použijte tlačítko Odebrat přístup.');
       return;
     }
@@ -330,11 +335,11 @@ export const EmployeesSettings: React.FC<EmployeesSettingsProps> = ({
     setEditError('');
     try {
       const targetMember = members.find((m) => m.uid === editingUid);
-      const detected = detectPreset(editPermissions, { storeType });
+      const detected = detectPreset(sanitized, { storeType });
       await updateMemberRequest(editingUid, {
         storeId,
         preset: detected === 'custom' ? undefined : detected,
-        permissions: editPermissions,
+        permissions: sanitized,
         note: editNote.trim() || null,
       });
       setEditingUid(null);
@@ -395,10 +400,11 @@ export const EmployeesSettings: React.FC<EmployeesSettingsProps> = ({
   };
 
   const reinviteFromRevoked = (member: StoreMemberRecord) => {
+    const sanitized = sanitizePermissionsForStoreType(member.permissions, storeType);
     setEmail(member.email);
     setNote(member.note ?? '');
-    setPermissions({ ...member.permissions });
-    setShowGranular(detectPreset(member.permissions, { storeType }) === 'custom');
+    setPermissions(sanitized);
+    setShowGranular(detectPreset(sanitized, { storeType }) === 'custom');
     setFormError('');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -473,7 +479,7 @@ export const EmployeesSettings: React.FC<EmployeesSettingsProps> = ({
 
           <PresetPicker
             permissions={permissions}
-            onSelectPreset={(p) => setPermissions(clonePresetPermissions(p))}
+            onSelectPreset={(p) => setPermissions(clonePresetPermissions(p, storeType))}
             storeType={storeType}
             disabled={submitting}
           />
@@ -735,7 +741,7 @@ export const EmployeesSettings: React.FC<EmployeesSettingsProps> = ({
                       </div>
                       <PresetPicker
                         permissions={editPermissions}
-                        onSelectPreset={(p) => setEditPermissions(clonePresetPermissions(p))}
+                        onSelectPreset={(p) => setEditPermissions(clonePresetPermissions(p, storeType))}
                         storeType={storeType}
                         disabled={savingEdit}
                       />

@@ -21,7 +21,24 @@ function clean(accounts: SwitchableAccount[]) {
     .slice(0, 10);
 }
 
-export function loadStoredSessions(): SwitchableAccount[] {
+export function switchKeyError(current: string | undefined, target: string, keyEmail?: string) {
+  const selected = target.trim().toLowerCase();
+  const actual = keyEmail?.trim().toLowerCase();
+  if (!actual || (selected && selected !== actual)) {
+    return 'Klíč neodpovídá zadanému e-mailu. Vyberte jiný klíč nebo použijte heslo.';
+  }
+  if (actual === current?.trim().toLowerCase()) {
+    return 'Tento účet už používáte. Vyberte jiný klíč.';
+  }
+  return null;
+}
+
+// Pokud zápis selže, další úprava musí vycházet z posledního seznamu v této kartě.
+let memory: SwitchableAccount[] | undefined;
+
+export function loadStoredSessions(fromStorageEvent = false): SwitchableAccount[] {
+  if (fromStorageEvent) memory = undefined;
+  if (memory) return memory.slice();
   try {
     localStorage.removeItem(LEGACY_KEY);
     const parsed = JSON.parse(localStorage.getItem(ACCOUNT_KEY) ?? '[]');
@@ -35,8 +52,9 @@ export function saveAccounts(accounts: SwitchableAccount[]) {
   const safe = clean(accounts);
   try {
     localStorage.setItem(ACCOUNT_KEY, JSON.stringify(safe));
+    memory = undefined;
   } catch {
-    // Při blokovaném úložišti zůstane seznam jen v paměti.
+    memory = safe;
   }
   return safe;
 }

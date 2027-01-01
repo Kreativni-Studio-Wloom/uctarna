@@ -66,7 +66,7 @@ export async function loginKey() {
     challengeId: string;
   }>({ action: 'startLogin' });
   const response = await startAuthentication({ optionsJSON: options });
-  return keyApi<{ token: string }>({ action: 'login', challengeId, response });
+  return keyApi<{ token: string; email?: string }>({ action: 'login', challengeId, response });
 }
 export async function addKey(name: string) {
   const { startRegistration } = await import('@simplewebauthn/browser');
@@ -79,7 +79,7 @@ export async function addKey(name: string) {
 }
 
 // Firebase používá stejnou výzvu při přihlášení i při ověření citlivé změny.
-export function useSecondFactor(address?: string) {
+export function useSecondFactor(address?: string, container?: React.RefObject<HTMLElement>) {
   const [recover, setRecover] = useState(false);
   const [pending, setPending] = useState<{
     resolver: MultiFactorResolver;
@@ -188,7 +188,7 @@ export function useSecondFactor(address?: string) {
           </form>
         )}
       </div>,
-      document.body,
+      container?.current ?? document.body,
     );
   return { complete, recheck, dialog };
 }

@@ -172,7 +172,7 @@ export async function POST(request: Request) {
     const accountId = keyOwner.uid;
     const account = await adminAuth.getUser(accountId);
     if (account.disabled || !account.emailVerified || factorBinding(account) !== keyOwner.binding) throw denied();
-    return reply({ token: await adminAuth.createCustomToken(accountId) });
+    return reply({ token: await adminAuth.createCustomToken(accountId), email: account.email });
   } catch (e) {
     return errorReply(e, 'account/passkeys');
   }

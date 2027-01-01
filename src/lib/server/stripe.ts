@@ -27,6 +27,22 @@ export function stripe() {
   return new Stripe(key, { timeout: 8000, maxNetworkRetries: 1 });
 }
 
+// Dashboard-created subscriptions can lack Checkout metadata. Only fall back to
+// the verified Stripe customer on the server-owned billing record.
+export function matchesPlan(s: Stripe.Subscription, uid: string, customer: string) {
+  const owner = s.customer;
+  const id = typeof owner === 'string' ? owner : owner.id;
+  if (id !== customer || s.livemode !== productionBilling || s.items.data.length !== 1) return false;
+  const price = s.items.data[0].price;
+  const equivalent = productionBilling && price.product === 'prod_VuEPBmwAxkdjTi' &&
+    price.currency === 'czk' && price.recurring?.interval_count === 1 &&
+    ((price.recurring.interval === 'month' && price.unit_amount === 24900) ||
+     (price.recurring.interval === 'year' && price.unit_amount === 249000));
+  if (!Object.values(prices).includes(price.id) && !equivalent) return false;
+  if (s.metadata.uid) return s.metadata.uid === uid;
+  return typeof owner !== 'string' && !owner.deleted && owner.metadata.uid === uid;
+}
+
 // Re-read Stripe under the account lock so replayed or reordered events cannot restore access.
 export async function sync(uid: string) {
   const ref = billing(uid);
@@ -34,14 +50,10 @@ export async function sync(uid: string) {
     const data = (await tx.get(ref)).data();
     const customer = data?.customer as string | undefined;
     if (!customer) return null;
-    const subs = await stripe().subscriptions.list({ customer, status: 'all', limit: 100 });
-    const valid = subs.data.filter(
-      (s) =>
-        s.livemode === productionBilling &&
-        s.metadata.uid === uid &&
-        s.items.data.length === 1 &&
-        Object.values(prices).includes(s.items.data[0].price.id),
-    );
+    const subs = await stripe().subscriptions.list({
+      customer, status: 'all', limit: 100, expand: ['data.customer'],
+    });
+    const valid = subs.data.filter((s) => matchesPlan(s, uid, customer));
     const sub =
       valid.find((s) => ['active', 'trialing'].includes(s.status)) ??
       valid.find((s) => !['canceled', 'incomplete_expired'].includes(s.status)) ??
@@ -56,7 +68,7 @@ export async function sync(uid: string) {
       status: sub?.status ?? 'none',
       until: Timestamp.fromMillis(end * 1000),
       canceling: Boolean(sub?.cancel_at_period_end || sub?.cancel_at),
-      yearly: item?.price.id === prices.year,
+      yearly: item?.price.recurring?.interval === 'year',
       used: Boolean(data?.used || valid.some((s) => s.trial_start || s.status === 'active')),
     };
     tx.set(ref, state, { merge: true });
@@ -78,8 +90,8 @@ export async function closeBilling(uid: string) {
     const session = await client.checkout.sessions.retrieve(data.checkout);
     if (session.status === 'open') await client.checkout.sessions.expire(session.id);
   }
-  for await (const sub of client.subscriptions.list({ customer: data.customer, status: 'all' })) {
-    if (sub.metadata.uid === uid && !['canceled', 'incomplete_expired'].includes(sub.status))
+  for await (const sub of client.subscriptions.list({ customer: data.customer, status: 'all', expand: ['data.customer'] })) {
+    if ((sub.metadata.uid === uid || matchesPlan(sub, uid, data.customer)) && !['canceled', 'incomplete_expired'].includes(sub.status))
       await client.subscriptions.cancel(sub.id);
   }
   await ref.set({ deleting: true });

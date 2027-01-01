@@ -12,6 +12,7 @@ import {
 import {
   Store as StoreIcon,
   UtensilsCrossed,
+  ChefHat,
   ShieldCheck,
   Check,
   AlertTriangle,
@@ -227,7 +228,8 @@ export default function AcceptInvitePage() {
     );
   }
 
-  const StoreBadgeIcon = invite.storeType === 'bistro' ? UtensilsCrossed : StoreIcon;
+  const StoreBadgeIcon =
+    invite.storeType === 'restaurant' ? ChefHat : invite.storeType === 'bistro' ? UtensilsCrossed : StoreIcon;
   const permLabels = enabledPermissionLabels(invite.permissions, { storeType: invite.storeType });
 
   return (

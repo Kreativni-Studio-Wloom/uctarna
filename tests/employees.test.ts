@@ -4,7 +4,9 @@ import { MockFirestore, asDb } from './eet/firestoreMock';
 import {
   ALL_PERMISSIONS_FALSE,
   ALL_PERMISSIONS_TRUE,
+  PERMISSION_KEYS,
   PRESET_PERMISSIONS,
+  RESTAURANT_PERMISSION_KEYS,
   canAccessStoreView,
   clonePresetPermissions,
   defaultViewForAccess,
@@ -12,6 +14,7 @@ import {
   enabledPermissionLabels,
   hasAnyPermission,
   normalizePermissions,
+  sanitizePermissionsForStoreType,
   togglePermission,
   visiblePermissionMeta,
 } from '@/lib/employees/permissions';
@@ -195,6 +198,129 @@ describe('permissions & presets', () => {
     const withClose = togglePermission(ALL_PERMISSIONS_FALSE, 'reportsClose', true);
     expect(withClose.reportsView).toBe(true);
     expect(togglePermission(withClose, 'reportsView', false).reportsClose).toBe(false);
+  });
+
+  it('obsahuje všech 10 oprávnění restaurace, jejich předvolby, filtrování podle typu a závislosti', () => {
+    const expectedKeys = [
+      'restaurantMap',
+      'restaurantServe',
+      'restaurantOthers',
+      'restaurantMove',
+      'restaurantVoid',
+      'restaurantPay',
+      'restaurantKitchen',
+      'restaurantBar',
+      'restaurantQr',
+      'restaurantSettings',
+    ] as const;
+    expect(RESTAURANT_PERMISSION_KEYS).toEqual(expectedKeys);
+    for (const key of expectedKeys) {
+      expect(PERMISSION_KEYS).toContain(key);
+    }
+
+    // Výchozí předvolby pro restauraci (nejmenší nutná oprávnění)
+    expect(PRESET_PERMISSIONS.manager).toEqual(ALL_PERMISSIONS_TRUE);
+    for (const key of expectedKeys) {
+      expect(PRESET_PERMISSIONS.accountant[key]).toBe(false);
+    }
+    expect(PRESET_PERMISSIONS.employee).toMatchObject({
+      restaurantMap: true,
+      restaurantServe: true,
+      restaurantOthers: true,
+      restaurantMove: true,
+      restaurantVoid: false,
+      restaurantPay: true,
+      restaurantKitchen: true,
+      restaurantBar: true,
+      restaurantQr: true,
+      restaurantSettings: false,
+    });
+    expect(PRESET_PERMISSIONS.temp).toMatchObject({
+      restaurantMap: true,
+      restaurantServe: true,
+      restaurantOthers: false,
+      restaurantMove: false,
+      restaurantVoid: false,
+      restaurantPay: true,
+      restaurantKitchen: true,
+      restaurantBar: true,
+      restaurantQr: false,
+      restaurantSettings: false,
+    });
+
+    // Viditelnost podle typu prodejny
+    const retailKeys = visiblePermissionMeta('prodejna').map((m) => m.key);
+    const bistroKeys = visiblePermissionMeta('bistro').map((m) => m.key);
+    const restaurantKeys = visiblePermissionMeta('restaurant').map((m) => m.key);
+    for (const key of expectedKeys) {
+      expect(retailKeys).not.toContain(key);
+      expect(bistroKeys).not.toContain(key);
+      expect(restaurantKeys).toContain(key);
+    }
+    expect(restaurantKeys).not.toContain('dispatchManage');
+
+    // Každý preset je jednoznačně rozpoznatelný pro všechny 3 typy provozoven
+    for (const storeType of ['prodejna', 'bistro', 'restaurant'] as const) {
+      for (const preset of ['employee', 'temp', 'manager', 'accountant'] as const) {
+        expect(detectPreset(clonePresetPermissions(preset, storeType), { storeType })).toBe(preset);
+      }
+    }
+
+    // Sanitizace podle typu prodejny
+    const sanitizedRetail = sanitizePermissionsForStoreType(ALL_PERMISSIONS_TRUE, 'prodejna');
+    expect(sanitizedRetail.dispatchManage).toBe(false);
+    for (const key of expectedKeys) expect(sanitizedRetail[key]).toBe(false);
+
+    const sanitizedBistro = sanitizePermissionsForStoreType(ALL_PERMISSIONS_TRUE, 'bistro');
+    expect(sanitizedBistro.dispatchManage).toBe(true);
+    for (const key of expectedKeys) expect(sanitizedBistro[key]).toBe(false);
+
+    const sanitizedRestaurant = sanitizePermissionsForStoreType(ALL_PERMISSIONS_TRUE, 'restaurant');
+    expect(sanitizedRestaurant.dispatchManage).toBe(false);
+    for (const key of expectedKeys) expect(sanitizedRestaurant[key]).toBe(true);
+
+    // Bistro výdej není dostupný v restauraci ani pro majitele
+    expect(
+      canAccessStoreView('dispatch', {
+        isOwner: true,
+        permissions: ALL_PERMISSIONS_TRUE,
+        storeType: 'restaurant',
+      })
+    ).toBe(false);
+
+    // Závislosti přepínačů v restauraci
+    const withServe = togglePermission(ALL_PERMISSIONS_FALSE, 'restaurantServe', true);
+    expect(withServe.restaurantMap).toBe(true);
+    expect(withServe.restaurantServe).toBe(true);
+
+    const withPayAndVoid = togglePermission(
+      togglePermission(withServe, 'restaurantPay', true),
+      'restaurantVoid',
+      true
+    );
+    const withoutMap = togglePermission(withPayAndVoid, 'restaurantMap', false);
+    expect(withoutMap).toMatchObject({
+      restaurantMap: false,
+      restaurantServe: false,
+      restaurantOthers: false,
+      restaurantMove: false,
+      restaurantVoid: false,
+      restaurantPay: false,
+      restaurantQr: false,
+    });
+
+    // KDS kuchyně/bar a nastavení restaurace jsou nezávislé na mapě
+    const kitchenOnly = togglePermission(ALL_PERMISSIONS_FALSE, 'restaurantKitchen', true);
+    expect(kitchenOnly.restaurantKitchen).toBe(true);
+    expect(kitchenOnly.restaurantMap).toBe(false);
+    const barOnly = togglePermission(ALL_PERMISSIONS_FALSE, 'restaurantBar', true);
+    expect(barOnly.restaurantBar).toBe(true);
+    expect(barOnly.restaurantMap).toBe(false);
+    const settingsOnly = togglePermission(ALL_PERMISSIONS_FALSE, 'restaurantSettings', true);
+    expect(settingsOnly.restaurantSettings).toBe(true);
+    expect(settingsOnly.restaurantMap).toBe(false);
+    expect(settingsOnly.settingsManage).toBe(false);
+    expect(settingsOnly.reportsProfit).toBe(false);
   });
 });
 
@@ -422,5 +548,115 @@ describe('per-store invitations, secure acceptance, permissions & revocation', (
       status: 403,
       code: 'store_access_revoked',
     });
+  });
+
+  it('restaurace: pozvánky, přijetí, úpravy a ochrana proti eskalaci oprávnění napříč typy', async () => {
+    const STORE_R = 'storeR';
+    db.seed(`users/${OWNER}/stores/${STORE_R}`, { name: 'Restaurace U Kola', type: 'restaurant', isActive: true });
+
+    // 1) Pozvánka jen s restauračními právy do prodejny/bistra se odmítne (neplatná práva se ořežou)
+    await expect(
+      createStoreInvite(
+        {
+          ownerUid: OWNER,
+          storeId: STORE_B,
+          email: 'jana@uctarna.cz',
+          permissions: { ...ALL_PERMISSIONS_FALSE, restaurantMap: true, restaurantSettings: true },
+          origin: 'https://app.uctarna.eu',
+        },
+        { db: asDb(db), now, getUser, sendEmail, skipRateLimit: true }
+      )
+    ).rejects.toMatchObject({ status: 400, code: 'empty_permissions' });
+
+    // 2) Pozvánka jen s dispatchManage do restaurace se také odmítne
+    await expect(
+      createStoreInvite(
+        {
+          ownerUid: OWNER,
+          storeId: STORE_R,
+          email: 'jana@uctarna.cz',
+          permissions: { ...ALL_PERMISSIONS_FALSE, dispatchManage: true },
+          origin: 'https://app.uctarna.eu',
+        },
+        { db: asDb(db), now, getUser, sendEmail, skipRateLimit: true }
+      )
+    ).rejects.toMatchObject({ status: 400, code: 'empty_permissions' });
+
+    // 3) Pozvánka zaměstnance do restaurace zachová storeType='restaurant' a ořeže dispatchManage
+    const created = await createStoreInvite(
+      {
+        ownerUid: OWNER,
+        storeId: STORE_R,
+        email: 'jana@uctarna.cz',
+        preset: 'employee',
+        origin: 'https://app.uctarna.eu',
+      },
+      { db: asDb(db), now, getUser, sendEmail, skipRateLimit: true }
+    );
+    expect(created.invite.storeType).toBe('restaurant');
+    expect(created.invite.permissions.restaurantMap).toBe(true);
+    expect(created.invite.permissions.restaurantVoid).toBe(false);
+    expect(created.invite.permissions.restaurantSettings).toBe(false);
+    expect(created.invite.permissions.dispatchManage).toBe(false);
+
+    const token = created.inviteUrl.split('/').pop()!;
+    const preview = await previewStoreInvite(token, { db: asDb(db), now });
+    expect(preview.storeType).toBe('restaurant');
+    expect(preview.permissions.restaurantServe).toBe(true);
+    expect(preview.permissions.dispatchManage).toBe(false);
+
+    await acceptStoreInvite(token, STAFF, { db: asDb(db), now, getUser });
+
+    const memberships = await listEmployeeMemberships(STAFF, { db: asDb(db) });
+    expect(memberships[0]).toMatchObject({
+      storeId: STORE_R,
+      storeType: 'restaurant',
+      preset: 'employee',
+    });
+
+    // resolveStoreAccess vynutí restaurační oprávnění a zablokuje dispatchManage / restaurantVoid
+    const ok = await resolveStoreAccess(STAFF, STORE_R, OWNER, {
+      requireAll: ['restaurantMap', 'restaurantServe', 'restaurantPay'],
+      db: asDb(db),
+    });
+    expect(ok.permissions.dispatchManage).toBe(false);
+    await expect(
+      resolveStoreAccess(STAFF, STORE_R, OWNER, { requireAll: ['restaurantVoid'], db: asDb(db) })
+    ).rejects.toMatchObject({ status: 403, code: 'permission_denied' });
+    await expect(
+      resolveStoreAccess(STAFF, STORE_R, OWNER, { requireAll: ['dispatchManage'], db: asDb(db) })
+    ).rejects.toMatchObject({ status: 403, code: 'permission_denied' });
+
+    // 4) Obrana do hloubky: i kdyby v DB byla u prodejny/bistra uložená restaurační oprávnění, resolveStoreAccess je ořeže
+    db.seed(`users/${OWNER}/stores/${STORE_A}/members/${OTHER}`, {
+      uid: OTHER,
+      ownerUid: OWNER,
+      storeId: STORE_A,
+      status: 'active',
+      preset: 'custom',
+      permissions: ALL_PERMISSIONS_TRUE,
+    });
+    const bistroAccess = await resolveStoreAccess(OTHER, STORE_A, OWNER, { db: asDb(db) });
+    expect(bistroAccess.permissions.dispatchManage).toBe(true);
+    for (const key of RESTAURANT_PERMISSION_KEYS) {
+      expect(bistroAccess.permissions[key]).toBe(false);
+    }
+    await expect(
+      resolveStoreAccess(OTHER, STORE_A, OWNER, { requireAll: ['restaurantSettings'], db: asDb(db) })
+    ).rejects.toMatchObject({ status: 403, code: 'permission_denied' });
+
+    // Úprava člena v restauraci na čistě kuchyňskou roli funguje a detekuje se jako custom
+    const kitchenUpdate = await updateStoreMember(
+      {
+        ownerUid: OWNER,
+        storeId: STORE_R,
+        memberUid: STAFF,
+        permissions: { ...ALL_PERMISSIONS_FALSE, restaurantKitchen: true, dispatchManage: true },
+      },
+      { db: asDb(db), now }
+    );
+    expect(kitchenUpdate.preset).toBe('custom');
+    expect(kitchenUpdate.permissions.restaurantKitchen).toBe(true);
+    expect(kitchenUpdate.permissions.dispatchManage).toBe(false);
   });
 });

@@ -23,6 +23,7 @@ import {
   BarChart3,
   Settings,
   UtensilsCrossed,
+  ChefHat,
   Sparkles,
   BookOpen,
   WalletCards,
@@ -45,9 +46,12 @@ import { TourHost } from '@/components/onboarding/TourHost';
 import type { SettingsTabId } from '@/components/pos/SettingsView';
 import {
   ROLE_LABELS,
+  STORE_TYPE_LABELS,
   canAccessStoreView,
   defaultViewForAccess,
   normalizePermissions,
+  normalizeStoreType,
+  sanitizePermissionsForStoreType,
   type EmployeePreset,
   type StoreViewId,
 } from '@/lib/employees/permissions';
@@ -68,6 +72,7 @@ const CatalogLoading = () => (
   </div>
 );
 
+const Restaurant = dynamic(() => import('@/components/restaurant/Restaurant'), { ssr: false });
 const POSSystem = dynamic(
   () => import('@/components/pos/POSSystem').then((m) => ({ default: m.POSSystem })),
   { loading: () => <PosSkeleton /> }
@@ -128,6 +133,12 @@ function viewSkeleton(view: ViewType) {
 }
 
 export default function StorePage() {
+  const { user } = useAuth();
+  // Změna účtu v jiné kartě musí zahodit i lokální stav pokladny a oprávnění.
+  return <StoreSession key={user?.uid} />;
+}
+
+function StoreSession() {
   const params = useParams();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -147,6 +158,7 @@ export default function StorePage() {
     return isViewType(v) ? v : 'pos';
   });
 
+  const [openCatalogMenu, setOpenCatalogMenu] = useState(false);
   const [requestedTab, setRequestedTab] = useState<{ tab: SettingsTabId } | null>(null);
 
   // Určení vlastníka prodejny: ?owner= má přednost; jinak zkusíme vlastní prodejnu nebo membership zaměstnance.
@@ -270,9 +282,25 @@ export default function StorePage() {
     return unsubscribe;
   }, [user, authLoading, ownerResolved, resolvedOwnerUid, storeId, access, router]);
 
+  // Oprávnění vždy vyfiltrována podle typu prodejny (obrana do hloubky vedle serveru a pravidel)
+  const effectiveAccess = useMemo<StoreAccessInfo | null>(() => {
+    if (!access) return null;
+    if (access.isOwner || !store) return access;
+    return {
+      ...access,
+      permissions: sanitizePermissionsForStoreType(access.permissions, normalizeStoreType(store.type)),
+    };
+  }, [access, store]);
+
+  const [compact, setCompact] = useState(false);
+  const restaurantSettings = store?.type === 'restaurant' && (effectiveAccess?.permissions.restaurantSettings || effectiveAccess?.permissions.restaurantQr)
+    ? <Restaurant settingsOnly openMenu={effectiveAccess.permissions.catalogView || effectiveAccess.permissions.catalogManage
+        ? () => changeView('katalog', true) : undefined} /> : undefined;
+  const hideHeader = compact && store?.type === 'restaurant' && currentView === 'pos';
+
   // Povolené záložky podle role a oprávnění
   const allowedViews = useMemo<ViewType[]>(() => {
-    if (!store || !access) return [];
+    if (!store || !effectiveAccess) return [];
     const candidate: ViewType[] = [
       'pos',
       'receipts',
@@ -285,36 +313,36 @@ export default function StorePage() {
     ];
     return candidate.filter((v) =>
       canAccessStoreView(v, {
-        isOwner: access.isOwner,
-        permissions: access.permissions,
+        isOwner: effectiveAccess.isOwner,
+        permissions: effectiveAccess.permissions,
         storeType: store.type,
         hasLoyalty: !!store.loyalty,
       })
     );
-  }, [store, access, currentView]);
+  }, [store, effectiveAccess, currentView]);
 
   // Pokud uživatel nemá oprávnění na aktuální pohled, automaticky přepneme na první povolený
   useEffect(() => {
-    if (!store || !access) return;
+    if (!store || !effectiveAccess) return;
     const ok = canAccessStoreView(currentView, {
-      isOwner: access.isOwner,
-      permissions: access.permissions,
+      isOwner: effectiveAccess.isOwner,
+      permissions: effectiveAccess.permissions,
       storeType: store.type,
       hasLoyalty: !!store.loyalty,
     });
     if (!ok) {
       const next = defaultViewForAccess({
-        isOwner: access.isOwner,
-        permissions: access.permissions,
+        isOwner: effectiveAccess.isOwner,
+        permissions: effectiveAccess.permissions,
         storeType: store.type,
         hasLoyalty: !!store.loyalty,
       });
       setCurrentView(next);
     }
-  }, [store, access, currentView]);
+  }, [store, effectiveAccess, currentView]);
 
   // Prodej (POS) se připojí až při první návštěvě a jen pokud na něj má uživatel oprávnění.
-  const canUsePos = !!access && (access.isOwner || access.permissions.posSell);
+  const canUsePos = allowedViews.includes('pos');
   const [posMounted, setPosMounted] = useState(currentView === 'pos');
   useEffect(() => {
     if (currentView === 'pos' && canUsePos) setPosMounted(true);
@@ -322,7 +350,8 @@ export default function StorePage() {
   }, [currentView, canUsePos]);
 
   // Aktuální pohled držet v URL – obnovení stránky nebo sdílený odkaz otevře stejnou záložku.
-  const changeView = (view: ViewType) => {
+  const changeView = (view: ViewType, menu = false) => {
+    setOpenCatalogMenu(menu);
     setCurrentView(view);
     setRequestedTab(null);
     const url = new URL(window.location.href);
@@ -371,7 +400,7 @@ export default function StorePage() {
     );
   }
 
-  if (!store || !access) {
+  if (!store || !effectiveAccess) {
     return <StoreShellSkeleton storeId={storeId}>{viewSkeleton(currentView)}</StoreShellSkeleton>;
   }
 
@@ -380,16 +409,17 @@ export default function StorePage() {
       <>
         {currentView === 'receipts' && allowedViews.includes('receipts') && <ReceiptsView storeId={storeId} />}
         {currentView === 'dispatch' && store.type === 'bistro' && allowedViews.includes('dispatch') && <DispatchView storeId={storeId} />}
-        {currentView === 'katalog' && allowedViews.includes('katalog') && <CatalogView storeId={storeId} />}
+        {currentView === 'katalog' && allowedViews.includes('katalog') && <CatalogView storeId={storeId} openMenu={openCatalogMenu} />}
         {currentView === 'aichat' && allowedViews.includes('aichat') && <AICopilotView storeId={storeId} storeName={store.name} />}
         {currentView === 'reports' && allowedViews.includes('reports') && <ReportsView storeId={storeId} />}
         {currentView === 'vernost' && allowedViews.includes('vernost') && <LoyaltyAdmin storeId={storeId} />}
         {currentView === 'settings' && allowedViews.includes('settings') && (
-          <SettingsView
+          restaurantSettings && !effectiveAccess.isOwner && !effectiveAccess.permissions.settingsManage ? restaurantSettings : <SettingsView
+            restaurantSettings={restaurantSettings}
             storeId={storeId}
-            onOpenLoyalty={access.isOwner || access.permissions.loyaltyManage ? () => changeView('vernost') : undefined}
+            onOpenLoyalty={effectiveAccess.isOwner || effectiveAccess.permissions.loyaltyManage ? () => changeView('vernost') : undefined}
             requestedTab={requestedTab}
-            onReplayTour={access.isOwner ? () => startTour(storeId) : undefined}
+            onReplayTour={effectiveAccess.isOwner ? () => startTour(storeId) : undefined}
           />
         )}
       </>
@@ -438,10 +468,13 @@ export default function StorePage() {
     }
   };
 
+  const resolvedStoreType = normalizeStoreType(store.type);
+
   return (
-    <StoreProvider store={store} access={access}>
+    <StoreProvider store={store} access={effectiveAccess}>
       <BrandColorProvider store={store}>
       <div className="min-h-screen bg-gray-50 dark:bg-gradient-to-br dark:from-gray-900 dark:to-gray-800">
+        {!hideHeader && <>
         <header className="sticky top-0 z-50 bg-white dark:bg-gray-800 shadow-sm border-b border-gray-200 dark:border-gray-700">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <div className="flex items-center justify-between h-16 gap-3">
@@ -454,20 +487,22 @@ export default function StorePage() {
                 >
                   <ArrowLeft className="h-5 w-5 text-gray-600 dark:text-gray-300" />
                 </Link>
-                {store.type === 'bistro' ? (
+                {resolvedStoreType === 'restaurant' ? (
+                  <ChefHat className="h-8 w-8 shrink-0 text-brand-600 mr-3" />
+                ) : resolvedStoreType === 'bistro' ? (
                   <UtensilsCrossed className="h-8 w-8 shrink-0 text-brand-600 mr-3" />
                 ) : (
                   <StoreIcon className="h-8 w-8 shrink-0 text-brand-600 mr-3" />
                 )}
                 <div className="min-w-0">
                   <h1 className="text-xl font-bold text-gray-900 dark:text-white truncate">{store.name}</h1>
-                  <p className="text-sm text-gray-500 dark:text-gray-400">{store.type === 'bistro' ? 'Bistro' : 'Prodejna'}</p>
+                  <p className="text-sm text-gray-500 dark:text-gray-400">{STORE_TYPE_LABELS[resolvedStoreType]}</p>
                 </div>
               </div>
-              {!access.isOwner && (
+              {!effectiveAccess.isOwner && (
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-brand-50 text-brand-700 dark:bg-brand-900/30 dark:text-brand-300 shrink-0">
                   <Shield className="h-3.5 w-3.5" aria-hidden="true" />
-                  {ROLE_LABELS[access.role]}
+                  {ROLE_LABELS[effectiveAccess.role]}
                 </span>
               )}
             </div>
@@ -497,7 +532,7 @@ export default function StorePage() {
               ))}
             </div>
           </div>
-        </nav>
+        </nav></>}
 
         <TestModeBanner />
 
@@ -505,7 +540,9 @@ export default function StorePage() {
           {/* Prodej zůstává připojený i na jiných záložkách – košík a rozpracovaný nákup se neztratí. */}
           {posMounted && canUsePos && (
             <div className={currentView === 'pos' ? undefined : 'hidden'} aria-hidden={currentView !== 'pos'}>
-              <POSSystem storeId={storeId} storeName={store.name} />
+              {store.type === 'restaurant' ? (
+                <Restaurant active={currentView === 'pos'} compact={compact} toggleHeader={() => setCompact(v => !v)} key={JSON.stringify([effectiveAccess.ownerUid,storeId,user.uid,effectiveAccess.permissions])} />
+              ) : <POSSystem storeId={storeId} storeName={store.name} />}
             </div>
           )}
           <AnimatePresence mode="wait" initial={false}>
@@ -523,7 +560,7 @@ export default function StorePage() {
           </AnimatePresence>
         </main>
 
-        {access.isOwner && (
+        {effectiveAccess.isOwner && (
           <TourHost
             store={store}
             onNavigate={(view, tab) => {

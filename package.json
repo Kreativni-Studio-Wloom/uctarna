@@ -16,6 +16,7 @@
     "firebase:serve": "cd functions && npm run serve",
     "test": "vitest run",
     "dev:sandbox": "bash scripts/stripe-sandbox.sh",
+    "restaurant:ai": "tsx scripts/restaurant-ai.ts",
     "test:rules": "firebase emulators:exec --only firestore --project demo-uctarna-rules \"vitest run --config vitest.rules.config.ts\"",
     "test:loyalty": "firebase emulators:exec --only firestore --project demo-loyalty \"vitest run tests/loyalty\"",
     "eet:smoke": "tsx --conditions=react-server scripts/eet-playground-smoke.ts",

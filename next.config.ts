@@ -22,6 +22,7 @@ if (process.env.VERCEL === '1') {
 }
 
 const nextConfig: NextConfig = {
+  ...(process.env.NEXT_PUBLIC_FIREBASE_EMULATORS === '1' ? { devIndicators: false as const } : {}),
   // Volitelně vlastní výstupní složka – dva dev servery ve stejné složce si jinak přepisují .next.
   ...(process.env.NEXT_DIST_DIR ? { distDir: process.env.NEXT_DIST_DIR } : {}),
   // Odstraněno output: 'export' - aplikace je dynamická s Firebase

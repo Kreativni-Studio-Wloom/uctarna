@@ -2,6 +2,7 @@ import 'server-only';
 import { HttpError, compact, newDocumentId, paths, ts, type Db } from './db';
 import { incrementSoldCounts, prepareNewSaleEet } from './finalize';
 import { hasEetIdentity, isEetEnabled } from './flags';
+import { formatAmount, formatDateTimePrague } from './format';
 import { registerSale, type RegisterOptions, type RegisterOutcome } from './register';
 import { loyaltyOutboxPath, outboxEntry } from '@/lib/loyalty/server/sale';
 import type { CartItem, Sale, SaleEet, Store } from '@/types';
@@ -110,7 +111,19 @@ export async function stornoSale(
       ? original.eet?.reason ?? (original.eet ? 'Původní doklad se do EET neevidoval' : PRE_EET_STORNO_REASON)
       : undefined;
     const prepared = await prepareNewSaleEet(tx, db, uid, storeId, store, { notRequiredReason: reason, now });
+    // Reverse the exact reported amount, including the original treatment of tips.
+    const qr = original.restaurantQr && original.eet?.data;
+    if (qr && !originalNotSent) {
+      prepared.fields.eet.env = original.eet?.env;
+      prepared.fields.eet.data = {
+        ...qr,
+        dat_trzby: formatDateTimePrague(now),
+        porad_cis: prepared.fields.receiptNo,
+        celk_trzba: formatAmount(-Number(qr.celk_trzba)),
+      };
+    }
     const doc = compact({
+      ...(qr ? { restaurantQr: true } : {}),
       ...buildStornoSale(original, originalId, stornoId, uid, storeId),
       createdAt: ts(now),
       ...prepared.fields,
