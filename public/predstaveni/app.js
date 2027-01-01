@@ -15,11 +15,13 @@
   const film = $('.film'), stage = $('.stage'), safe = $('.safe'), cam = $('#cam');
   if (!film || !stage) return;
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
-  const END = 60;
+  // Restaurace je vložená mezi EET a uzávěrku. Závěr začíná v čase Z, tedy o D sekund později.
+  const D = 29, Z = 53 + D, END = 60 + D;
   // začátek kapitoly, klidný okamžik (sem skáče lišta), barva písma, název
   const CH = [
     [0, 0, 'light', 'Úvod'], [5, 11.8, 'dark', 'Nový produkt'], [13, 18, 'dark', 'Markování'], [20, 24.9, 'light', 'Čtečka kódů'],
-    [27.5, 34, 'light', 'Věrnostní karta'], [36, 39.7, 'dark', 'Platba'], [45, 49.8, 'dark', 'EET'], [53, 59.6, 'light', 'Uzávěrka'],
+    [27.5, 34, 'light', 'Věrnostní karta'], [36, 39.7, 'dark', 'Platba'], [45, 49.8, 'dark', 'EET'],
+    [53, 56.8, 'light', 'Restaurace'], [59.5, 61.5, 'dark', 'Plán sálu'], [66, 69.7, 'light', 'Kuchyně'], [73.5, 77.8, 'dark', 'Platba u stolu'], [Z, 59.6 + D, 'light', 'Uzávěrka'],
   ];
 
   /* ——— Stroj ——— */
@@ -60,6 +62,7 @@
   const typed = (sel, str, a, b) => text(sel, (t) => str.slice(0, Math.round(clamp((t - a) / (b - a)) * str.length)));
   const show = (a, b, d = .35) => (b ? [[a, 0], [a + d, 1], [b, 1], [b + d, 0]] : [[a, 0], [a + d, 1]]);
   const pulse = (...ts) => ts.flatMap((t) => [[t - .02, 0], [t + .08, 1], [t + .55, 1], [t + .95, 0]]);
+  const sweep = (a, b, h) => { const k = [[a, 0]]; for (let t = a, u = 1; t < b; t += .55, u ^= 1) k.push([t + .55, u * h]); return k; };
   const money = (n) => Math.round(n).toLocaleString('cs-CZ').replace(/\s/g, '\u00a0');
 
   /* ——— Film ——— */
@@ -73,7 +76,7 @@
 
     // Kde a jak velký je telefon. Na výšku: pod nejdelším titulkem, nad lištou přehrávače.
     let capB = 0;
-    if (narrow) $$('.cap:not(.c0)').forEach((c) => { capB = Math.max(capB, c.offsetTop + c.offsetHeight); });
+    if (narrow) $$('.cap:not(.c0, .r)').forEach((c) => { capB = Math.max(capB, c.offsetTop + c.offsetHeight); });
     const top = narrow ? capB + 18 : 0, bot = narrow ? H - 66 : H, win = bot - top;
     S = narrow ? Math.min(W * .84 / 414, win * 1.42 / 824) : Math.min(H * .87 / 824, W * .6 / 860);
     cx = narrow ? W / 2 : W * .69; cy = narrow ? top + win / 2 : H * .505;
@@ -88,11 +91,11 @@
 
     // Kamera
     const lens = {
-      x: v([[0, 0], [20, 0], [21.6, -70], [27.4, -70], [29, -125], [45.6, -125], [47, -110], [53, -110], [55, 0]], [[0, 0]]),
+      x: v([[0, 0], [20, 0], [21.6, -70], [27.4, -70], [29, -125], [45.6, -125], [47, -110], [52.6, -110], [53.9, 25], [Z - 1.1, 25], [Z, -110], [Z + 2, 0]], [[0, 0]]),
       y: v([[0, 30], [4.6, 0], [13.4, 0], [14.2, 24], [19.8, 24], [20.8, 0]], [[0, hy], [3.2, hy], [5, 0], [20.8, 0], [21.8, ty], [30.9, ty], [31.4, 0]]),
-      s: v([[0, 1], [13.4, 1], [14.4, 1.07], [19.8, 1.07], [20.9, 1]], [[0, 1], [3.2, 1], [5, fit], [20.8, fit], [21.8, 1], [30.9, 1], [31.4, fit], [52.9, fit], [54.6, 1]]),
+      s: v([[0, 1], [13.4, 1], [14.4, 1.07], [19.8, 1.07], [20.9, 1]], [[0, 1], [3.2, 1], [5, fit], [20.8, fit], [21.8, 1], [30.9, 1], [31.4, fit], [52.9 + D, fit], [54.6 + D, 1]]),
       rx: [[0, 7], [4.6, 0], [20.3, 0], [21.6, 7], [26.8, 7], [31.6, 0]],
-      ry: v([[0, -20], [4.6, 0], [5.2, 0], [6.2, 7], [12.6, 7], [13.8, 0], [20.3, 0], [21.6, -13], [26.8, -13], [28.6, -7], [35.6, -7], [37, 0], [45.6, 0], [47, 8], [52.6, 8], [54, 0]],
+      ry: v([[0, -20], [4.6, 0], [5.2, 0], [6.2, 7], [12.6, 7], [13.8, 0], [20.3, 0], [21.6, -13], [26.8, -13], [28.6, -7], [35.6, -7], [37, 0], [45.6, 0], [47, 8], [52.6, 8], [54.2, 0], [59.5, 0], [60.6, -5], [65.4, -5], [66.8, 3], [73, 3], [74.6, -4], [Z - 1.4, -4], [52.6 + D, 8], [54 + D, 0]],
         [[0, -14], [4.6, 0], [20.3, 0], [21.6, -8], [26.8, -8], [28.6, 0]]),
     };
     // Kóty scény jsou v bodech telefonu, S je převádí na velikost okna.
@@ -102,10 +105,12 @@
 
     // Telefon obsluhy
     A('#phone', {
-      x: v([[0, 0], [53, 0], [55.2, v(mid + room / 2 - 130, 0)]], [[0, 0], [53, 0], [55.2, 120]]),
-      y: [[0, 0], [53, 0], [55.2, y0 + 330 * L + 40]],
-      s: v([[0, 1], [53, 1], [55.2, L * .72]], [[0, 1], [53, 1], [55.2, .44]]),
-      r: [[0, v(5, 4)], [4.6, 0]],
+      x: v([[0, 0], [Z, 0], [Z + 2.2, v(mid + room / 2 - 130, 0)]], [[0, 0], [Z, 0], [Z + 2.2, 120]]),
+      y: [[0, 0], [Z, 0], [Z + 2.2, y0 + 330 * L + 40]],
+      s: v([[0, 1], [53, 1], [53.7, .84], [Z - .35, .84], [Z, 1], [Z + 2.2, L * .72]], [[0, 1], [Z, 1], [Z + 2.2, .44]]),
+      // Na šířku se telefon otočí a přejde v tablet restaurace, na konci zpátky
+      r: v([[0, 5], [4.6, 0], [53, 0], [54.5, -90], [Z - .9, -90], [Z + .5, 0]], [[0, 4], [4.6, 0]]),
+      o: v([[53.75, 1], [53.8, 0], [Z - .35, 0], [Z - .3, 1]], [[53.5, 1], [53.6, 0], [Z - .6, 0], [Z - .5, 1]]),
     });
 
     // Zboží z pultu doletí do dlaždic
@@ -162,7 +167,6 @@
     A('#scan', { o: [[20.8, 0], [21, 1], [31.8, 1], [32.1, 0]], y: [[20.8, 800], [21.4, 0, 'o'], [31.7, 0], [32.1, 90]] });
     A('#fj', { x: [[21.8, 330], [23.1, 0, 'o'], [25.4, 0], [26.6, 440]], r: [[21.8, 18], [23.1, 0, 'o'], [25.4, 0], [26.6, 12]] });
     A('#fc', { x: [[28.3, 330], [29.5, 0, 'o'], [31.5, 0]], r: [[28.3, 12], [29.5, 0, 'o']] });
-    const sweep = (a, b, h) => { const k = [[a, 0]]; for (let t = a, u = 1; t < b; t += .55, u ^= 1) k.push([t + .55, u * h]); return k; };
     A('#laser', { y: [...sweep(21.6, 23.6, 148), ...sweep(27, 29.8, 148)], o: [[21.5, 0], [21.6, 1], [23.7, 1], [23.8, 0], [26.9, 0], [27, 1], [29.9, 1], [30, 0]] });
     A('#ret', { o: [[23.7, 1], [23.75, 0], [25.6, 0], [25.9, 1], [29.95, 1], [30, 0]], s: [[25.9, 1], [28.4, 1], [29.2, 1.12]] });
     A('#retok', { o: [[23.7, 0], [23.75, 1], [25.3, 1], [25.6, 0], [29.95, 0], [30, 1]], s: [[23.7, 1.12], [24, .94], [24.3, 1], [28, 1.12], [29.95, 1.24], [30.3, 1.08], [30.6, 1.12]] });
@@ -218,15 +222,33 @@
     A('#paper', { py: feed });
 
     // Závěr: počítač, tablet, telefon
-    A('#lap', { x: [[0, mid]], y: [[53.4, 700], [55.2, y0, 'o']], s: [[53.4, L * .9], [55.2, L]], o: [[53.3, 0], [53.5, 1]] });
-    A('#tab', { x: v([[54, edge - 100], [55.8, edge + 640 * L * .5 + 10, 'o']], [[54, -460], [55.8, -W * .2 / S, 'o']]), y: v([[54, 420], [55.8, y0 + 330 * L + 60, 'o']], [[54, 360], [55.8, y0 + 290 * L + 95, 'o']]), s: v([[0, L * .78]], [[0, (W * .56) / S / 800]]), r: [[54, -10], [55.8, -3]], o: [[53.9, 0], [54.1, 1]] });
-    if (narrow) { const p = tracks.find((x) => x.el.id === 'phone').p; p.x = [[0, 0], [53, 0], [55.2, W * .29 / S]]; p.y = [[0, 0], [53, 0], [55.2, y0 + 290 * L + 110]]; }
-    $$('.stat b').forEach((el) => F((t, prev) => { const n = Math.round(el.dataset.n * EASE.o(clamp((t - 55.2) / 2))); if (n !== prev) el.textContent = money(n) + (el.dataset.u ?? ' Kč'); return n; }));
-    $$('.bar').forEach((el, i) => A(el, { sx: [[55.4 + i * .15, 0], [56.8 + i * .15, 1, 'o']] }));
-    A('#mail', { o: show(57.8, 0, .25), s: [[57.8, .85], [58.3, 1, 'b']], y: [[57.8, -14], [58.3, 0]] });
+    A('#lap', { x: [[0, mid]], y: [[53.4 + D, 700], [55.2 + D, y0, 'o']], s: [[53.4 + D, L * .9], [55.2 + D, L]], o: [[53.3 + D, 0], [53.5 + D, 1]] });
+    A('#tab', { x: v([[54 + D, edge - 100], [55.8 + D, edge + 640 * L * .5 + 10, 'o']], [[54 + D, -460], [55.8 + D, -W * .2 / S, 'o']]), y: v([[54 + D, 420], [55.8 + D, y0 + 330 * L + 60, 'o']], [[54 + D, 360], [55.8 + D, y0 + 290 * L + 95, 'o']]), s: v([[0, L * .78]], [[0, (W * .56) / S / 800]]), r: [[54 + D, -10], [55.8 + D, -3]], o: [[53.9 + D, 0], [54.1 + D, 1]] });
+    if (narrow) { const p = tracks.find((x) => x.el.id === 'phone').p; p.x = [[0, 0], [53 + D, 0], [55.2 + D, W * .29 / S]]; p.y = [[0, 0], [53 + D, 0], [55.2 + D, y0 + 290 * L + 110]]; }
+    $$('.stat b').forEach((el) => F((t, prev) => { const n = Math.round(el.dataset.n * EASE.o(clamp((t - 55.2 - D) / 2))); if (n !== prev) el.textContent = money(n) + (el.dataset.u ?? ' Kč'); return n; }));
+    $$('.bar').forEach((el, i) => A(el, { sx: [[55.4 + D + i * .15, 0], [56.8 + D + i * .15, 1, 'o']] }));
+    A('#mail', { o: show(57.8 + D, 0, .25), s: [[57.8 + D, .85], [58.3 + D, 1, 'b']], y: [[57.8 + D, -14], [58.3 + D, 0]] });
+
+    restaurant(v, fit);
 
     // Prst: [čas, x, y] na displeji
     const taps = [[8.5, 330, 494], [10, 238, 567], [14.2, 105, 634], [15.2, 105, 634], [16.4, 290, 634], [20.5, 145, 192], [31.5, 250, 754], [36.6, 195, 756], [38.2, 322, 351], [43.2, 235, 582]];
+    finger('#tap', '#rip', taps);
+
+    // Titulky
+    CH.forEach(([a], i) => {
+      const b = CH[i + 1] ? CH[i + 1][0] : 99;
+      A('.c' + i, i ? { o: [[a + .15, 0], [a + .6, 1], [b - .35, 1], [b, 0]], y: [[a + .15, 34], [a + .8, 0, 'o'], [b - .35, 0], [b, -24, 'i']] }
+        : { o: [[0, 1], [v(4.4, 3), 1], [v(4.9, 3.6), 0]], y: [[v(4.4, 3), 0], [v(4.9, 3.6), -30, 'i']] });
+    });
+    // Barva scény se rozlije z místa, kde se něco stalo
+    const src = [0, [370, 130], [0, 220], [-50, -215], [390, 0], [0, 350], [0, -60], [0, -60], [v(-200, -60), v(-200, -170)], [v(180, 0), v(-250, -280)], [v(420, 200), 270], [0, 0]];
+    blooms = src.slice(1).map(([x, y], i) => ({ el: $('.k' + (i + 1)), a: CH[i + 1][0] - .25, x: clamp(cx + x * S, 0, W), y: clamp(cy + y * S, 0, H), R: Math.hypot(W, H) * 1.12, last: -1 }));
+    blooms.forEach((b, i) => { b.end = blooms[i + 1] ? blooms[i + 1].a + 1.15 : 1e9; });
+  }
+
+  /** Prst klepe v časech [čas, x, y]; mezi blízkými klepnutími zůstane na displeji. */
+  function finger(tap, rip, taps) {
     const px = [], py = [], po = [], ps = [], ro = [], rs = [], rx = [], ry = [];
     taps.forEach(([t, x, y], i) => {
       const near = i && t - taps[i - 1][0] < 1.8;
@@ -238,17 +260,143 @@
       ro.push([t - .01, 0], [t, .9], [t + .5, 0]); rs.push([t - .01, .4], [t, .4], [t + .5, 1.25, 'o']); rx.push([t - .01, x, 'l']); ry.push([t - .01, y, 'l']);
       if (next) { rx.push([next[0] - .02, x]); ry.push([next[0] - .02, y]); }
     });
-    A('#tap', { x: px, y: py, o: po, s: ps }); A('#rip', { x: rx, y: ry, o: ro, s: rs });
+    A(tap, { x: px, y: py, o: po, s: ps }); A(rip, { x: rx, y: ry, o: ro, s: rs });
+  }
 
-    // Titulky
-    CH.forEach(([a], i) => {
-      const b = CH[i + 1] ? CH[i + 1][0] : 99;
-      A('.c' + i, i ? { o: [[a + .15, 0], [a + .6, 1], [b - .35, 1], [b, 0]], y: [[a + .15, 34], [a + .8, 0, 'o'], [b - .35, 0], [b, -24, 'i']] }
-        : { o: [[0, 1], [v(4.4, 3), 1], [v(4.9, 3.6), 0]], y: [[v(4.4, 3), 0], [v(4.9, 3.6), -30, 'i']] });
+  /* ——— Restaurace: sál, úprava plánu, kuchyně, platba u stolu (53–Z) ——— */
+  const TYPE = { r: [96, 96, 4], s: [92, 92, 4], l: [170, 92, 6] };
+  // číslo, tvar, místo na plánu na šířku a na výšku
+  const TABLES = [[1, 'r', 105, 165, 72, 125], [2, 's', 262, 165, 195, 125], [3, 'r', 420, 165, 318, 125], [4, 'l', 625, 165, 104, 275],
+    [5, 'l', 150, 345, 288, 275], [6, 'r', 345, 335, 72, 440], [7, 's', 500, 335, 195, 440], [8, 'r', 665, 335, 318, 440]];
+  const ICON = { occupied: 'fork', preparing: 'flame', ready: 'bell', paying: 'card' };
+  /** Střed prvku na displeji, bez ohledu na rozehrané transformace. */
+  const pt = (sel, fx = .5) => { let e = $(sel), x = e.offsetWidth * fx, y = e.offsetHeight / 2; while (e && !e.classList.contains('scr')) { x += e.offsetLeft; y += e.offsetTop; e = e.offsetParent; } return [x, y]; };
+  function restaurant(v, fit) {
+    const paidT = v(79.6, 80.5), away = -W / 2 / S / fit - 240;
+    // Stavy stolů: [od kdy, stav, účet, hosté a čas]
+    const life = {
+      1: [[73.4, 'occupied', '118 Kč', '2 os. · 6 min']],
+      2: [[55.2, 'occupied', '328 Kč', '2 os. · 24 min'], [73.4, 'occupied', '328 Kč', '2 os. · 58 min']],
+      3: [[55.55, 'preparing', '412 Kč', '3 os. · 8 min'], [73.4, 'occupied', '412 Kč', '3 os. · 42 min']],
+      4: [[73.4, 'occupied', '542 Kč', '2 os. · 34 min'], [paidT, 'free']],
+      5: [[55.9, 'paying', '1 240 Kč', '6 os. · 1 h 5 min'], [73.4, 'free']],
+      7: [[56.25, 'ready', '187 Kč', '1 os. · 12 min'], [73.4, 'free']],
+      8: [[73.4, 'preparing', '236 Kč', '4 os. · 5 min']],
+    };
+    const state = (n, t) => { let r = ['free']; if (t < 59.8 || t >= 65.8) for (const [a, ...x] of life[n] || []) if (t >= a) r = x; return r; };
+
+    // Telefon se otočí a přejde v tablet; na výšku se jen vymění obrazovka
+    A('#rt', v({
+      x: [[73.2, 0], [74.6, -116], [Z - 1.5, -116], [Z - .7, 48], [Z - .1, 0]], y: [[66, 0], [67, -72], [73.2, -72], [74.6, -140], [Z - 1.2, -140], [Z - .3, 0]],
+      s: [[53, .86], [54.5, .94], [66, .94], [67, .92], [73.2, .92], [74.6, .74], [Z - 1.2, .74], [Z - .2, .86]],
+      r: [[53, 90], [54.5, 0], [Z - .9, 0], [Z + .5, 90]], o: [[53.5, 0], [53.66, 1], [Z - .25, 1], [Z - .08, 0]],
+    }, {
+      x: [[73.5, 0], [74.7, away], [79.5, away], [80.3, 0]], o: [[53.1, 0], [53.5, 1], [Z - .5, 1], [Z - .1, 0]],
+    }));
+
+    // Sál
+    const plan = $('#plan'), P = {};
+    plan.innerHTML = TABLES.map(([n, k, wx, wy, nx, ny]) => {
+      let [w, h, seats] = TYPE[k]; if (k === 'l') w = v(170, 140);
+      const at = P[n] = { x: v(wx, nx), y: v(wy, ny), w, h, seats }, ch = [];
+      const chair = (x, y, r) => ch.push(`<i style="transform:translate(${x}px,${y}px) rotate(${r}deg)"></i>`);
+      if (k === 'l') { for (const u of [-.27, .27]) { chair(u * w, -h / 2 - 7, 0); chair(u * w, h / 2 + 7, 180); } chair(w / 2 + 7, 0, 90); chair(-w / 2 - 7, 0, 270); }
+      else for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2, d = w / 2 + 7; chair(Math.round(Math.sin(a) * d), Math.round(-Math.cos(a) * d), i * 90); }
+      return `<div class="tb" id="tb${n}" data-st="free" style="left:${at.x}px;top:${at.y}px"><div class="tbr">${ch.join('')}<b style="left:${-w / 2}px;top:${-h / 2}px;width:${w}px;height:${h}px${k === 'r' ? ';border-radius:50%' : ''}"></b><u style="left:${-w / 2 - 9}px;top:${-h / 2 - 9}px;width:${w + 18}px;height:${h + 18}px"></u></div>`
+        + `<p class="tbt"><b>Stůl ${n}</b><strong></strong><small></small></p><span class="tbi"><svg><use/></svg></span></div>`;
+    }).join('');
+    TABLES.forEach(([n], i) => {
+      const el = $('#tb' + n), a = 54.15 + i * .11, { w, h, seats } = P[n];
+      if (n !== 8) {
+        const beat = (life[n] || []).filter(([t]) => t < 59 || t === paidT).flatMap(([t]) => [[t - .02, 1], [t + .14, 1.12, 'o'], [t + .5, 1]]);
+        A(el, { o: [[a, 0], [a + .15, 1]], s: [[a, .3], [a + .5, 1, 'b'], ...beat] });
+      }
+      if (n !== 5) A($('.tbi', el), { x: [[0, -w / 2 - 6]], y: [[0, -h / 2 - 6]] });
+      F((t, prev) => {
+        const [st, sum = '', info = seats + (seats > 4 ? ' míst' : ' místa')] = state(n, t), key = st + sum + info;
+        if (key !== prev) {
+          el.dataset.st = st; $('strong', el).textContent = sum; $('small', el).textContent = info;
+          if (ICON[st]) $('.tbi use', el).setAttribute('href', '#i-' + ICON[st]);
+          $$('.tbr>i', el).forEach((c, j) => c.classList.toggle('s', st !== 'free' && j < parseInt(info, 10)));
+        }
+        return key;
+      });
     });
-    // Barva scény se rozlije z místa, kde se něco stalo
-    const src = [0, [370, 130], [0, 220], [-50, -215], [390, 0], [0, 350], [0, -60], [0, 0]];
-    blooms = src.slice(1).map(([x, y], i) => ({ el: $('.k' + (i + 1)), a: CH[i + 1][0] - .25, x: clamp(cx + x * S, 0, W), y: clamp(cy + y * S, 0, H), R: Math.hypot(W, H) * 1.12, last: -1 }));
+    text('#occ', (t) => `${TABLES.filter(([n]) => state(n, t)[0] !== 'free').length}/${t < 61 ? 7 : 8}`);
+    A('#rp', { o: [[57, 0], [57.05, 1], [59.4, 1], [59.45, 0]], ...v({ x: [[57.05, 330], [57.6, 0, 'o'], [58.9, 0], [59.4, 340, 'i']] }, { y: [[57.05, 440], [57.6, 0, 'o'], [58.9, 0], [59.4, 440, 'i']] }) });
+
+    // Úprava plánu: nový stůl z palety, otočení, uložení
+    const T2 = P[2], T5 = P[5], T8 = P[8], chip = pt('#chip', .18), org = [0, $('.rv').offsetTop + 52], from = [chip[0] - T8.x, chip[1] - org[1] - T8.y], scrn = (p, dx = 0, dy = 0) => [p.x + dx, p.y + org[1] + dy];
+    A('#reh', { o: show(59.7, 65.6, .25) }); A('.rn', { o: [[59.7, 1], [59.9, 0], [65.7, 0], [65.95, 1]] });
+    A('#rr2', { o: show(59.7, 65.6, .25) }); A('#dots', { o: show(59.7, 65.6, .3) });
+    A('#tb8', { x: [[60.8, from[0]], [61.58, 0]], y: [[60.8, from[1]], [61.58, 0]], s: [[60.4, .22], [60.8, .3], [61.3, 1.08], [61.7, 1.08], [62, 1, 'b']], o: [[60.45, 0], [60.6, 1]] });
+    text('#ecount', (t) => (t < 61.7 ? 7 : 8));
+    $('#glh').style.top = T8.y + 'px'; $('#glv').style.left = T8.x + 'px';
+    A('#glh', { o: show(61.3, 61.95, .12) }); A('#glv', { o: show(61.4, 61.95, .12) });
+    A('#tb8 .tbr>u', { o: show(61.7, 62.5, .1) }); A('#tb5 .tbr>u', { o: show(62.6, 64.7, .1) });
+    const turn = (a, b) => [[63.5, a], [64.15, b]];
+    A('#tb5 .tbr', { r: turn(0, 90) });
+    A('#tb5 .tbi', { x: turn(-T5.w / 2 - 6, -T5.h / 2 - 6), y: turn(-T5.h / 2 - 6, -T5.w / 2 - 6) });
+    A('#rsave', { s: [[64.93, 1], [65.02, .93], [65.25, 1]] });
+    A('#rto', { o: show(65.05, 66, .2), s: [[65.05, .8], [65.45, 1, 'b']], y: [[65.05, 14], [65.45, 0]] });
+
+    // Kuchyně: Začít, Hotovo, Vydat
+    const go = [68.3, 70, 71.9], step = (t) => go.filter((a) => t >= a + .04).length;
+    A('#rk', { o: show(66.15, 73.3, .2) });
+    F((t, prev) => { const k = t >= 66.13 && t < 73.4; if (k !== prev) { $('#rn1').classList.toggle('on', !k); $('#rn2').classList.toggle('on', k); } return k; });
+    A('#rn2b', { o: show(70.05, 71.9, .15) }); F((t, prev) => { const k = t >= 70.04 && t < 72; if (k !== prev) $('#rn2b').style.display = k ? '' : 'none'; return k; });
+    A('#kt4', { o: show(67.1, 0, .15), s: [[67.1, .86], [67.55, 1, 'b']], y: [[67.1, 26], [67.55, 0]], hl: [[67.1, 1], [67.9, 1], [68.3, 0]] });
+    F((t, prev) => {
+      const n = step(t);
+      if (n !== prev) { $('#kl').dataset.s = n; $('#kle').textContent = ['Čeká na přípravu', 'V přípravě', 'K výdeji', 'Vydáno'][n]; $('#kbt').textContent = ['Začít', 'Hotovo', 'Vydat', 'Vydáno'][n]; $('#kbi').setAttribute('href', '#i-' + ['play', 'check', 'fork', 'check'][n]); }
+      return n;
+    });
+    A('#kb', { s: go.flatMap((t) => [[t - .05, 1], [t + .05, .9], [t + .4, 1, 'b']]) });
+    const kh = v(98, 92); A('#kw', { h: [[72.35, kh], [72.85, 0]] }); A('#kl', { o: [[72.25, 1], [72.6, 0]] });
+    text('#k0', (t) => (t < 67.15 ? 1 : step(t) < 3 ? 3 : 2)); text('#k1', (t) => (t < 67.15 ? 0 : step(t) ? 1 : 2)); text('#k2', (t) => (step(t) === 1 ? 2 : 1)); text('#k3', (t) => (step(t) === 2 ? 1 : 0));
+
+    // Pult před kuchařem dělá totéž, co displej: pánev, talíř, zvonek
+    const q = v(1, .7), pan = v([-165, 186], [-72, 226]), pl = v([148, 262], [104, 276]);
+    const rise = (y, a, b, d = 300) => [[a, y + d], [a + 1, y, 'o'], [b, y], [b + .9, y + d, 'i']], seen = (a, b) => [[a - .01, 0], [a, 1], [b + .9, 1], [b + .91, 0]];
+    A('#glow', { o: show(66.3, 72.9, .6) });
+    A('#pass', { y: rise(0, 66.4, 72.9), o: seen(66.4, 72.9) });
+    A('#pan', { x: [[0, pan[0]]], y: rise(pan[1], 66.55, 72.8), s: [[0, q]], o: seen(66.55, 72.8) });
+    A('#pan svg:not(.fire)', { r: [[69.02, 0], [69.16, -5], [69.45, 0]] });
+    A('#plate', { x: [[72, pl[0]], [72.9, pl[0] + 640, 'i']], y: rise(pl[1], 66.7, 74), s: [[0, q]], o: [[66.69, 0], [66.7, 1], [72.9, 1], [72.95, 0]] });
+    const fx = pl[0] - 42 * q, fy = pl[1] - 12 * q, inPan = pan[1] - 2 * q, hop = v(84, 34);
+    A('#schn', {
+      x: [[70.1, pan[0]], [70.75, fx], [72, fx], [72.9, fx + 640, 'i']],
+      y: [[66.55, inPan + 300], [67.55, inPan, 'o'], [69.1, inPan], [69.4, inPan - hop, 'o'], [69.7, inPan, 'i'], [70.1, inPan], [70.4, inPan - hop, 'o'], [70.75, fy, 'i']],
+      r: [[69.1, 0], [69.7, 360, 'l'], [70.1, 360], [70.4, 350], [70.75, 360]], s: [[0, q]], o: [[66.54, 0], [66.55, 1], [72.9, 1], [72.95, 0]],
+    });
+    A('#fire', { o: [[68.34, 0], [68.5, 1], [70.25, 1], [70.5, 0]] });
+    F((t) => { const k = t > 68.3 && t < 70.5 ? f2(1 + .14 * Math.sin(t * 23) + .08 * Math.sin(t * 41)) : 1; $('#fire').style.transform = `scaleY(${k})`; return k; });
+    A('#steam', { x: [[70.1, pan[0]], [70.75, fx], [72, fx], [72.9, fx + 640, 'i']], y: [[70.1, inPan - 24 * q], [70.75, fy - 20 * q]], s: [[0, q]], o: [[68.7, 0], [69.2, 1], [70, 1], [70.2, 0], [70.7, 0], [71, 1], [72.5, 1], [72.8, 0]] });
+    $$('#steam i').forEach((el, i) => F((t) => { const k = t > 68.6 && t < 73 ? f2((t * .9 + i * .37) % 1) : 0; el.style.transform = `translateY(${f2(-k * 26)}px)`; el.style.opacity = f2(Math.sin(k * Math.PI)); return k; }));
+    A('#ding', { x: [[0, 366]], y: rise(312, 66.85, 72.7), r: [[70.72, 0], [70.8, 7], [70.92, -6], [71.04, 5], [71.16, -3], [71.3, 0]], o: v(seen(66.85, 72.7), [[0, 0]]) });
+
+    // Platba u stolu: host namíří na kartu, zaplatí a stůl se uvolní
+    const out = v(80.6, 79.6);
+    A('#desk2', { x: [[0, v(10, 0)]], y: rise(v(326, 318), 73.9, out), o: seen(73.9, out) });
+    A('#lemo', { x: [[0, -344]], y: rise(334, 74, out - .05), s: [[0, .62]], o: v(seen(74, out - .05), [[0, 0]]) });
+    A('#stand', { x: [[0, v(-226, -152)]], y: rise(v(352, 340), 74.1, out - .1), s: [[0, v(1, .74)]], o: seen(74.1, out - .1) });
+    A('#gst', {
+      x: v([[74.3, 640], [75.4, 110], [76.7, 110], [77.5, 264], [out, 264], [out + .9, 760, 'i']], [[74.3, 460], [75.4, 86], [out, 86], [out + .7, 480, 'i']]),
+      y: v([[74.3, 200], [75.4, 64], [76.7, 64], [77.5, 14]], [[74.3, 120], [75.4, 0]]), r: [[74.3, 18], [75.4, -4], [76.7, -4], [77.5, v(3, 2)]],
+      s: [[0, v(1, .98)]], o: [[74.29, 0], [74.3, 1], [out + .9, 1], [out + .95, 0]],
+    });
+    A('#gqr', { x: [[74.9, 220], [75.5, 0, 'o']], y: [[74.9, 30], [75.5, 0, 'o']], r: [[74.9, 12], [75.5, 0, 'o']], o: [[74.8, 0], [75, 1]] });
+    A('#laser4', { y: sweep(75.4, 76.1, 180), o: [[75.3, 0], [75.4, 1], [76, 1], [76.1, 0]] });
+    A('#gsok', { o: [[76, 0], [76.1, 1]] }); A('#go', { o: show(76.05, 0, .15), s: [[76.05, .8], [76.35, 1, 'b']] });
+    A('#gS', { o: [[76.7, 1], [76.95, 0]] });
+    A('#gs0', { o: [[77.5, 1], [77.55, 0]] }); A('#gs1', { o: [[77.5, 0], [77.55, 1]] });
+    text('#gpt', (t) => (t < 77.52 ? 'Zaplatit 542 Kč' : t < 78.45 ? 'Zaplatit 596,20 Kč' : 'Připravuji platbu…'));
+    A('#gpay', { s: [[78.37, 1], [78.45, .95], [78.7, 1]] });
+    A('#gC', { o: show(78.85, 0, .2) }); A('#gok', { s: [[78.85, .4], [79.35, 1, 'b']] });
+    const T4 = P[4]; $('#paid').style.left = T4.x + 'px'; $('#paid').style.top = T4.y + 'px'; // nad horní hranou stolu
+    A('#paid', { o: show(paidT + .05, Z - .9, .15), s: [[paidT + .05, .5], [paidT + .45, 1, 'b']] });
+    finger('#tap4', '#rip4', [[76.6, ...pt('#go')], [77.5, ...pt('#gp10')], [78.4, ...pt('#gpay')]]);
+    finger('#tap3', '#rip3', [[57, ...scrn(T2)], [60.5, ...chip], [61.7, ...scrn(T8)], [62.6, ...scrn(T5)], [63.2, ...scrn(T5, 0, -T5.h / 2 - 41)], [64.25, ...scrn(T5, T5.h / 2 + 41, 0)], [65, ...pt('#rsave')], [66.1, ...pt('#rn2')], ...go.map((t) => [t, ...pt('#kb')])]);
   }
 
   let ink = '';
@@ -256,14 +404,14 @@
     for (const tr of tracks) draw(tr, t);
     for (const f of fns) f.last = f.fn(t, f.last);
     for (const b of blooms) {
-      const p = clamp((t - b.a) / 1.15), over = t > b.a + 9.5;
+      const p = clamp((t - b.a) / 1.15), over = t > b.end;
       const k = over ? 2 : p;
       if (k === b.last) continue;
       b.last = k;
       b.el.style.visibility = p <= 0 || over ? 'hidden' : 'visible';
       b.el.style.clipPath = p >= 1 ? 'none' : `circle(${f2(b.R * io(p))}px at ${f2(b.x)}px ${f2(b.y)}px)`;
     }
-    let c = 0; while (c < 7 && t >= CH[c + 1][0] + .22) c++;
+    let c = 0; while (c < CH.length - 1 && t >= CH[c + 1][0] + .22) c++;
     if (CH[c][2] !== ink) { ink = CH[c][2]; stage.dataset.ink = ink; }
     segs.forEach((s, i) => { const a = CH[i][0], b = CH[i + 1] ? CH[i + 1][0] : END, p = f2(clamp((t - a) / (b - a))); if (s.p !== p) { s.p = p; s.bar.style.setProperty('--p', p); } if (s.on !== (c === i)) { s.on = c === i; s.btn.toggleAttribute('aria-current', s.on); } });
     const sec = Math.floor(t + .01), tc = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
@@ -283,7 +431,7 @@
   const want = () => {
     const t = clamp((scrollY - base()) / span()) * END;
     if (!calm.matches) return t;
-    let c = 0; while (c < 7 && t >= CH[c + 1][0]) c++;
+    let c = 0; while (c < CH.length - 1 && t >= CH[c + 1][0]) c++;
     return CH[c][1];
   };
   const go = (t) => scrollTo(0, base() + (t / END) * span());
