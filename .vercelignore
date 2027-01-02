@@ -1,0 +1,3 @@
+# Cloud Functions se nasazují přes Firebase. Vercel CLI nenahrává jejich node_modules,
+# takže by na nich spadla kontrola typů při buildu.
+/functions
